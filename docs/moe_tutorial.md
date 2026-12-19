@@ -496,6 +496,19 @@ upcycled model's experts have only had 2k steps to drift apart. After you have t
 `--ckpt $NANO_DATA/moe/runs/moe_active_5k/final.pt` to see a from-scratch router's
 choices, and try `--temperature 0` for the greedy continuation.
 
+Six more prompts, chosen by an objective filter rather than by hand: each continuation
+below passes a repeated-3-gram check and a TinyStories-vocabulary check (23 of 36 sampled
+continuations did; `docs/moe_results/showcase.md` lists the criterion, every score, and the
+worst rejected samples verbatim). Under each text the four strips are the top-2 experts
+chosen per token at each MoE layer, amber for the prompt and green for the continuation,
+and the bar is each expert's share of the tokens so far. Over the 40 generated tokens the
+busiest expert takes 15-44% of a layer's assignments (uniform top-2 would be 25%), and in
+24 of the 36 samples some expert at some layer gets no token at all: the aux loss balances
+a batch, and a single short story has no reason to visit every expert. Regenerate with
+`python scripts/make_moe_showcase.py`.
+
+![six filtered continuations with their expert routing](moe_results/showcase_gallery.gif)
+
 ---
 
 ## Appendix A: how this maps to the real system

@@ -825,6 +825,16 @@ one block of the shared system prompt from the cache: the prefix is about 22 tok
 the block size is 16, so only the first full block is reusable, which is §6's granularity
 lesson in one line.
 
+Six more prompts, picked from 16 by one objective check (the engine's token ids must equal
+the naive loop's, greedy, 64 new tokens; 16/16 passed), stream below: the engine takes all
+six in one continuous batch while the naive loop takes them one after another, and every
+row ends with its identical-output check. Alone, a single request gains only about 1.3×
+from the KV cache, the kernels and the drafts, because a 4-layer model is launch-bound in
+both loops; the 6–7× is batching (§4). `docs/engine_samples/showcase.md` lists every
+candidate with its timings, and `scripts/make_engine_showcase.py` regenerates the clip.
+
+![six prompts: the engine serving all at once vs. the naive loop one after another, tokens at their measured times](engine_samples/showcase_gallery.gif)
+
 ## Appendix A: how this maps to the real system
 
 The real systems are vLLM v1 and SGLang. Every row names what this module does, what

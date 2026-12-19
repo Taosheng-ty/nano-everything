@@ -556,6 +556,15 @@ released model scores 18 of 30; expect roughly that, with COCO's animals, sports
 and vehicles as the reliable categories and cluttered indoor scenes as the unreliable
 ones.
 
+The gallery below is the opposite kind of sample, chosen by metric: 200 random held-out
+images were captioned greedily, each caption scored against its five references with
+the module's own BLEU, and the six best well-formed sentences kept (64 of the 200 reach
+BLEU-1 0.7; `scripts/make_vlm_showcase.py`, full table and the worst cases in
+`vlm_samples/showcase.md`). It shows what the model gets right when it is right; even
+here one detail is invented, the weather vane on the clock tower is not in the crop.
+
+![six captions selected by BLEU against the references](vlm_samples/showcase_gallery.gif)
+
 Real output on the COCO image `val2017/000000039769.jpg` (two cats on a pink couch with
 remote controls):
 

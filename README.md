@@ -89,98 +89,98 @@ reuse the Module 2 and Module 6 encoders, so do those first.
 
 ## What the models do
 
-Every clip below is a real run of the released checkpoint; nothing is staged.
+Every clip below is a real run of the released checkpoint; nothing is staged. Each gallery was picked by a script, not by hand: it generates many candidates, scores every one against ground truth or an objective check, keeps the ones that pass, and writes a `showcase.md` next to the GIF with the pass rate and the worst cases. Amber is what went in, green is what came out.
 
 <table>
 <tr><td width="50%" valign="top">
 
-**1 · serving engine: naive loop vs. the engine, same four prompts**
+**1 · serving engine: six prompts, naive loop vs. the engine, identical tokens**
 
-<img src="docs/engine_samples/race.gif" width="100%">
+<img src="docs/engine_samples/showcase_gallery.gif" width="100%">
 
-Tokens appear at their measured rates. Same text, about 5× faster; round two hits the prefix cache on the shared system prompt.
+Six prompts chosen from 16 by one check that all 16 passed: the engine's greedy tokens equal the naive decode loop's exactly. The engine serves all six in one continuous batch in 0.38 s while the naive loop takes them one after another in 2.56 s (6.8× on one H200). A single request alone gains only about 1.3×, because on a 4-layer model both loops are launch-bound and the win is batching. Tokens appear at their measured times, replayed at half speed. Per-prompt numbers are in [engine_samples/showcase.md](docs/engine_samples/showcase.md).
 
 </td><td valign="top">
 
-**2 · vision-language model: caption held-out images**
+**2 · vision-language model: caption held-out photos, graded against five human captions**
 
-<img src="docs/vlm_samples/captions.gif" width="100%">
+<img src="docs/vlm_samples/showcase_gallery.gif" width="100%">
 
-Three COCO val images the model never saw, greedy decoding. Hits and misses are both in [vlm_samples.md](docs/vlm_samples.md).
+Six COCO val2017 photos the model never saw, chosen by metric rather than by eye: 200 random images were captioned greedily, scored against their human references with BLEU, and the six best well-formed captions kept. That is the model's good side; 64 of the 200 reach BLEU-1 0.7, and the unselected draw with its misses is in [vlm_samples.md](docs/vlm_samples.md).
 
 </td></tr>
 <tr><td valign="top">
 
 **3 · diffusion LM: text appears by denoising, not left to right**
 
-<img src="docs/dlm_samples/denoise.gif" width="100%">
+<img src="docs/dlm_samples/showcase_gallery.gif" width="100%">
 
-<img src="docs/dlm_samples/infill.gif" width="100%">
-
-Fill in the middle: the model scores hole lengths 1 to 6 by its own likelihood and keeps the best.
+Four continuations and four fill-in-the-middle sentences, each denoised in parallel from all-[MASK] (grey) to text (green) in 32 steps. For a hole the model tries 1 to 6 masks and keeps the length with the lowest exact NLL bound. Every example passed three objective checks (all words occur in TinyStories, the model's own NLL bound is low, no doubled word or stray capital); about half of 90 candidates did. Pass rates and the worst outputs are in [dlm_samples/showcase.md](docs/dlm_samples/showcase.md).
 
 </td><td valign="top">
 
-**4 · text + image → image: watch x_t go from noise to the inpainted bear**
+**4 · text + image → image: inpaint and colorize held-out photos, scored against the real pixels**
 
-<img src="docs/imggen_samples/bear_denoise.gif" width="100%">
+<img src="docs/imggen_samples/showcase_gallery.gif" width="100%">
 
-**5 · text + first frame → video**
+Eight COCO val images chosen by score, not by eye: 64 photos × 2 seeds were inpainted and colorized and every sample was scored against the true pixels. Each tile shows what the model sees (amber), x_t over the 50 Euler steps (green) and the real photo. Over all 256 samples inpainting beats mean fill 77% of the time and colorization beats the gray copy only 24% of the time; the worst cases are in [imggen_samples/showcase.md](docs/imggen_samples/showcase.md).
 
-<img src="docs/video_samples/play_37_labelled.gif" width="70%">
+**5 · text + first frame → video: model on the left, exact simulator on the right**
 
-"a 3 moves right slowly and bounces, a 7 moves up quickly and bounces."
+<img src="docs/video_samples/showcase_gallery.gif" width="100%">
+
+Eight clips picked by an objective test, not by eye: the script runs 66 captions through the checkpoint and keeps the clips closest to the simulator. All 48 single-digit clips moved in the direction the caption asked; the kept ones are within 49–55 dB of the exact future. Two-digit clips are harder (19–23 dB).
 
 </td></tr>
 <tr><td valign="top">
 
-**6 · speech: say it, then transcribe it back**
+**6 · speech: recognise held-out recordings, and say a sentence then read it back**
 
-<img src="docs/speech_samples/roundtrip.gif" width="100%">
+<img src="docs/speech_samples/showcase_gallery.gif" width="100%">
 
-TTS mel, Griffin-Lim, then the CTC model reads it back. Errors are shown in amber: the round trip is honest, not perfect.
+Eight held-out LJSpeech examples scored by word error rate against the known text: four recordings transcribed by the CTC recogniser (top), and four sentences that survive text → TTS mel → Griffin-Lim → ASR intact (bottom). Every example shown has WER 0 by selection: the recogniser gets 30 of 64 held-out clips exactly right (5.7% WER over all 504), the round trip only 4 of 50 (20.9% WER). Every candidate and the worst cases are in [speech_samples/showcase.md](docs/speech_samples/showcase.md).
 
 </td><td valign="top">
 
 **7 · JEPA world model: plan in imagination, then act**
 
-<img src="docs/jepa_results/play/plan_70_to_42_labelled.gif" width="60%">
+<img src="docs/jepa_results/showcase_gallery.gif" width="100%">
 
-CEM search over the learned latent dynamics; imagined and true states agree on all steps.
+Six random start–goal pairs at BFS distance 1 to 6. The planner searches action sequences in the learned latent space and the plan is executed open-loop in the exact simulator; the imagined state (left) matches the true one (right) at every step and each goal is reached in the optimal number of steps. Over 60 random trials the plan reaches the goal 83% of the time (100% up to distance 4, 30% at distance 6); the failures are in [jepa_results/showcase.md](docs/jepa_results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
 
-**8 · decision models: four policies, one start and goal**
+**8 · decision models: four policies on six mazes, graded against breadth-first search**
 
-<img src="docs/decision_results/play_all_3-6_to_3-1.gif" width="100%">
+<img src="docs/decision_results/showcase_gallery.gif" width="100%">
 
-Behaviour cloning, Decision Transformer, flow policy, and the CEM planner on the same start and goal, graded against breadth-first search.
+Behaviour cloning, Decision Transformer, flow policy and the CEM planner step in sync on six held-out start–goal pairs, farther apart down the page. Picked by fixed rules from 48 random pairs: over all 48, BC reaches the goal every time, the DT 46 times, the flow policy 42, the planner 24 and never beyond 10 steps. The two failure tiles are kept on purpose; the full table is in [decision_results/showcase.md](docs/decision_results/showcase.md).
 
 </td><td valign="top">
 
 **9 · mixture of experts: which expert gets each token?**
 
-<img src="docs/moe_results/routing.gif" width="100%">
+<img src="docs/moe_results/showcase_gallery.gif" width="100%">
 
-Top-2 of 8 experts per layer, lighting up token by token, with the running load per expert.
+Six TinyStories prompts continued by the upcycled 8-expert top-2 MoE, with the two experts each token was routed to at every layer and each expert's running share of the load. Picked by an objective filter: 23 of 36 sampled continuations passed a repeated-3-gram and vocabulary check (the matched dense model passed 25 of 36). Routing stays near the uniform 25% per layer, but a 40-token story often leaves an expert idle, because the aux loss balances a batch, not a sequence. Scores and the worst rejects are in [moe_results/showcase.md](docs/moe_results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
 
 **10 · omni-modal LM: a spoken caption and a photo go in, a verdict comes out**
 
-<img src="docs/omni_samples/hear_and_see_surfer.gif" width="100%">
+<img src="docs/omni_samples/showcase_gallery.gif" width="100%">
 
-A real Flickr8k speaker reads a caption; the model transcribes it, captions the picture, and says whether they match. Neither modality alone can answer (50%); together 80%.
+Eight held-out Flickr8k pairs, half of them deliberately mismatched. One checkpoint transcribes the speech, captions the photo and says whether the two go together, with the truth alongside. Filtered objectively from 120 candidates (right and confident verdict, transcript WER at most 0.15, caption words mostly in the references); over all 120 the verdict was right 83% of the time and 63 transcripts were exact. Neither modality alone can answer (50%). Worst cases are in [omni_samples/showcase.md](docs/omni_samples/showcase.md).
 
 </td><td valign="top">
 
 **11 · speech in, speech out: a codec you trained, then a Transformer over its tokens**
 
-<img src="docs/audio_samples/say_the_quick_brown_fox_seed0.gif" width="100%">
+<img src="docs/audio_samples/showcase_gallery.gif" width="100%">
 
-Eight code streams fill in under MusicGen's delay pattern as the mel grows. Round-tripping real speech through the codec at 4 kbps leaves the recogniser's transcript unchanged (WER 6.9% vs. 5.7% on the original). Speech continuation and text-to-speech from codec tokens are the honest frontier of this module: the handout reports exactly how far a 4-layer model gets on 24 hours of audio.
+Judged by Module 6's recogniser on held-out clips: four codec round trips whose transcript survives 4 kbps unchanged (28 of 48 do), each shown again at 0.5 kbps, and the four speech continuations with the most real words out of 80. The model's own monologue, what the recogniser hears, and what the reader actually said next are shown together. The continuations are real words in LJSpeech's register, not sentences (mean valid-word rate 0.62). Text-to-speech from codec tokens is this module's documented negative; the handout reports exactly how far a 4-layer model gets on 24 hours of audio. Details in [audio_samples/showcase.md](docs/audio_samples/showcase.md).
 
 </td></tr>
 </table>

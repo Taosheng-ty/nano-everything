@@ -467,6 +467,16 @@ docs/speech_samples/say_fox.wav	3.10s	the quickbrown fox jumps over the lasy dob
 The clip reveals the generated mel left to right while the recogniser's transcript
 appears word by word; words that differ from the input sentence are shown in amber.
 
+More of the same, chosen honestly: `scripts/make_speech_showcase.py` runs 64 held-out
+recordings through the recogniser and 50 held-out sentences round the text → TTS →
+Griffin-Lim → ASR loop, scores every one by word error rate against the known text, and
+keeps four of each with WER 0. The recogniser reaches WER 0 on 30 of the 64 clips (5.7%
+WER over all 504 held-out clips); the round trip reaches it on only 4 of 50, so those four
+are the exceptions and `docs/speech_samples/showcase.md` lists every score and the worst
+cases verbatim.
+
+![eight held-out examples: the mel revealed left to right with the transcript](speech_samples/showcase_gallery.gif)
+
 Two things to notice. The pangram is nowhere in LJSpeech, yet eight of nine words
 survive text → mel → Griffin-Lim → mel → text; the errors ("lasy dob") are exactly the
 fricative/plosive confusions a 60-iteration Griffin-Lim reconstruction with a metallic

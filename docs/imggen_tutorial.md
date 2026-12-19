@@ -531,6 +531,16 @@ Lead with colorize and inpaint when you show this to someone; they work. Text-to
 is included because it is the same network with the reference dropped, and the pixel-FD
 and same-noise/different-caption numbers in §8 show how much it learned from text.
 
+Eight more verified examples on held-out val images, selected by score rather than by
+eye: `scripts/make_imggen_showcase.py` inpaints and colorizes 64 held-out photos with two
+noise seeds each, scores every sample against the true pixels and the copy baseline, and
+keeps the top six inpaintings (hole PSNR at least 3 dB over the mean fill) and the two
+best colorizations among the minority that beat the gray copy. Each tile shows what the model sees, `x_t` over the
+50 Euler steps, and the held-out photo; `imggen_samples/showcase.md` lists the pass rate
+over all 256 samples and the worst cases.
+
+![eight verified inpaint and colorize examples](imggen_samples/showcase_gallery.gif)
+
 ---
 
 ## §8 What the reference runs produced

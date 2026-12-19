@@ -519,6 +519,17 @@ centroid motion over the first 3 generated frames: dy +0.01 dx +0.98 px/frame ->
 Same first frame as above, different caption, different motion: the first frame decides the
 digit, the text decides the velocity. (No simulator row here: a PNG carries no velocity.)
 
+**More than one sample.** One strip can be a lucky draw, so `scripts/make_video_showcase.py`
+runs 16 single-digit template captions (every direction × both speeds) and 6 two-digit
+captions, 3 seeds each, scores every clip against the exact simulator and keeps one clip per
+direction plus the two best two-digit clips. In all 48 single-digit clips the generated
+direction matched the caption (median 45 dB; the worst was 29.9 dB, a diagonal "9"). The
+two-digit clips sit at 19–23 dB: one pixel of lag on one digit costs more than the PSNR scale
+suggests. The table of what was kept, and the worst clips that were not, is in
+[`video_samples/showcase.md`](video_samples/showcase.md).
+
+![](video_samples/showcase_gallery.gif)
+
 ```
 $ python -m nano_everything.video_train play --continue data/video/play/5.gif --num-cond 6 --text "a 5 moves down and left quickly and bounces." --out data/video/play/5_cont
 conditioning: 6 frames of docs/video_samples/play_5.gif

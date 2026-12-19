@@ -570,6 +570,16 @@ the §6 story:
 
 ![](decision_results/play_cem_fallback_0-0_to_7-7_strip.png)
 
+One pair is an anecdote. `scripts/make_decision_showcase.py` plays the four released policies
+on 48 held-out pairs, twelve per BFS-distance bucket, with the evaluation budget and the DT
+asked for the optimal return (`--target-return bfs`), and keeps six by fixed rules: the
+cleanest all-succeed pair per bucket, the largest detour, and the shortest maze on which a
+learned policy fails. Over all 48, BC reaches the goal on every pair, the DT on 46, the flow
+policy on 42 and the fallback-latent planner on 24, none of them beyond BFS 10 (the
+selection, per-bucket rates and the worst pairs are in `decision_results/showcase.md`):
+
+![](decision_results/showcase_gallery.gif)
+
 ---
 
 ## Appendix A: how this maps to the real systems

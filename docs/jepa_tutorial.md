@@ -593,6 +593,15 @@ string from several starts and find the cells where the model is wrong (they clu
 around the wall pieces); run `--random` ten times and compare the hit rate with the §6
 table.
 
+**Six plans at once.** `scripts/make_jepa_showcase.py` does that hit-rate check for you:
+60 random start/goal pairs, ten per BFS distance 1..6, planned with the §6 settings and
+executed in the exact simulator; it keeps one success per distance whose imagined rollout
+matches the truth at every step, and `jepa_results/showcase.md` lists the success rate by
+distance and the failures it did not keep. Amber marks the input (start and goal), green
+the executed plan, imagined state on the left of each pair, the simulator on the right:
+
+![showcase](jepa_results/showcase_gallery.gif)
+
 ## Appendix A: how this maps to the real systems
 
 Systems named: **I-JEPA** (Assran et al., CVPR 2023; code `facebookresearch/ijepa`),

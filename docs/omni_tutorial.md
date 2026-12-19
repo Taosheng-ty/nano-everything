@@ -470,6 +470,15 @@ python -m nano_everything.omni_play --audio clip.wav --text "caption:"
 *A Flickr8k test pair the model never saw: the mel plays and the transcript types in step
 with it, then the caption, then the verdict (`--gif`).*
 
+<img src="omni_samples/showcase_gallery.gif" width="900">
+
+*Eight more held-out pairs, four matched and four deliberately mismatched, one after another:
+inputs in amber, the three outputs in green with the truth alongside. An objective filter picked
+them from 120 candidates (a right and confident verdict, transcript WER ≤ 0.15, most caption
+words present in the photo's references); `omni_samples/showcase.md` lists every kept pair, the
+pass rate over all 120 (83% of verdicts right, 63 transcripts exact, 10 passing every criterion)
+and the worst cases. `python scripts/make_omni_showcase.py` regenerates it.*
+
 Real output of `--demo 3` (seed 0; the examples are drawn, not selected):
 
 ```

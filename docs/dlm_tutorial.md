@@ -546,6 +546,22 @@ candidates, not the greedy one. The search costs six denoising runs of batch fiv
 hole instead of one (eight seconds here for two holes × three samples on an H200, 35M
 parameters).
 
+**More than one sample.** One continuation or one fill can be a lucky draw, so
+`scripts/make_dlm_showcase.py` runs 12 prompts × 3 seeds through `generate` (64 tokens, 32
+steps) and 18 sentences × 3 seeds through `infill_auto`, and keeps only outputs that pass
+three objective checks: every word occurs in the TinyStories validation split, the model's
+own NLL bound is low (≤ 2 nats/token for a continuation, ≤ 4 nats for a fill), and a grammar
+pass (no doubled word or punctuation, balanced quotes, no stray capital, a fill that stays
+inside its sentence). About half pass: 19/36 continuations and 29/54 fills; the typical
+failure is a doubled word ("her brother brother") or a doubled period for continuations,
+and for fills one the model itself rates above 4 nats: a sub-word token ("The dog saw a
+**w**") or the wrong part of speech ("could not **high** like the other birds"). The four
+best of each are below, with the denoising order shown step by step; the full table, the
+pass rates and the worst outputs verbatim are in
+[`dlm_samples/showcase.md`](dlm_samples/showcase.md).
+
+![](dlm_samples/showcase_gallery.gif)
+
 **Notice.** A masked diffusion LM cannot decide how long a span is. The number of
 `[MASK]` tokens is fixed before denoising, so a hole that is too long gets padded with
 punctuation and a fresh clause, and one that is too short truncates. Nothing in the

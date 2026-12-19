@@ -630,6 +630,16 @@ Knobs: `--seconds`, `--prompt-seconds`, `--temperature` (0 = greedy, which repea
 `--top-k`, `--seed`. `say --max-seconds` caps the length; `continue` with a file shorter than
 the prompt length exits with a one-line message.
 
+**More of the same, picked by the judge.** `scripts/make_audio_showcase.py` runs the codec on
+48 held-out clips and the speech LM on 40 held-out prompts (two seeds each), scores every
+output with Module 6's recogniser, and keeps what passes: below, four round trips whose
+transcript survives 4 kbps unchanged (with the same clip at 0.5 kbps underneath), and the four
+continuations with the most real words. The recogniser's slips and the model's non-words are in
+red; `docs/audio_samples/showcase.md` has the pass rates (28/48 identical at 4 kbps; 1/80
+continuations with every word valid) and the worst cases verbatim.
+
+![audio showcase](audio_samples/showcase_gallery.gif)
+
 ---
 
 ## Appendix A: how this maps to the real systems
