@@ -11,7 +11,7 @@
 
 <img src="docs/hero.gif" alt="the base model and the eleven modules, each tile playing a real run of its released checkpoint" width="920">
 
-*Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.*
+*Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.* Share-ready 4×3 and 3×4 versions (PNG, GIF, MP4) are in [docs/share](docs/share).
 
 </div>
 
