@@ -48,13 +48,30 @@ def _out_path(args, slug: str, suffix: str = ".wav") -> Path:
     return out
 
 
-def _write(out: Path, wav: torch.Tensor, title: str) -> Path:
+def _write(out: Path, wav: torch.Tensor, title: str, banner_input: str, banner_output: str) -> Path:
+    """Write the wav and a log-mel PNG with the shared INPUT / OUTPUT banner on top."""
     import soundfile as sf
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from PIL import Image
+    from nano_everything.media_labels import io_banner, with_banner
     wav = wav.clamp(-1, 1)
     sf.write(out, wav[0].cpu().numpy(), A.SR)
-    mel = S.log_mel_spectrogram(wav, T.ASR_SR, T.ASR_NFFT, T.ASR_HOP, T.N_MELS)[0].T.cpu()   # (T, 80)
-    ST.save_mel_png(out.with_suffix(".png"), [mel], [title])
-    return out.with_suffix(".png")
+    mel = S.log_mel_spectrogram(wav, T.ASR_SR, T.ASR_NFFT, T.ASR_HOP, T.N_MELS)[0].cpu().numpy()   # (80, T)
+    png = out.with_suffix(".png")
+    fig, ax = plt.subplots(1, 1, figsize=(10, 2.6))
+    ax.imshow(mel, origin="lower", aspect="auto", cmap="magma")
+    ax.set_title(title, fontsize=14)
+    ax.set_yticks([])
+    ax.set_xlabel(f"log-mel, {wav.shape[-1] / A.SR:.2f} s", fontsize=14)
+    ax.tick_params(labelsize=12)
+    plt.tight_layout()
+    fig.savefig(png, dpi=100)
+    plt.close(fig)
+    im = Image.open(png).convert("RGB")
+    with_banner(im, io_banner(im.width, banner_input, banner_output)).save(png)
+    return png
 
 
 def _load_wav(spec: str, device) -> torch.Tensor:
@@ -89,15 +106,19 @@ def cmd_codec(args):
     secs = wav.shape[-1] / A.SR
     slug = Path(args.wav).stem.replace(".", "_") + f"_nq{args.n_q}"
     out = _out_path(args, f"codec_{slug}")
-    png = _write(out, y, f"codec round trip, {args.n_q} codebooks: {Path(args.wav).name}")
+    asr_in, asr_out = judge.transcribe(wav)[0], judge.transcribe(y)[0]
+    kbps = A.bitrate_bps(args.n_q) / 1000
+    verdict = "recogniser transcript identical" if asr_in == asr_out else f"recogniser heard: {asr_out}"
+    png = _write(out, y, f"codec round trip, {args.n_q} codebooks: {Path(args.wav).name}",
+                 f"{Path(args.wav).name} ({secs:.2f} s): {asr_in}", f"{kbps:g} kbps round trip ({args.n_q} codebooks); {verdict}")
     usage = [A.codebook_usage(codes[0, k], codec.codebook_size)[1] for k in range(codes.shape[1])]
     print(f"input   : {args.wav}  {secs:.2f}s  {wav.shape[-1]} samples at {A.SR} Hz ({16 * A.SR / 1000:.0f} kbps PCM)")
     print(f"tokens  : {codes.shape[1]} codebooks x {codes.shape[2]} frames at {A.FRAME_RATE} Hz = {codes.numel()} tokens "
           f"-> {A.bitrate_bps(args.n_q) / 1000:.1f} kbps  ({16 * A.SR / A.bitrate_bps(args.n_q):.0f}x smaller)")
     print(f"codes   : frame 0 = {codes[0, :, 0].tolist()}   codebook perplexity in this clip = {[round(u) for u in usage]}")
     print(f"mel dist: {T.mel_distance(wav, y):.3f}  (mean |delta log-mel|, 80 bins)")
-    print(f"asr in  : {judge.transcribe(wav)[0]}")
-    print(f"asr out : {judge.transcribe(y)[0]}")
+    print(f"asr in  : {asr_in}")
+    print(f"asr out : {asr_out}")
     print(f"wrote   : {out.resolve()}  {png.resolve()}")
     print(ST._playback_hint(out.resolve()))
 
@@ -105,19 +126,22 @@ def cmd_codec(args):
 # --------------------------------------------------------------------------- say
 
 
-def _gif_from_trace(path: Path, trace: list[torch.Tensor], codec, device, wav_final: torch.Tensor, text: str) -> None:
+def _gif_from_trace(path: Path, trace: list[torch.Tensor], wav_final: torch.Tensor, text: str,
+                    output: str, output_final: str) -> None:
     """Animate the delayed token grid filling in step by step (staircase visible) over the
-    log-mel of the audio decoded from the frames finished so far."""
-    import imageio.v2 as imageio
+    log-mel of the audio decoded from the frames finished so far. Every frame carries the
+    shared INPUT / OUTPUT banner; the held final frames add the recogniser's transcript."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import numpy as np
+    from PIL import Image
+    from nano_everything.media_labels import BG, io_banner, with_banner
     k = trace[-1].shape[0]
     s_final = trace[-1].shape[1]
     final_mel = S.log_mel_spectrogram(wav_final, T.ASR_SR, T.ASR_NFFT, T.ASR_HOP, T.N_MELS)[0].cpu().numpy()
-    frames_png = []
-    steps = list(range(0, len(trace) - 1, max(1, (len(trace) - 1) // 36))) + [len(trace) - 1]
+    frames = []
+    steps = list(range(0, len(trace) - 1, max(1, (len(trace) - 1) // 30))) + [len(trace) - 1]
     for i in steps:
         d = trace[i]
         grid = np.full((k, s_final), np.nan)
@@ -125,23 +149,39 @@ def _gif_from_trace(path: Path, trace: list[torch.Tensor], codec, device, wav_fi
         vals[vals >= A.CODEBOOK_SIZE] = np.nan
         grid[:, : d.shape[1]] = vals
         n_done = max(0, d.shape[1] - (k - 1)) if i < len(trace) - 1 else s_final - (k - 1)
-        fig, (ax0, ax1) = plt.subplots(2, 1, figsize=(10, 3.6), gridspec_kw={"height_ratios": [1.2, 2]})
+        fig, (ax0, ax1) = plt.subplots(2, 1, figsize=(10, 4.0), gridspec_kw={"height_ratios": [1.2, 2]})
         ax0.imshow(grid, aspect="auto", cmap="twilight", interpolation="nearest", vmin=0, vmax=A.CODEBOOK_SIZE)
         ax0.set_yticks(range(k))
-        ax0.set_yticklabels([f"cb{j}" for j in range(k)], fontsize=6)
+        ax0.set_yticklabels([f"cb{j}" for j in range(k)], fontsize=10)
         ax0.set_xlim(-0.5, s_final - 0.5)
-        ax0.set_title(f"delayed codec tokens, step {min(i, len(trace) - 1)}: {n_done} frames complete   |   \"{text}\"", fontsize=8)
+        ax0.tick_params(axis="x", labelsize=12)
+        ax0.set_title(f"delayed codec tokens, step {min(i, len(trace) - 1)}: {n_done} of {s_final - (k - 1)} frames complete",
+                      fontsize=14)
         mel_cols = int(final_mel.shape[1] * n_done / max(1, s_final - (k - 1)))
         shown = np.full_like(final_mel, final_mel.min())
         shown[:, :mel_cols] = final_mel[:, :mel_cols]
         ax1.imshow(shown, origin="lower", aspect="auto", cmap="magma")
         ax1.set_yticks([])
-        ax1.set_xlabel("log-mel of the decoded audio (frames finished so far)", fontsize=7)
+        ax1.tick_params(axis="x", labelsize=12)
+        ax1.set_xlabel("log-mel of the decoded audio (frames finished so far)", fontsize=14)
         plt.tight_layout()
         fig.canvas.draw()
-        frames_png.append(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
+        frames.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy()))
         plt.close(fig)
-    imageio.mimsave(path, frames_png + [frames_png[-1]] * 8, duration=0.12, loop=0)
+    width = frames[0].width
+    banner, banner_final = io_banner(width, text, output), io_banner(width, text, output_final)
+    h = max(banner.height, banner_final.height)                     # same height for every frame
+    banner, banner_final = [b if b.height == h else _pad_to(b, h, BG) for b in (banner, banner_final)]
+    out = [with_banner(f, banner) for f in frames[:-1]] + [with_banner(frames[-1], banner_final)] * 10
+    out = [f.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f in out]
+    out[0].save(path, save_all=True, append_images=out[1:], duration=120, loop=0, optimize=True)  # ms per frame
+
+
+def _pad_to(im, height: int, bg):
+    from PIL import Image
+    padded = Image.new("RGB", (im.width, height), bg)
+    padded.paste(im, (0, 0))
+    return padded
 
 
 @torch.no_grad()
@@ -175,7 +215,10 @@ def cmd_say(args):
     wav = wav / wav.abs().max().clamp_min(1e-5) * 0.9
     slug = "_".join(text.split()[:4]) or "say"
     out = _out_path(args, f"say_{slug}_seed{args.seed}")
-    png = _write(out, wav, f"{text}  ({codes.shape[-1]} frames)")
+    asr = judge.transcribe(wav)[0]
+    gif_output = f"codec tokens ({codes.shape[1]} streams, delay pattern) -> decoded speech"
+    png = _write(out, wav, f"{codes.shape[-1]} codec frames = {codes.shape[-1] / A.FRAME_RATE:.2f} s", text,
+                 f"{gif_output}; the recogniser heard: {asr}")
     if mono:
         print(f"text    : {text}  ({sum(len(w) for w in ids)} BPE tokens in {len(ids)} words, forced onto the speech LM's monologue)")
         starts = [int(i) for i, t in enumerate(stream.tolist()) if t < A.TEXT_VOCAB_BASE]
@@ -185,11 +228,11 @@ def cmd_say(args):
     print(f"frames  : {codes.shape[-1]} codec frames x {codes.shape[1]} codebooks = {codes.shape[-1] / A.FRAME_RATE:.2f}s of audio; "
           + ("EOS emitted" if stopped and not mono else "all words placed" if stopped
              else f"hit --max-seconds {args.max_seconds}: probably cut off or babbling"))
-    print(f"asr     : {judge.transcribe(wav)[0]}")
+    print(f"asr     : {asr}")
     print(f"wrote   : {out.resolve()}  {png.resolve()}")
     if trace:
         gif = out.with_suffix(".gif")
-        _gif_from_trace(gif, trace, codec, device, wav, text)
+        _gif_from_trace(gif, trace, wav, text, gif_output, f"{gif_output}; the recogniser heard: {asr}")
         print(f"gif     : {gif.resolve()}")
     print(ST._playback_hint(out.resolve()))
     print(f"seed    : {args.seed}  (sampling with temperature {args.temperature}, top-k {args.top_k}; change --seed for another reading)")
@@ -231,11 +274,15 @@ def cmd_continue(args):
     mono = T.TOK.decode(mono_ids).strip() if mono_ids else ""
     slug = Path(args.wav).stem.replace(".", "_")
     out = _out_path(args, f"continue_{slug}_seed{args.seed}")
-    png = _write(out, full, f"prompt {args.prompt_seconds}s | continuation {args.seconds}s: {Path(args.wav).name}")
+    asr = judge.transcribe(cont)[0]
+    png = _write(out, full, f"prompt {args.prompt_seconds:g} s | continuation {args.seconds:g} s: {Path(args.wav).name}",
+                 f"{Path(args.wav).name}, first {args.prompt_seconds:g} s of speech: {heard.strip()}",
+                 f"{args.seconds:g} s continuation" + (f"; monologue: {mono}" if monologue else "")
+                 + f"; the recogniser heard: {asr}")
     print(f"prompt  : {args.wav}  first {args.prompt_seconds}s -> {p_frames} frames")
     print(f"heard   : {heard}     (the recogniser's transcript of the prompt, which becomes the prompt's text stream)")
     print(f"mono    : {mono if monologue else '(codec-only model: no inner monologue)'}")
-    print(f"asr     : {judge.transcribe(cont)[0]}     (the recogniser on the {args.seconds}s the model produced)")
+    print(f"asr     : {asr}     (the recogniser on the {args.seconds}s the model produced)")
     print(f"wrote   : {out.resolve()}  {png.resolve()}   (prompt followed by the continuation)")
     print(ST._playback_hint(out.resolve()))
     print(f"seed    : {args.seed}  (temperature {args.temperature}, top-k {args.top_k}; text runs {margs.text_lead} frames ahead of audio)")

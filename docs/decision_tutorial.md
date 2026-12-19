@@ -549,9 +549,11 @@ steps right to (3,7) (and once more into the border), up to (2,7), and then pres
 into the wall at (2,6) eleven times until the budget is gone (`FAIL in 14 steps`): the
 latent cost says the goal is "that way" and the dynamics prediction for a blocked move is
 wrong, the §6 lesson in one episode. `--method all` runs the four policies on the pair and
-stacks their strips, one row each:
+stacks their strips, one row each (the animated version plays the four episodes side by side):
 
 ![](decision_results/play_all_3-6_to_3-1_strip.png)
+
+![](decision_results/play_all_3-6_to_3-1.gif)
 
 The corner-to-corner pair `--start 0,0 --goal 7,7` (BFS 14) is a useful stress test
 because 14 steps is longer than any training window (`max_len = 12`), so every DT input is

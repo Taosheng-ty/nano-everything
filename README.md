@@ -9,9 +9,9 @@
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![gpu](https://img.shields.io/badge/trains%20on-1%20GPU%2C%20hours-orange)](#what-you-can-train)
 
-<img src="docs/hero.png" alt="outputs from the modules" width="920">
+<img src="docs/hero.gif" alt="the base model and the eleven modules, each tile playing a real run of its released checkpoint" width="920">
 
-*Everything above was produced by models trained in this repo, on one GPU, in hours.*
+*Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.*
 
 </div>
 
@@ -127,7 +127,7 @@ Fill in the middle: the model scores hole lengths 1 to 6 by its own likelihood a
 
 **5 · text + first frame → video**
 
-<img src="docs/video_samples/play_37.gif" width="60%">
+<img src="docs/video_samples/play_37_labelled.gif" width="70%">
 
 "a 3 moves right slowly and bounces, a 7 moves up quickly and bounces."
 
@@ -144,7 +144,7 @@ TTS mel, Griffin-Lim, then the CTC model reads it back. Errors are shown in ambe
 
 **7 · JEPA world model: plan in imagination, then act**
 
-<img src="docs/jepa_results/play/plan_70_to_42.gif" width="100%">
+<img src="docs/jepa_results/play/plan_70_to_42_labelled.gif" width="60%">
 
 CEM search over the learned latent dynamics; imagined and true states agree on all steps.
 
@@ -153,9 +153,9 @@ CEM search over the learned latent dynamics; imagined and true states agree on a
 
 **8 · decision models: four policies, one start and goal**
 
-<img src="docs/decision_results/play_all_3-6_to_3-1_strip.png" width="100%">
+<img src="docs/decision_results/play_all_3-6_to_3-1.gif" width="100%">
 
-Behaviour cloning, Decision Transformer, flow policy, and the planner, graded against breadth-first search.
+Behaviour cloning, Decision Transformer, flow policy, and the CEM planner on the same start and goal, graded against breadth-first search.
 
 </td><td valign="top">
 

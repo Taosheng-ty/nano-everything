@@ -520,7 +520,7 @@ python -m nano_everything.audio_play codec --wav LJ001-0053
 ```
 input   : LJ001-0053  4.58s  73304 samples at 16000 Hz (256 kbps PCM)
 tokens  : 8 codebooks x 230 frames at 50 Hz = 1840 tokens -> 4.0 kbps  (64x smaller)
-codes   : frame 0 = [821, 14, 877, 198, 409, 428, 672, 405]   codebook perplexity in this clip = [149, 141, 178, 178, 183, 193, 186, 190]
+codes   : frame 0 = [821, 14, 877, 198, 409, 428, 672, 405]   codebook perplexity in this clip = [149, 141, 179, 175, 183, 190, 183, 192]
 mel dist: 0.822  (mean |delta log-mel|, 80 bins)
 asr in  : they must be considered to have ended the age of fine printing in italy
 asr out : they must be considered to have ended the age of fine printing in italy

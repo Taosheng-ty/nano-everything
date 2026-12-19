@@ -1,6 +1,8 @@
 # Handouts
 
 The project README (one level up) explains what nano-everything is and how to get started.
+![one clip per module](showreel.gif)
+
 This directory holds the handouts, the style guide they follow, and the samples and
 results each reference solution produced.
 

@@ -166,7 +166,12 @@ def run_one(model, OM, cfg, tok, device, args, audio: str | None, image: str | N
         save_figure(figure, mel, img, lines)
         print(f"figure: {figure}")
     if mel is not None and gif is not None:
-        render_gif(gif, mel, img[0].numpy() if img is not None else None, lines, dur or mel.shape[0] / 100)
+        if img is not None:
+            banner = ("spoken caption (the audio, log-mel below) + the photo",
+                      "transcript, caption, and: does the speech match the picture?")
+        else:
+            banner = ("spoken caption (the audio, log-mel below)", "transcript" if text is None else f"answer to: {text}")
+        render_gif(gif, mel, img[0].numpy() if img is not None else None, lines, dur or mel.shape[0] / 100, banner=banner)
         print(f"gif: {gif}")
     return rec
 
@@ -178,28 +183,49 @@ def run_one(model, OM, cfg, tok, device, args, audio: str | None, image: str | N
 _BG, _PANEL, _FG, _DIM, _ACCENT = (22, 26, 33), (30, 36, 46), (236, 240, 244), (150, 158, 168), (57, 197, 207)
 
 
-def _font(size: int, mono: bool = True):
-    from PIL import ImageFont
-    import matplotlib
-    p = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / ("DejaVuSansMono.ttf" if mono else "DejaVuSans.ttf")
-    return ImageFont.truetype(str(p), size) if p.exists() else ImageFont.load_default()
+def _font(size: int, mono: bool = True, bold: bool = False):
+    from nano_everything.media_labels import font
+    return font(size, bold=bold, mono=mono)
 
 
-def render_gif(path: Path, mel: torch.Tensor, image: np.ndarray | None, lines: list[str], seconds: float) -> None:
-    """Frames: a playhead sweeps the log-mel while the transcript is typed in step with it; then the
-    caption is typed; then the yes/no verdict appears and holds. Every character comes from the
-    model's outputs (``lines``)."""
+def _result_rows(lines: list[str]) -> list[tuple[str, str]]:
+    """Split the printed result lines into (label, content) for the GIF: the label says what each
+    line is (transcript / caption / the yes-no question), the content is the model's output."""
+    rows = []
+    for ln in lines:
+        flat = " ".join(ln.replace("\n", " ").split())
+        if flat.startswith("transcribe: "):
+            rows.append(("TRANSCRIPT (from the audio)", flat[len("transcribe: "):]))
+        elif flat.startswith("caption: "):
+            rows.append(("CAPTION (from the photo)", flat[len("caption: "):]))
+        elif flat.startswith(PROMPT_MATCH):
+            rows.append((PROMPT_MATCH.upper() + " (from both)", flat[len(PROMPT_MATCH):].lstrip(" ->")))
+        else:
+            rows.append(("OUTPUT", flat))
+    return rows
+
+
+def render_gif(path: Path, mel: torch.Tensor, image: np.ndarray | None, lines: list[str], seconds: float,
+               banner: tuple[str, str] | None = None) -> None:
+    """Frames: an INPUT / OUTPUT banner on top (``media_labels.io_banner``), a playhead sweeps the
+    log-mel while the transcript is typed in step with it; then the caption is typed; then the
+    yes/no verdict appears and holds. Every character comes from the model's outputs (``lines``)."""
     from PIL import Image, ImageDraw
     import matplotlib
-    W, H = 900, 400
+    from nano_everything.media_labels import io_banner, with_banner
+    W = 900
     m = mel.float().cpu().numpy().T                                        # (80, T)
     m = (m - m.min()) / max(1e-6, m.max() - m.min())
     rgb = (matplotlib.colormaps["magma"](m)[..., :3] * 255).astype(np.uint8)
     mel_im = Image.fromarray(rgb[::-1]).resize((560, 150), Image.NEAREST)
     img_im = Image.fromarray(image).resize((224, 224)) if image is not None else None
-    f_txt, f_small = _font(15), _font(12)
-    typed = [ln.replace("\n", " ") for ln in lines]
-    n_sweep, hold = 36, 14
+    f_lab, f_txt, f_small = _font(18, mono=False, bold=True), _font(22, mono=False), _font(14)
+    rows = _result_rows(lines)
+    wrapped = [_wrap(c, 66).split("\n") for _, c in rows]                   # final line counts fix the height
+    LAB_H, LINE_H, GAP, Y0 = 26, 30, 16, 300 if img_im is not None else 215
+    H = Y0 + sum(LAB_H + LINE_H * len(w) + GAP for w in wrapped) + 10
+    top = io_banner(W, banner[0], banner[1], size=24, quote=False) if banner else None   # 24 px: the bold text fits 900 px without clipping
+    n_sweep, hold = 36, 16
     frames: list[Image.Image] = []
 
     def draw(sweep: float, chars: list[int]):
@@ -209,30 +235,32 @@ def render_gif(path: Path, mel: torch.Tensor, image: np.ndarray | None, lines: l
         im.paste(mel_im, (30, 30))
         x = 30 + int(sweep * 560)
         d.line([x, 30, x, 180], fill=_ACCENT, width=2)
-        d.text((30, 184), f"log-mel  {seconds:.2f}s  -> {((mel.shape[0] + 1) // 2 + 1) // 2} audio tokens at 25 Hz", fill=_DIM, font=f_small)
+        d.text((30, 196), f"audio: log-mel, {seconds:.2f} s -> {((mel.shape[0] + 1) // 2 + 1) // 2} audio tokens at 25 Hz", fill=_FG, font=f_small)
         if img_im is not None:
             d.rectangle([620, 20, 880, 280], fill=_PANEL)
             im.paste(img_im, (638, 38))
-            d.text((638, 262), "64 image tokens", fill=_DIM, font=f_small)
-        y = 215
-        for k, (ln, n) in enumerate(zip(typed, chars)):
-            colour = _ACCENT if k == len(typed) - 1 and n == len(ln) else _FG
-            shown = ln[:n] + ("_" if 0 < n < len(ln) else "")
-            for row in _wrap(shown, 62).split("\n"):
+            d.text((638, 262), "photo: 64 image tokens", fill=_FG, font=f_small)
+        y = Y0
+        for k, ((label, content), n) in enumerate(zip(rows, chars)):
+            d.text((30, y), label, fill=_DIM, font=f_lab)
+            y += LAB_H
+            shown = content[:n] + ("_" if 0 < n < len(content) else "")
+            colour = _ACCENT if k == len(rows) - 1 and n == len(content) else _FG
+            for row in (_wrap(shown, 66).split("\n") if shown else [""]):
                 d.text((30, y), row, fill=colour, font=f_txt)
-                y += 22
-            y += 10
-        return im
+                y += LINE_H
+            y += GAP
+        return with_banner(im, top) if top is not None else im
 
-    chars = [0] * len(typed)
+    chars = [0] * len(rows)
     for i in range(n_sweep):                                                # phase 1: audio plays, transcript types
         frac = (i + 1) / n_sweep
-        if typed:
-            chars[0] = int(round(frac * len(typed[0])))
+        if rows:
+            chars[0] = int(round(frac * len(rows[0][1])))
         frames.append(draw(frac, list(chars)))
-    for k in range(1, len(typed)):                                           # later lines type out
-        for n in range(0, len(typed[k]) + 1, 3):
-            chars[k] = min(n + 3, len(typed[k]))
+    for k in range(1, len(rows)):                                            # later lines type out
+        for n in range(0, len(rows[k][1]) + 1, 3):
+            chars[k] = min(n + 3, len(rows[k][1]))
             frames.append(draw(1.0, list(chars)))
     frames += [frames[-1]] * hold
     path.parent.mkdir(parents=True, exist_ok=True)
