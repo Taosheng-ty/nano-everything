@@ -1,0 +1,411 @@
+{
+ "summary": {
+  "n": 50,
+  "roundtrip_wer": 0.20935960591133004,
+  "asr_on_ground_truth_wer": 0.04556650246305419,
+  "mean_gen_frames": 476.0,
+  "mean_ref_frames": 561.76
+ },
+ "rows": [
+  [
+   "LJ001-0001",
+   "printing in the only sense with which we are at present concerned differs from most if not from all the arts and crafts represented in the exhibition",
+   "printing in the only sense with which we r t tresent concerned effors from most if not from all the arts and craft represented in the exhbition",
+   "printing in the only sentse with which we are at present concerned differs fro most if not from all the arts en crafts represented in the exhibition",
+   748,
+   832
+  ],
+  [
+   "LJ001-0027",
+   "especially as regards the lower case letters and type very similar was used during the next fifteen or twenty years not only by schoeffer",
+   "especially as regards the lower case letters and type very similar was used during the next fifteen or twenty years not only by shofer",
+   "especially as regards the lower case letters and type very similar was used during the next fifteen or twenty years not only by showffer",
+   724,
+   831
+  ],
+  [
+   "LJ001-0053",
+   "they must be considered to have ended the age of fine printing in italy",
+   "they must be considerd to have ended the age of fine printing in italy",
+   "they must be considered to have ended the age of fine printing in italy",
+   320,
+   395
+  ],
+  [
+   "LJ001-0079",
+   "caslon's type is clear and neat and fairly well designed",
+   "caslin's type is clear and neat and fairly well designed",
+   "caslon's type is clear and neat and fairly well designed",
+   332,
+   381
+  ],
+  [
+   "LJ001-0105",
+   "america has produced a good many showy books the typography paper and illustrations of which are however all wrong",
+   "america has produced a good many showiy books the typographi paper and illustrations of which a rowover all wrong room",
+   "america has produced a good many showey books the typography paper and illustrations of which are however all wrong",
+   608,
+   736
+  ],
+  [
+   "LJ001-0131",
+   "the size known as long primer ought to be the smallest size used in a book meant to be read",
+   "the size known as long primer out to be the smallst size used in a book beiant to be reate",
+   "the size known as long primer ought to be the smallest size used in a book ment to be read",
+   480,
+   560
+  ],
+  [
+   "LJ001-0157",
+   "of this it may be said that though there is some good paper made now",
+   "a this it may be said that though there is some good paper made nowm",
+   "of this it may be said that though there is some good paper made now",
+   308,
+   383
+  ],
+  [
+   "LJ001-0183",
+   "therefore granted well designed type due spacing of the lines and words and proper position of the page on the paper",
+   "therefore granted well designed i due spacing of the lines and proper position of the page on the paper",
+   "therefore granted well designed type duc spacing of the lines and words and proper position of the page on the paper",
+   536,
+   741
+  ],
+  [
+   "LJ002-0023",
+   "on the female side matters were much worse",
+   "on the female side matters were much worse",
+   "on the female side matters were much worse",
+   244,
+   298
+  ],
+  [
+   "LJ002-0049",
+   "leading to two wards one of which was thirty six feet by fifteen",
+   "leading to two wards one of which was thirty six feet by fifteen",
+   "leading to two wards one of which was thirty six feet by fifteen",
+   360,
+   444
+  ],
+  [
+   "LJ002-0075",
+   "and who are therefore lodged apart from all other districts of the jail end quote",
+   "and who are therefore lodged dpart from all other districts of the jail end quote",
+   "and who are therefore lodged apart from all other districts of the jail end quote",
+   472,
+   401
+  ],
+  [
+   "LJ002-0101",
+   "there was still a convenient room which served and quote",
+   "there was still a convinuent room which served end quote",
+   "there was still ay convenient room which served and quote",
+   252,
+   410
+  ],
+  [
+   "LJ002-0128",
+   "he also makes the curious calculation that the costs of these actions if undefended",
+   "he also makes the crious calculation that the costs of these actions if undefended",
+   "he also make the curious calculation that the costs of these actions if undefended",
+   452,
+   525
+  ],
+  [
+   "LJ002-0154",
+   "thus amongst others thomas blackburn had been committed on october fifteenth for a debt of one shilling five pence",
+   "thus among them stomas blackborn had been committed on october fifteen for debt of one shilling five pence",
+   "thus amongst others thomas blackburn had been committed on october fifteenth for a debt of one shilling five pence",
+   580,
+   776
+  ],
+  [
+   "LJ002-0180",
+   "before dealing with the debtors in newgate i may refer incidentally",
+   "before dealing with the debtors in newgate i may refer incidently",
+   "before dealing with the debtors in newgate i may refer incidentally",
+   400,
+   376
+  ],
+  [
+   "LJ002-0206",
+   "dissolute habits prevailed on all sides drunkenness was universal gambling perpetual",
+   "dissolute habits prevailed on all sides drunkenness was universal gambling perpetual",
+   "dissolute habits prevailed on all sides drunkenness was universal gambling perpetual",
+   452,
+   614
+  ],
+  [
+   "LJ002-0232",
+   "disturbances were frequent owing to the riotous conduct of intoxicated women",
+   "disturbances were frequent owing to the riotouis conduct of intoxicated women",
+   "disturbances were frequent owing to the riotous conduct of intoxicated women",
+   396,
+   472
+  ],
+  [
+   "LJ002-0258",
+   "bad language quarreling throwing water over one another was forbidden on pain of fine and being sent to coventry",
+   "that language quarreling throwing water over one another was forbidden on pain of fine and being csent ta coveontry",
+   "bad language quarreling throwing water over one another was forbidden on pain of fine and being sent to coventry",
+   608,
+   704
+  ],
+  [
+   "LJ002-0284",
+   "the borough compter was in a disgraceful state to the last the men's ward had an earth or rather a mud floor",
+   "the borough compter was in a disgraceful state to the last the men's ward had a mont floor",
+   "the borough compter was in a disgraceful state to the last the men's ward had an earth or rather a mud floor",
+   476,
+   720
+  ],
+  [
+   "LJ002-0310",
+   "that debtors who could afford the cabin and master's side were not permitted to share in the prison charities",
+   "that debtors who could afford the cabin and master'side were not permitted to share in the prison charities",
+   "that debtors who could afford the cabin and master's side were not permitted to share in the prison charities",
+   536,
+   569
+  ],
+  [
+   "LJ002-0336",
+   "indeed the place with its oak floors caulked with pitch and smoked ceilings",
+   "indeed the place with its oak floors callked with pitchend smoke seilings",
+   "indeed the place with its oak floors calked with pitch and smoke seilings",
+   396,
+   501
+  ],
+  [
+   "LJ003-0024",
+   "he collected the garnish money and distributed the weekly grant from the prison charitable fund",
+   "he couod thut darnish money and distributed the weekly greekly grant from the prison charitable fund",
+   "he collected the garnish money and distributed the weekly grant from the prison charitable fund",
+   508,
+   480
+  ],
+  [
+   "LJ003-0050",
+   "one those awaiting trial",
+   "one those awaiting trial",
+   "one those awaiting trial",
+   148,
+   212
+  ],
+  [
+   "LJ003-0076",
+   "four for fourteen years and three of them persons sentenced to fines or short imprisonment one for little more than a month",
+   "four fourteen years and three of them persons sentenced to finds ar so imprisonment one for lor more than a month",
+   "four for fourteen years and three of them persons sentenced to fines or short imprisonment one for little more than a month",
+   572,
+   819
+  ],
+  [
+   "LJ003-0102",
+   "mr buxton in the work already quoted instances another grievous case of the horrors of indiscriminate association in newgate",
+   "mr buxton in the work already quoted instances an other grievous case of the horrors of an it association in newgate",
+   "mr buxton in the work already quoted instances another grieves case of the horrors of indiscriminate association in newgate",
+   616,
+   761
+  ],
+  [
+   "LJ003-0128",
+   "caught their flash terms and sung their songs was admitted to their revels and acquired in place of habits of perfect sobriety",
+   "calght their flash terms and somn their songs was admitted to their revals and acquired in place of perfects of perfect subry",
+   "caught their flash terms and sung their songs was admitted to their reviles and acquired in place of habits of perfect sobriety",
+   632,
+   804
+  ],
+  [
+   "LJ003-0154",
+   "artisans and others were at liberty to work at their trades provided they were not dangerous",
+   "artisan others were at liberty to work at theirtrades provided they were not dangerous",
+   "artisans and others were at liberty to work at their trades provided they were not dangerous",
+   436,
+   478
+  ],
+  [
+   "LJ003-0180",
+   "these wards were always full to overflowing sometimes double the number the rooms could accommodate were crowded into them",
+   "these wards were always full to overflowing sometimes double the number the rooms could accmmodate were crowded into them",
+   "these wards were always full to overflowing sometimes duble the number the rooms could accommodate were crowded into them",
+   588,
+   704
+  ],
+  [
+   "LJ003-0206",
+   "and their gibes and jollity counteracted the ordinary's counsels or the independent preacher's earnest prayers",
+   "and their givesan jolety colnteracted the ordinaries counsels or the independent preateres prayers prayers",
+   "and their jibes and jolity counteracted the ordinary's counsels or the independent preatures earnest prayers",
+   588,
+   633
+  ],
+  [
+   "LJ003-0232",
+   "these were fetched away in a large tub on a truck by a turnkey",
+   "these were fetched away in a large tup on a truck by turnkey",
+   "these were fetched away in a large tub on a truck by a turnkey",
+   332,
+   391
+  ],
+  [
+   "LJ003-0258",
+   "hence the frequent cases of drunkenness of which no notice was taken unless people grew riotous in their cups",
+   "hence the frequent cases of drunkeness of which no notice was taken on less people grew riotus in their cuts",
+   "hence the frequent cases of drunkenness of which no notice was taken unless people grew riotous in their cups",
+   580,
+   637
+  ],
+  [
+   "LJ003-0285",
+   "they should gamble with dice or cards and play at bumble puppy or some other disreputable game of chance",
+   "they should gambll with diser cards and play at bumble puppy or some other disreputable game of chance",
+   "they should gamble with dice or cards and play at bumble puppy or some other disreputable game of chance",
+   536,
+   613
+  ],
+  [
+   "LJ003-0311",
+   "the committee took upon itself to lay down stringent rules for the discipline of the prison",
+   "the committe tookupon itself to lay down strangerd rules for the discipline of the prison",
+   "the committee to upon itself to lay down stringent rules for the discipline of the prison",
+   448,
+   440
+  ],
+  [
+   "LJ003-0337",
+   "were a metropolitan prison erected on the same lines with all the space not only for air and exercise but for day rooms and sleeping cells",
+   "were a metropolitan prison erected on the same lines with all the space not only for air and exercise but for day rooms and cells",
+   "were a metropolitan prison erected on the same lines with all the space not only for air and exercise but for day rooms and sleeping cells",
+   704,
+   860
+  ],
+  [
+   "LJ004-0014",
+   "filthiness severity or neglect many new dungeons had aggravated the evils against which his sagacity could not but remonstrate",
+   "felthingeist severity or neglect many new dena gievils against which ese fiscihes sa y could not but remot but remonstrate",
+   "filthiness severity or neglect many new dungeons had aggravated the evils against which his segacity could not but remen straight",
+   652,
+   854
+  ],
+  [
+   "LJ004-0040",
+   "they felt that private enterprise might",
+   "they felt that private enterprise mighting",
+   "they felt that privae enterprise might",
+   200,
+   208
+  ],
+  [
+   "LJ004-0067",
+   "or to make him sleep in close contact with the victims of contagious and loathsome disease",
+   "or to make him sleep in close contact with the victims of contagous and loaths some desease",
+   "or to make him sleep in close contact with the victims of contagous and loathsome disease",
+   436,
+   494
+  ],
+  [
+   "LJ004-0093",
+   "which was contemporaneous with howard's first journeys laid down precise rules as regards cleanliness and the proper supply of space and air",
+   "which was contemporanous with howards first journey's laid down precise rules as regards clainlans and the proper suplay of space",
+   "which was contemporaneous with howard's first journeys laid down precise rules as regards cleanliness and the proper supply of space and air",
+   716,
+   819
+  ],
+  [
+   "LJ004-0119",
+   "which had continued through that long period are forcibly pointed out",
+   "which had continued through through that long period are forcibly",
+   "which had continued through that long period are forcibly pointed out",
+   312,
+   398
+  ],
+  [
+   "LJ004-0145",
+   "at guildford prison which mr buxton also visited in eighteen eighteen",
+   "at guilford prison which mr buxton eighteen eighteen eighteen eighteen eighteen",
+   "at gildford prison which mr buxton also visited in eighteen eighteen",
+   448,
+   401
+  ],
+  [
+   "LJ004-0171",
+   "was by a kind of chimney which the prisoners kept hermetically sealed and which had never been opened in the memory of the turnkey",
+   "was by a kind of chimney which the prisoners kept her metically sealed and which had never been opened in the memory of the turnkey",
+   "was by a kind of chimney which the prisoners kept her metically cealed and which had never been opened in the memory of the turnkey",
+   620,
+   728
+  ],
+  [
+   "LJ004-0197",
+   "no idleness was permitted among the inmates trades were taught or prisoners were allowed to follow their own if suitable",
+   "no idleness was permitted among the inmates trades were taught or prisoners were allowed to follow their own of suitable",
+   "no idleness was permitted among the inmates trades were taught or prisoners were allowed o follo therown if suitable",
+   572,
+   676
+  ],
+  [
+   "LJ004-0223",
+   "mr brown confidently asserted that no jail in england now fed its inmates so well as did newgate",
+   "mr brown confidently asserted that no jail ien no fed ts in newgate",
+   "mr brown confidently asserted that no jail in england now fit its inmates so well as did newgate",
+   448,
+   525
+  ],
+  [
+   "LJ004-0249",
+   "as the prison discipline society pertinently observed in a report dated eighteen twenty",
+   "as the prison discipline society prtently observed at ed eighteen twenty teen twenty eighteen twenty ",
+   "as the prison discipline society purtanantly observed in a report dated eighteen twenty",
+   532,
+   506
+  ],
+  [
+   "LJ005-0025",
+   "a poor man who is lucky enough he said to have his son committed for a felony",
+   "a poor man who is loucky enough he said to have his sun committed for a felony",
+   "a poor man who is lucky enough he said to have his son committed for a felony",
+   388,
+   498
+  ],
+  [
+   "LJ005-0051",
+   "at the time of its greatest prosperity its annual income from donations and subscriptions was about one thousand six hundred pounds",
+   "at the time of its greatest prosperty its annual in come from jone t come from jonitsons was about one thousand six hundred pounds",
+   "at the time of its greatest prosperity its annual income from donations and subscriptions was about one thousand six hundred pounds",
+   636,
+   755
+  ],
+  [
+   "LJ005-0077",
+   "expedient to introduce such measures and arrangements as shall not only provide for the safe custody",
+   "expationt in to introduce such measures and arrangements as shall not only provide for the safe custody",
+   "expedient to introduce such measures and arrangements as shall not only provide for the safe custody",
+   528,
+   536
+  ],
+  [
+   "LJ005-0104",
+   "the progress of improvement was certainly extremely slow",
+   "the progress of improvement was certainly extremely",
+   "the progress of improvement was certainly extremely slow",
+   260,
+   269
+  ],
+  [
+   "LJ005-0130",
+   "there were tread wheels at most of the prisons and regular employment thereon or at some other kind of hard labor",
+   "there were tread wheels at the prisons and regular employment there in ere at some other kind of hard labor",
+   "there were tread weels at most of the prisons and regular employment there on or at some other kind of hard labor",
+   468,
+   559
+  ],
+  [
+   "LJ005-0156",
+   "in others meat soup gruel beer were given",
+   "in others madt soak gruwbier ere given in",
+   "in others meat soup gruel beer were given",
+   216,
+   361
+  ]
+ ]
+}

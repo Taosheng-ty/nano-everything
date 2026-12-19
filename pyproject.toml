@@ -1,0 +1,39 @@
+[project]
+name = "nano-everything"
+version = "0.1.0"
+description = "Modern AI systems grown from one nano Transformer: serving engine, VLM, diffusion LM, image/video generation, speech, JEPA world model, decision models, MoE, omni-modal and speech-to-speech LMs. Each a handout + tests + a model you can play with."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "einops>=0.8",
+    "numpy>=2.0",
+    "pytest>=8.0",
+    "regex>=2024.0",
+    "torch>=2.6",
+    "pillow>=10",
+    "torchvision>=0.21",
+    "torchaudio>=2.6",
+    "soundfile>=0.12",
+    "imageio>=2.34",
+    "matplotlib>=3.9",
+]
+
+[project.optional-dependencies]
+gpu = ["triton>=3.2"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["nano_everything*"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint.per-file-ignores]
+"nano_everything/modules.py" = ["E741"]   # adapted base model, kept close to the original

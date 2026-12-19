@@ -1,0 +1,28 @@
+{
+ "run": "full_90k",
+ "step": 90000,
+ "n_eval": 1000,
+ "sample_steps": 50,
+ "cfg": 2.0,
+ "colorize": {
+  "psnr_model": 20.54203224182129,
+  "psnr_copy_baseline": 25.175739288330078,
+  "ssim_model": 0.8489966988563538,
+  "ssim_copy_baseline": 0.9186551570892334
+ },
+ "inpaint": {
+  "psnr_model": 22.84867286682129,
+  "psnr_copy_baseline": 20.6137752532959,
+  "ssim_model": 0.8462164998054504,
+  "ssim_copy_baseline": 0.7929367423057556,
+  "hole_psnr_model": 15.623469352722168,
+  "hole_psnr_copy_baseline": 13.36451244354248
+ },
+ "t2i": {
+  "pixel_fd_model_vs_real": 1.1070959187432439,
+  "pixel_fd_real_vs_real": 0.581916927366181,
+  "pixel_fd_noise_vs_real": 36.12750454227921,
+  "pixel_fd_gray_vs_real": 41.32672971686255,
+  "mean_abs_diff_same_noise_diff_caption": 0.28346651792526245
+ }
+}
