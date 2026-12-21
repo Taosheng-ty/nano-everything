@@ -35,6 +35,8 @@ HEADER = r"""
 \setlength{\parskip}{4pt plus 1pt}
 \usepackage{float}
 \floatplacement{figure}{H}
+% unicode-math maps \setminus to U+29F5, which neither Latin Modern Math nor DejaVu Math has (null glyph)
+\AtBeginDocument{\let\setminus\smallsetminus}
 """
 
 
@@ -63,6 +65,9 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
     # an image followed by an italic "*Figure k. ...*" paragraph: drop the alt text so pandoc
     # does not add a second caption ("Figure 2: Figure 2"); the italic paragraph is the caption
     body = re.sub(r"!\[[^\]]*\]\(([^)]+)\)(\n\n\*Figure \d)", r"![](\1)\2", body)
+    # any other standalone image: drop the alt text too, or pandoc's implicit_figures labels it
+    # "Figure 1:" with the alt text (showcase GIFs are deliberately uncaptioned)
+    body = re.sub(r"^!\[[^\]]+\]\(([^)]+)\)[ \t]*$", r"![](\1)", body, flags=re.M)
     # HTML images → markdown images
     body = re.sub(r'<img\s+[^>]*src="([^"]+)"[^>]*>', r"![](\1)", body)
     # <details> answers → visible paragraphs
@@ -96,8 +101,10 @@ def greek_to_math(body: str) -> str:
     code blocks and existing math are left alone."""
     parts = re.split(r"(```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]+\$)", body, flags=re.S)
     for i in range(0, len(parts), 2):          # even indices are prose
+        parts[i] = re.sub(r"π0\.5", r"$\\pi_{0.5}$", parts[i])   # before the π0 rule; "$\\pi$0.5" breaks pandoc math
         parts[i] = re.sub(r"π(?:₀|0(?![\d.]))", r"$\\pi_0$", parts[i])
         parts[i] = re.sub(r"π", r"$\\pi$", parts[i])
+        parts[i] = parts[i].replace("≪", "$\\ll$").replace("≫", "$\\gg$")   # DejaVu Serif has no U+226A/B
     return "".join(parts)
 
 

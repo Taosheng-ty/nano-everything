@@ -740,7 +740,7 @@ the codebook buys about 0.8–1.0 dB. Eight val round trips of the released toke
 is smoothed, as expected for a tokenizer trained without LPIPS or a discriminator.*
 
 **The unified model.** `train` tokenizes the dataset once with the frozen tokenizer (plain
-and flipped copies, ~1 minute, cached under `data/arimg/tokens/`), loads the base LM and
+and flipped copies, about half a minute on an H200, cached under `data/arimg/tokens/`), loads the base LM and
 Module 2's ViT, and trains with two batches per step: 128 generation sequences (caption,
 dropped with p = 0.1, plus 256 codes) and 64 understanding sequences (image, caption with
 eos). AdamW (0.9, 0.95), lr 3e-4, 500 warm-up steps, cosine to 3e-5, weight decay 0.05,
@@ -749,7 +749,7 @@ the reference runs used 2,000). `--no-understanding`
 trains the generation-only comparison.
 
 ```bash
-# unified: 71 min for 30k steps (141 ms/step on a GPU shared with another job); gen_only: ~20 min for 20k steps
+# unified: 71 min for 30k steps (141 ms/step on a GPU shared with another job); gen_only: 32 min for 20k steps (50–95 ms/step)
 nohup python -m nano_everything.arimg.train train --run unified --steps 30000 --save-every 2000 > $NANO_DATA/arimg/runs/unified/train.out &
 nohup python -m nano_everything.arimg.train train --run gen_only --no-understanding --steps 20000 --save-every 2000 > $NANO_DATA/arimg/runs/gen_only/train.out &
 python -m nano_everything.arimg.train eval --ckpt $NANO_DATA/arimg/runs/unified/ckpt.pt --tag unified
@@ -764,8 +764,8 @@ What the curves should look like: the generation loss starts just above $\ln 102
 (8.31 bits at 4k, 7.74 at 10k, 7.58 at 20k, 7.54 at 30k on the fixed val batch; the curve has
 not flattened). The understanding loss falls fast in the first 2,000 steps
 (the adaptor learning to read ViT features) and then tracks the caption entropy. The sample
-sheets are colour blobs at 5k, layouts (sky / ground, a central object) by 15k, and
-occasionally recognisable large objects by 30k.
+sheets (one every 2k steps in the reference runs) are colour blobs at 4k–6k, layouts (sky /
+ground, a central object) by 14k–16k, and occasionally recognisable large objects by 30k.
 
 > **Problem (training): Train both directions and read the tables (3 points)**
 >
@@ -795,7 +795,7 @@ at step 1, 8.5 at 1k, 7.74 at 10k, 7.58 at 20k, 7.54 at 30k on the fixed val bat
 falling. Understanding loss: 6.4 → 2.7 nats within 1k steps, 2.1 at 10k, 1.8–1.9 at the end.
 
 **Run `gen_only`.** Same, `--no-understanding` (no ViT, no adaptor; 23.8M trainable), 20,000
-steps, 32 minutes on the shared GPU (95 ms/step).
+steps, 32 minutes (50 ms/step alone, 95 ms/step once the GPU became shared).
 
 ![samples at 30k](samples/samples_030000.png)
 
@@ -921,7 +921,8 @@ gains from the shared LM (0.610 vs 0.589 BLEU-1 on the same blurry inputs), the 
 direction loses to it (7.54 vs 7.38 bits per token, 0.203 vs 0.353 noun recovery), and both
 signs are measured against the right baselines: a VLM on identical inputs, and a
 generation-only run with the same recipe. The single-seed caveat applies to every number here;
-the 0.16-bit gap is about eight times the step-to-step wobble of the val NLL in the logs, the
+the 0.16-bit gap is ten times the largest move of the val NLL between consecutive 2k-step
+evaluations after step 20k (0.016 bits, and the curve is monotone), the
 15-point judge gap is on 300 samples, and neither has been replicated with a second seed. The
 honest frontier claim is Janus-Pro's, at 7B and with 72M synthetic images: there, decoupled
 sharing does not cost generation quality. Here it does, and the apparatus to find the
@@ -948,8 +949,9 @@ python -m nano_everything.arimg.train play --recon $V/000000000285.jpg --out-dir
 ```
 
 Other knobs for `--text`: `--cfg` (1 = unguided; 3 is the default; 6 saturates), `--temperature`,
-`--top-k`, `--top-p`, `--seed` (same seed and prompt give the same PNG), `--frame-every`,
-`--ckpt` / `--tokenizer` to point at another run.
+`--top-k`, `--top-p`, `--seed` (same seed, prompt and device give the same PNG; CPU and GPU
+draw different samples from the same seed, so a CPU run of the commands below gives a different,
+equally typical picture), `--frame-every`, `--ckpt` / `--tokenizer` to point at another run.
 
 **What the three commands above produced** (released checkpoints, step 30000; the GPU was
 shared with another job, which is why the decode took 14 s there and 2.2 s on CPU):
@@ -968,7 +970,7 @@ saved modules/14_arimg/samples/red_bus_city_street_cfg3_s0.png and modules/14_ar
 *Figure 8. "a red bus on a city street" from `unified.pt`, $s = 3$, seed 0: the 256 codes filling
 in raster order, one frame per 4 tokens (the PDF shows the first frame).*
 
-The first row of codes is five copies of code 886 (blue sky) and the picture is a red mass
+Eight of the first row's sixteen codes are code 886 (blue sky) and the picture is a red mass
 over a grey road with sky above: colour and layout from the caption, no wheels, no windows,
 no double deck. The judge reads it as "a red umbrella next to a car", which is the honest
 verdict on a 64x64 AR sample from a 27M-parameter model. Run it with `--cfg 1` to see the
@@ -1043,7 +1045,7 @@ one is); OMITTED = the real system has a component with no counterpart here (why
 | Data | 64x64 COCO, 118k images, 590k captions | LlamaGen: ImageNet 256² for class-conditional; text-to-image on a 50M LAION-COCO subset at 256², then 10M internal aesthetic images at 512²; Janus-Pro: 72M synthetic aesthetic samples plus real data at 384² | SIMPLIFIED (scale and resolution) |
 | Tokenizer architecture | conv encoder–decoder, $f = 4$, ResBlocks, no attention (§2) | VQGAN's `model.py` in `taming` (ResBlocks + mid attention, $f = 16$); LlamaGen's `vq_model.py` (same family, $f = 8$ and 16, 70–72M params); ViT-VQGAN: ViT encoder / decoder | SIMPLIFIED (no bottleneck attention; $f = 4$ for 64²) |
 | Codebook | 1,024 x 8, l2-normalised codes, EMA updates, dead-code reset (§1) | LlamaGen: 16,384 x 8, l2-normalised, *gradient* codebook loss with $\beta = 0.25$, usage 97%; ViT-VQGAN: 8,192 x 32 factorised + l2; EnCodec / Module 11: EMA + reset | SAME (low dimension + l2); SIMPLIFIED (EMA instead of gradient updates, 1,024 instead of 16,384) |
-| Tokenizer losses | eq. 7 + 0.25 commit (§2) | VQGAN / LlamaGen: L2 + LPIPS + adversarial (PatchGAN, hinge loss, adaptive weight) + commit; LlamaGen adversarial weight 0.5 from step 20k | SIMPLIFIED (no LPIPS, no GAN: reconstructions are smooth where the real ones are sharp) |
+| Tokenizer losses | eq. 7 + 0.25 commit (§2) | VQGAN / LlamaGen: pixel loss (L1 in VQGAN, L2 in LlamaGen) + LPIPS + adversarial (PatchGAN, hinge loss; VQGAN's adaptive weight, LlamaGen's fixed 0.5 from step 20k) + commit | SIMPLIFIED (no LPIPS, no GAN: reconstructions are smooth where the real ones are sharp) |
 | Sequence layout | `[caption ; <|gen_start|> ; 256 codes]`, raster order, loss on codes (§3) | LlamaGen: text embeddings as prefill, then codes; Janus: begin-of-image token + 576 codes; Chameleon / Emu3: image codes interleaved with text as one vocabulary | SAME |
 | Image positions | M-RoPE sections, image codes at $(L + 1, L + 1 + r, L + 1 + c)$ (§3) | LlamaGen: 2-D RoPE on the image block (`models/gpt.py`, `precompute_freqs_cis_2d`); Janus: the LLM's 1-D RoPE over the flattened codes | SAME (LlamaGen's 2-D effect; implementation shared with Module 2's Qwen2-VL layout) |
 | Language model | base TinyStories Transformer, 4 layers, $d$ 512, 22.7M parameters with embeddings, pretrained on text, vocabulary extended by 6 specials (§4) | Janus: DeepSeek-LLM 1.3B; Janus-Pro: 1.5B (24 layers, $d$ 2,048) and 7B (30 layers, $d$ 4,096); LlamaGen: Llama-style 111M–3.1B from scratch | SIMPLIFIED (300x smaller, storybook vocabulary) |
@@ -1053,7 +1055,7 @@ one is); OMITTED = the real system has a component with no counterpart here (why
 | Objective | next-token CE on codes (gen) and on caption tokens (und), summed with weight 1 (§4) | Janus: the same two CE terms with no task weights; data ratios understanding : text : generation of 1 : 0 : 1 → 2 : 3 : 5 → 7 : 3 : 10 across the stages (Janus-Pro changes stage III to 5 : 1 : 4) | SAME |
 | Training recipe | one stage, everything but the two encoders trainable, 30k steps (§7) | Janus: stage I adaptors + head only (LLM frozen); stage II unified pretraining; stage III SFT; Janus-Pro lengthens stage I and drops ImageNet from stage II | SIMPLIFIED (single stage) |
 | Classifier-free guidance | null caption with p = 0.1, eq. 11 on logits, doubled batch (§5) | LlamaGen: conditional dropout 0.1, $s \approx 2$ best FID on class-conditional; Janus: default $s = 5$ | SAME |
-| Sampling | KV-cached raster decode, temperature, top-k / top-p (§5) | LlamaGen `generate.py`: KV cache, top-k = whole codebook, temperature 1; Janus the same | SAME |
+| Sampling | KV-cached raster decode, temperature, top-k / top-p (§5) | LlamaGen `generate.py`: KV cache, temperature 1, top-k 2,000 (class-conditional) or 1,000 (text-to-image) with top-p 1 in its sample scripts; Janus `generation_inference.py`: KV cache, temperature 1, plain multinomial with no top-k, `cfg_weight` 5 | SAME |
 | Evaluation | bits/token with unigram + uniform + random-init baselines; Module 2 VLM as a captioning judge with ceiling / chance rows; colour templates; sharpness (§6) | FID / IS on ImageNet 256 (LlamaGen); GenEval and DPG-Bench (Janus-Pro); MMBench / POPE / GQA for understanding | SIMPLIFIED (no FID, no Inception network; the judge is a 6-layer COCO VLM) |
 | Next-scale prediction | none; raster order (§3, §5) | VAR: a multi-scale residual-VQ tokenizer (1x1 → 2x2 → … → 16x16 residual code maps) and an AR Transformer that predicts the *whole next scale* per step with block-causal attention, 10 steps instead of 256; Infinity: the same with bitwise codes | OMITTED (a different factorisation of the same tokens and a different tokenizer; raster order is what LlamaGen and Janus-Pro use) |
 | Unified models with a diffusion image path | none | BAGEL: Mixture-of-Transformers, AR text + rectified-flow image latents; Show-o: one Transformer, AR text + masked discrete diffusion on image tokens; Transfusion | OMITTED (Module 4's objective inside Module 14's layout; Janus-Pro keeps the pure AR path) |
@@ -1065,7 +1067,7 @@ Where to read the real code, by section:
 |---|---|
 | §1 | van den Oord et al. 2017 [1] (VQ-VAE, EMA in Appendix A.1); Yu et al. 2022 [3] (factorised, l2-normalised codes); LlamaGen [4] §2.2 (method), §3.1 and Table 2 (codebook ablations) and `tokenizer/tokenizer_image/vq_model.py` (`VectorQuantizer`, `l2_norm`) |
 | §2 | Esser et al. 2021 [2] (VQGAN: the conv encoder–decoder, PatchGAN and LPIPS terms); LlamaGen [4] §2.2 and §3.1 for the $f = 8$ / 16 tokenizers |
-| §3–§4 | Janus [5] §3 and Janus-Pro [6] §2; the `Janus` repository (`models/modeling_vlm.py`: `gen_aligner`, `gen_head`, `aligner`); LlamaGen `models/gpt.py` (`precompute_freqs_cis_2d`) |
+| §3–§4 | Janus [5] §3 and Janus-Pro [6] §2; the `Janus` repository (`janus/models/modeling_vlm.py`: `gen_aligner`, `gen_head`, `aligner`); LlamaGen `autoregressive/models/gpt.py` (`precompute_freqs_cis_2d`) |
 | §5 | Ho & Salimans [7]; LlamaGen `generate.py` and Janus `generation_inference.py` (the doubled batch and `cfg_weight`); Holtzman et al. [8] |
 | §6 | Module 2 (`modules/02_vlm/README.md`) for the judge and `corpus_bleu`; GenEval [16] for object / colour / count checks at scale |
 

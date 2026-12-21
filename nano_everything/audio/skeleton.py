@@ -399,7 +399,7 @@ class VectorQuantizer(nn.Module):
 
 
 class ResidualVQ(nn.Module):
-    """``n_q`` quantizers in series (SoundStream §3.3): quantizer ``k`` codes the residual left by
+    """``n_q`` quantizers in series (SoundStream §III-C): quantizer ``k`` codes the residual left by
     quantizers ``< k``; the reconstruction is the sum of all selected entries.
 
     ``forward(z (B, T, D), n_q=None) → (q (B, T, D), codes (B, n_q, T), commit_loss)``:
@@ -577,7 +577,7 @@ class Codec(nn.Module):
       ``T = ceil(N / HOP)``.
     * ``decode(codes) → wav (B, T · HOP)``.
     * ``forward(wav, n_q=None) → (wav_hat, codes, commit_loss)`` for training; ``n_q`` < ``self.n_q``
-      is *quantizer dropout* (SoundStream §3.3): training with a random number of codebooks makes
+      is *quantizer dropout* (SoundStream §III-C): training with a random number of codebooks makes
       the first codebooks carry the most, so one model serves every bitrate from
       ``bitrate_bps(1)`` to ``bitrate_bps(n_q)``.
     """
@@ -1099,7 +1099,7 @@ def _next_tokens(model: AudioLM, text: torch.Tensor, audio: torch.Tensor, temper
     masked out of the audio distributions (PAD always; EOS unless ``allow_eos`` and only on
     codebook 0) and out of the text distribution (BOS). With ``uncond = (text, audio)`` (the
     same audio behind the null text prefix) the audio logits are classifier-free guided
-    (MusicGen §2.2 / Ho & Salimans 2022): ``u + guidance · (c − u)``."""
+    (MusicGen §3.1 / Ho & Salimans 2022): ``u + guidance · (c − u)``."""
     text_logits, audio_logits = model(text, audio)
     tl = text_logits[:, -1].float()
     al = audio_logits[:, :, -1].float()                               # (B, K, Va)
@@ -1154,7 +1154,7 @@ def tts_generate(model: AudioLM, text_ids: list[int], max_frames: int, temperatu
     ``max_frames`` columns exist; then draw the ``K − 1`` trailing columns the pattern still owes
     with codebook 0 forced to PAD, clean the staircase and undelay. With ``guidance ≠ 1`` the null
     prefix ``[BOS, TEXT_NULL, EOS]`` is run over the same audio and the audio logits become
-    ``u + guidance·(c − u)`` (MusicGen §2.2; the model must have been trained with text dropout).
+    ``u + guidance·(c − u)`` (MusicGen §3.1; the model must have been trained with text dropout).
 
     Args:
         model: an ``AudioLM`` (anything with ``cfg.n_q`` and the same ``forward`` signature).

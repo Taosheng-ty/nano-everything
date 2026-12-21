@@ -2,7 +2,7 @@
 
 # nano-everything
 
-**Seventeen modern AI systems, each grown from the same 400-line Transformer. Each one a handout, a test suite, and a model you can actually play with.**
+**Eighteen modern AI systems, each grown from the same 400-line Transformer. Each one a handout, a test suite, and a model you can actually play with.**
 
 [![tests](https://img.shields.io/badge/tests-501%20passing-brightgreen)](#how-grading-works)
 [![python](https://img.shields.io/badge/python-3.12-blue)](pyproject.toml)
@@ -88,6 +88,7 @@ for Module 17 only; BlockWorld is synthetic). `NANO_DATA` (default `./data`) is 
 | 15 | [Vision-Language-Action](modules/15_vla/README.md) | OpenVLA-style action tokens appended to the VLM vocabulary with loss on actions only, action chunking, OpenVLA-OFT parallel decoding, a π0-style flow-matching action expert attending into the VLM's per-layer keys/values, π0.5's two-stage recipe (tokens first, flow post-training) | type any instruction ("go to the green square", "step onto the orange block", "row 6 column 2") on a two-square scene and watch both heads decode chunks and walk, graded against BFS in the exact simulator | BFS oracle, Module 8's state policy handed the target, a vision-only twin, random |
 | 16 | [Quantization](modules/16_quant/README.md) | FP8 W8A8 through `torch._scaled_mm`, weight-only int4 with GPTQ (Hessian-compensated rounding) and AWQ (salient-channel scaling), int8 W8A8 with SmoothQuant, bit-faithful MXFP4 and NVFP4 (e2m1 with e8m0 / e4m3 block scales), int8 / fp8 KV cache, QAT with a straight-through estimator and QLoRA on NF4, a Triton W4A16 kernel | `quant_train play`: the fp16 model and its 2.7× smaller int4 copy answer the same prompt side by side with every differing token highlighted; FP8 W8A8 costs **0.005 nats** with no calibration, NVFP4 + GPTQ beats int4-g128 at 4.5 bits, MXFP4 with plain rounding does not | fixed-batch val loss vs. fp16, greedy agreement, `x @ dequant(W)ᵀ` for the kernel |
 | 17 | [Real video in a 3-D causal VAE latent](modules/17_rvideo/README.md) | 3-D causal VAE (causal convs, 4x/4x, first frame alone), latent DiT reusing Module 5, action-classifier judge, Fréchet distance and baselines | give a held-out UCF-101 first frame + "a person surfing" and get 4 s of motion the judge labels correctly 51% of the time (real clips 52%) | judge + Fréchet distance vs real, repeat-first-frame and same-class baselines |
+| 18 | [Speculative decoding](modules/18_specdec/README.md) | the Leviathan/Chen rejection rule with cache rollback, an independent draft LM, Medusa heads, EAGLE's feature drafter with input fusion, DFlash's block-diffusion drafter with KV injection of the target's hidden states, block-size and feature ablations | `specdec_train play`: the frozen base LM decodes with each drafter and marks accepted drafts green; DFlash commits **3.05 tokens per verification step** and runs **1.8× faster** than the plain loop on CPU with identical tokens | token-for-token equality with the plain greedy loop; chi-square on the sampled-mode distribution; every $\tau$ next to its wall-clock |
 
 Recommended order: 1 → 3 → 9 (pure text, builds directly on the base model), then 2 → 4 → 5
 (multimodal, each reusing the previous one's ideas), then 6, then 7 → 8. Modules 10 and 11
@@ -243,6 +244,17 @@ Six TinyStories prompts continued greedily by the fp16 base model and by its int
 Module 17 takes Module 5's video DiT off Moving-MNIST and onto real UCF-101 clips, compressing 33 frames of 64×64 video into a 9×16×16×8 latent with a 3-D causal VAE trained from scratch. From one held-out first frame and a caption it samples 4 s of motion that an in-repo action classifier labels correctly 51% of the time, the same as real clips; the last row is text only. The handout grades it against repeat-first-frame and same-class baselines rather than claiming an FVD number; 42% of 160 candidates passed every check, see [rvideo_samples/showcase.md](modules/17_rvideo/samples/showcase.md).
 
 </td></tr>
+<tr><td valign="top">
+
+**18 · speculative decoding: a 7M block drafter proposes 15 tokens at once, the frozen LM verifies them in one forward**
+
+<img src="modules/18_specdec/results/showcase_gallery.gif" width="100%">
+
+Two TinyStories openings decoded by the released base LM with its DFlash drafter: every frame is one verification step, the dim block is the drafter's 15-token proposal, green is what the target accepted, red what it rejected and blue the token the target supplied itself. The output is identical to the plain greedy loop on all 16 prompts (3.05 tokens per step on average, 1.8× faster on CPU and 1.55× on an H200 in eager PyTorch); the two shown are the median and the best prompt, not a hand pick. Draft LM, Medusa and EAGLE numbers for the same target are in [specdec_results/showcase.md](modules/18_specdec/results/showcase.md) and [specdec_results.md](modules/18_specdec/results.md).
+
+</td><td valign="top">
+
+</td></tr>
 </table>
 
 More samples, with the failure cases we found: `modules/NN_<track>/samples.md` and `modules/NN_<track>/results.md`.
@@ -269,6 +281,7 @@ Every run fits on one GPU. Times are wall clock on an H200; smaller GPUs take pr
 | 15 VLA | BlockWorld from pixels | 20 min tokens + 6 min π0 post-training (≈3.7 GPU-h for all ablations) | both released heads 1.00 / 0.99 on two-square scenes with held-out layouts and paraphrases (vision-only 0.43, random 0.02); colour grounding groks after 12–16k steps while position instructions are solved in 1k; the one-stage flow head never acquires it in 20k steps, π0.5's two-stage recipe transfers it in 3k |
 | 16 Quantization | the released base LM (TinyStories) and the OWT model; 128 calibration sequences | under 1 h for every format incl. GPTQ/AWQ calibration, QAT and QLoRA | Δ val loss vs fp16: int8 +0.0002, FP8 W8A8 +0.0045, int4-g128 GPTQ +0.017, NVFP4 + GPTQ +0.016 (best 4-bit), MXFP4 RTN +0.039, per-tensor int8 W8A8 without SmoothQuant +0.34; the Triton W4A16 kernel is 0.5–0.8× cuBLAS fp16 (documented negative) |
 | 17 Real video | UCF-101 split 1, 64×64 @ 8 fps, 19.9k train / 4.7k test clips | 3.0 h total (VAE 64 min, judge 23 min, DiT 91 min) | VAE 30.1 dB vs 20.1 dB bilinear; I2V judge top-1 0.51 (real 0.52, chance 0.01), Fréchet distance 4.6 (real-vs-real floor 5.6); T2V top-1 0.34; a 105M DiT trained 60k steps (3.6 h, also released) lifts text-only to 0.67 and I2V to 0.54 |
+| 18 Speculative decoding | the released base LM as frozen target; 16.8M tokens of its own sampled continuations (3 min to generate) | 2.3 h for eight drafters and both benches (DFlash 24 min, EAGLE 8, Medusa 13, draft LM 2) | $\tau$ on 16 held-out openings: DFlash 3.05, EAGLE 2.86, draft LM 2.67, Medusa 1.98, all lossless; DFlash 1.55× on an H200 and 1.78× on CPU vs the plain loop in eager PyTorch (Medusa 1.55×, EAGLE 1.07×, draft LM 0.74× on the GPU); block 8 ties block 16 at 3.07; target features worth +0.28 $\tau$ |
 
 The base model is a 4-layer, 512-wide, 22.7M-parameter decoder (16 heads, SwiGLU d_ff 1344,
 RoPE, 10k BPE) trained on TinyStories; its checkpoint is in the release so Modules 1, 2, 3,

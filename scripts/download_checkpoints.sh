@@ -12,7 +12,7 @@ REPO="${NANO_REPO:-Taosheng-ty/nano-everything}"
 TAG="${NANO_CKPT_TAG:-v0.2-checkpoints}"
 ROOT="${NANO_DATA:-data}"
 TRACKS=("$@")
-[ ${#TRACKS[@]} -eq 0 ] && TRACKS=(base vlm dlm imggen video speech jepa decision moe omni audio clip attn arimg vla quant rvideo)
+[ ${#TRACKS[@]} -eq 0 ] && TRACKS=(base vlm dlm imggen video speech jepa decision moe omni audio clip attn arimg vla quant rvideo specdec)
 
 tmp="$(mktemp -d)"
 if command -v gh >/dev/null 2>&1; then

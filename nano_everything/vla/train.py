@@ -8,7 +8,7 @@ Sub-commands (every path defaults to the data root of nano_everything/core/paths
   play      one scene, one instruction, on CPU: prints the decoded chunks and the verdict, writes a GIF
 
   python -m nano_everything.vla.train prepare
-  python -m nano_everything.vla.train train --model openvla --out openvla        # ~8 min on one H200
+  python -m nano_everything.vla.train train --model openvla --out openvla        # ~20 min alone on one H200
   python -m nano_everything.vla.train train --model pi0 --out pi0
   python -m nano_everything.vla.train eval --ckpt openvla=data/vla/ckpt/openvla.pt --ckpt pi0=data/vla/ckpt/pi0.pt --baselines
   python -m nano_everything.vla.train play --model pi0 --instruction "go to the green square" --layout 3 --ambiguous

@@ -8,6 +8,8 @@
     python -m nano_everything.audio.train train-slm   --run slm  --steps 30000 [--no-monologue]
     python -m nano_everything.audio.train eval-tts    --run tts  --n 50
     python -m nano_everything.audio.train eval-slm    --run slm [--baseline-run slm_nomono] --n 50
+    python -m nano_everything.audio.train eval-lm     --run tts --shuffle-text           # the shuffle diagnostic
+    python -m nano_everything.audio.train mi-cb0      --run codec                         # I(codebook 0; character)
 
 Everything lives under ``data/audio`` (``nano_everything/core/paths.py``: ``data_dir("audio")``); the
 ASR judge comes from Module 6 (``data/speech/ckpt/asr.pt``), the text tokenizer and the base
@@ -427,20 +429,29 @@ class Tokens:
         self.train_idx = [i for i in idx if i % VAL_EVERY != 0]
         self.val_idx = [i for i in idx if i % VAL_EVERY == 0]
 
-    def tts_item(self, i: int, text_mode: str = "chars", n_q: int | None = None, null: bool = False) -> dict:
+    def tts_item(self, i: int, text_mode: str = "chars", n_q: int | None = None, null: bool = False,
+                 shuffle: random.Random | None = None) -> dict:
         """TTS sequence of clip ``i``; ``n_q`` keeps only the first codebooks (``1`` = the
         semantic stage of a two-stage TTS); ``null`` replaces the text by the null condition
-        (text dropout for classifier-free guidance)."""
+        (text dropout for classifier-free guidance); ``shuffle`` permutes the prefix tokens
+        (the handout's shuffle diagnostic: a model that reads its prefix must get worse)."""
         n_q = n_q or self.n_q
         if null:
             ids = [A.TEXT_NULL]
         else:
-            ids = A.chars_to_text_ids(self.texts[i]) if text_mode == "chars" else self.text_ids[i]
+            ids = A.chars_to_text_ids(self.texts[i]) if text_mode == "chars" else list(self.text_ids[i])
+        if shuffle is not None:
+            shuffle.shuffle(ids)
         return A.build_tts_sequence(ids, self.codes[i][:n_q].long(), n_q)
 
-    def slm_item(self, i: int, text_lead: int, monologue: bool) -> dict:
+    def slm_item(self, i: int, text_lead: int, monologue: bool, shuffle: random.Random | None = None) -> dict:
+        """Speech-LM sequence of clip ``i``; ``shuffle`` permutes the words of the monologue
+        (keeping their start frames), the speech-LM form of the shuffle diagnostic."""
         codes = self.codes[i].long()
-        stream = A.monologue_stream(self.word_tokens[i], self.word_starts[i], codes.shape[1])
+        words = list(self.word_tokens[i])
+        if shuffle is not None:
+            shuffle.shuffle(words)
+        stream = A.monologue_stream(words, self.word_starts[i], codes.shape[1])
         return A.build_slm_sequence(stream, codes, text_lead, monologue, self.n_q)
 
     def batches(self, idxs: list[int], batch: int, rng: random.Random) -> list[list[int]]:
@@ -691,6 +702,106 @@ def eval_tts(args):
     print(json.dumps({k: v for k, v in res.items() if k != "lm_args"}, indent=1))
 
 
+@torch.no_grad()
+def eval_lm(args):
+    """Held-out next-token losses of a TTS or speech-LM checkpoint, and the *shuffle
+    diagnostic*: the same losses with the text condition destroyed (prefix tokens permuted for
+    a TTS, monologue words permuted for a speech LM). A model that uses its text gets worse;
+    a model that learned an unconditional speech LM does not move. Writes ``<run>/eval_lm.json``."""
+    root = _root(args)
+    device = _device()
+    data = Tokens(root, args.tokens)
+    model, margs = load_lm(_lm_ckpt(root, args.run, args.kind), device)
+    kind = getattr(margs, "cmd", f"train-{args.kind}")
+    monologue = not getattr(margs, "no_monologue", False)
+
+    def item(i, shuffle=None):
+        if kind == "train-tts":
+            return data.tts_item(i, getattr(margs, "text_mode", "bpe"), model.cfg.n_q, shuffle=shuffle)
+        return data.slm_item(i, margs.text_lead, monologue, shuffle=shuffle)
+
+    res = {"run": args.run, "kind": kind, "n": args.n, "plain": eval_lm_loss(model, data, item, device, 16, args.n)}
+    if args.shuffle_text:
+        rng = random.Random(args.seed)
+        res["shuffled_text"] = eval_lm_loss(model, data, lambda i: item(i, rng), device, 16, args.n)
+        res["delta_audio"] = round(res["shuffled_text"]["audio"] - res["plain"]["audio"], 4)
+        res["delta_codebook0"] = round(res["shuffled_text"]["per_codebook"][0] - res["plain"]["per_codebook"][0], 4)
+    out = root / "runs" / args.run / "eval_lm.json" if args.run else root / "eval_lm.json"
+    with open(out, "w") as f:
+        json.dump(res, f, indent=1)
+    print(json.dumps(res, indent=1))
+
+
+@torch.no_grad()
+def mi_cb0(args):
+    """Mutual information (bits) between codebook 0 and the character being spoken, the number
+    §8 of the handout uses to compare the semantic codebook of the Mimi-style codec with the
+    plain RVQ's first codebook. For each clip the recogniser's posteriors are forced-aligned
+    to the transcript; every 25 Hz frame takes the most recent emitted character (frames before
+    the first emission are dropped), the labels are repeated to the 50 Hz codec rate, and
+    ``I(cb0; char) = Σ p(c, x) log2 p(c, x) / (p(c) p(x))`` is the plug-in estimate over all
+    frames. The same estimate with the codes permuted across frames is reported as the bias
+    floor of the estimator (it would be 0 with infinite data). Writes ``<run>/mi_cb0.json``."""
+    root = _root(args)
+    device = _device()
+    data = Wavs(root)
+    path = root / "runs" / args.run / "codec.pt" if args.run else require_ckpt("audio", "codec.pt")
+    codec = load_codec(path, device)
+    judge = Judge(device)
+    idxs = (data.train_idx if args.split == "train" else data.val_idx)[: args.n]
+    n_sym = len(judge.vocab)
+    codes_all, chars_all = [], []
+    t0 = time.time()
+    for j, i in enumerate(idxs):
+        w = data.wav(i, device)[None]
+        cb0 = codec.encode(w, 1)[0, 0].cpu()                                   # (T,) semantic / first codebook
+        lp, ol = judge.log_probs(w)
+        lp = lp[0, : int(ol[0])]
+        chars = judge.vocab.encode(data.texts[i])
+        if not chars or len(chars) > lp.shape[0]:
+            continue
+        path_25 = forced_align(lp, torch.tensor(chars))                       # (T',) blank or character
+        lab = torch.full_like(path_25, -1)
+        cur = -1
+        for t, c in enumerate(path_25.tolist()):                               # forward-fill the last emission
+            if c != 0:
+                cur = c
+            lab[t] = cur
+        lab = lab.repeat_interleave(2)[: cb0.shape[0]]                         # 25 Hz → 50 Hz
+        cb0 = cb0[: lab.shape[0]]
+        keep = lab >= 0
+        codes_all.append(cb0[keep])
+        chars_all.append(lab[keep])
+        if j % 200 == 0:
+            print(f"{j}/{len(idxs)}  {time.time() - t0:.0f}s", flush=True)
+    codes_cat, chars_cat = torch.cat(codes_all), torch.cat(chars_all)
+
+    def mi_bits(c: torch.Tensor, x: torch.Tensor) -> float:
+        joint = torch.zeros(codec.codebook_size, n_sym, dtype=torch.float64)
+        joint.index_put_((c, x), torch.ones(c.shape[0], dtype=torch.float64), accumulate=True)
+        p = joint / joint.sum()
+        pc, px = p.sum(1, keepdim=True), p.sum(0, keepdim=True)
+        nz = p > 0
+        return float((p[nz] * torch.log2(p[nz] / (pc * px)[nz])).sum())
+
+    def h_bits(x: torch.Tensor, n: int) -> float:
+        p = torch.bincount(x, minlength=n).double()
+        p = p[p > 0] / p.sum()
+        return float(-(p * torch.log2(p)).sum())
+
+    g = torch.Generator().manual_seed(args.seed)
+    perm = codes_cat[torch.randperm(codes_cat.shape[0], generator=g)]
+    res = {"run": args.run, "split": args.split, "clips": len(codes_all), "frames": int(codes_cat.shape[0]),
+           "mi_bits": round(mi_bits(codes_cat, chars_cat), 3), "mi_bits_shuffled_codes": round(mi_bits(perm, chars_cat), 3),
+           "h_cb0_bits": round(h_bits(codes_cat, codec.codebook_size), 3), "h_char_bits": round(h_bits(chars_cat, n_sym), 3),
+           "seconds": round(time.time() - t0)}
+    out = path.parent / "mi_cb0.json"
+    with open(out, "w") as f:
+        json.dump(res, f, indent=1)
+    print(json.dumps(res, indent=1))
+    print("wrote", out)
+
+
 def valid_word_rate(hyps: list[str], vocab: set[str]) -> float:
     words = [w for h in hyps for w in h.split()]
     return sum(w in vocab for w in words) / max(1, len(words))
@@ -888,6 +999,20 @@ def main():
     et.add_argument("--stage2-run", default=None,
                     help="codec-only speech-LM run that fills codebooks 1..K-1 behind a stage-1 (semantic) TTS")
 
+    el = sub.add_parser("eval-lm", parents=[common], formatter_class=fmt,
+                        help="held-out losses of a TTS / speech-LM checkpoint, optionally with the text shuffled")
+    el.add_argument("--run", required=True, help="TTS or speech-LM run")
+    el.add_argument("--kind", default="tts", choices=["tts", "slm"], help="checkpoint kind to look for in the run")
+    el.add_argument("--tokens", default="tokens.pt", help="token file the run was trained on (under <data>/)")
+    el.add_argument("--n", type=int, default=128, help="held-out clips")
+    el.add_argument("--shuffle-text", action="store_true", help="also evaluate with the text condition permuted")
+
+    mi = sub.add_parser("mi-cb0", parents=[common], formatter_class=fmt,
+                        help="mutual information between codebook 0 and the aligned character (bits)")
+    mi.add_argument("--run", default=None, help="codec run (default: the released codec.pt)")
+    mi.add_argument("--n", type=int, default=800, help="clips")
+    mi.add_argument("--split", default="train", choices=["train", "val"], help="which clips")
+
     es = sub.add_parser("eval-slm", parents=[common], formatter_class=fmt, help="speech continuation judged by the ASR")
     es.add_argument("--run", required=True, help="speech-LM run with monologue")
     es.add_argument("--baseline-run", default=None, help="codec-only speech-LM run (trained with --no-monologue)")
@@ -901,7 +1026,8 @@ def main():
 
     args = ap.parse_args()
     {"prepare": prepare, "train-codec": train_codec, "eval-codec": eval_codec, "tokenize": tokenize,
-     "train-tts": train_tts, "train-slm": train_slm, "eval-tts": eval_tts, "eval-slm": eval_slm}[args.cmd](args)
+     "train-tts": train_tts, "train-slm": train_slm, "eval-tts": eval_tts, "eval-slm": eval_slm,
+     "eval-lm": eval_lm, "mi-cb0": mi_cb0}[args.cmd](args)
 
 
 if __name__ == "__main__":
