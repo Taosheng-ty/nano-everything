@@ -151,7 +151,8 @@ python -m nano_everything.decision.train --quick --out /tmp/decision_quick      
 Everything is CPU-fast except the GPU-marked test and the training script (the §6
 world-model test trains for about 20 s on CPU). The full training run took 54 minutes on
 one H200 (`modules/08_decision/results.md`), most of it evaluation; `--main-only` gives the BC /
-DT / flow rows in about 6.
+DT / flow rows in 4 to 12 (4 by the reference run's own timings, 12 for each seed repeat on a
+shared GPU).
 
 **Workflow.** Read the section, open the functions it names in `decision/skeleton.py`. Each
 stub has a docstring that is the spec (arguments with shapes, return value, pitfalls the
@@ -229,8 +230,9 @@ $\text{steps} / d_\text{BFS}$ over successes separates "gets there" from "gets t
 efficiently".
 
 **Spec.** You implement `distance_map(env, goal)` (BFS from the goal; returns `{cell: steps}`),
-`optimal_actions(env, pos, goal)` (every distance-reducing action in id order; `[STAY]` at the
-goal), `relabel_hindsight(episodes, rng, segments_per_episode, max_len)` returning padded `obs
+`optimal_actions(env, pos, goal, dist=None)` (every distance-reducing action in id order, never
+`STAY` away from the goal; `[STAY]` at the goal; `dist` is an optional precomputed
+`distance_map`), `relabel_hindsight(episodes, rng, segments_per_episode, max_len)` returning padded `obs
 (N, L, 3, 64, 64)`, `goal (N, 3, 64, 64)`, `actions (N, L)`, `rtg (N, L)`, `timesteps (N, L)`,
 `mask (N, L)` (window $[s, g]$ with $s \sim U\{0..T-1\}$ then $g \sim U\{s+1..T\}$, two
 `rng.integers` draws in that order, truncated to `max_len`; eq. 1 for `rtg`; **timesteps
@@ -407,6 +409,11 @@ $$
 \log \operatorname{softmax}(\text{logits}_{i,t})_{a_{i,t}} .
 \tag{7}
 $$
+
+Padding needs no attention mask of its own: `relabel_hindsight` right-pads every window, so
+the padded steps sit *after* the valid ones and the causal mask already keeps every valid
+token from seeing them; $m$ enters only through the loss of eq. 7 (the test changes padded
+targets, which also changes the padded action *inputs*, and the loss must not move).
 
 ![Figure 2](results/fig_dt_tokens.png)
 
@@ -595,7 +602,7 @@ with the true velocity one step suffices, and stepping the other way lands at $2
 
 **Spec.** `FlowPolicyNet(d, chunk)`: velocity `v(x_t, t | obs, goal)` from
 `cat(x_t.flatten(1), enc(obs), enc(goal), sinusoidal(t))` through a three-layer MLP, output
-`(N, chunk, A)`. `actions_to_continuous` (provided) maps `(N, chunk)` ids to centred one-hots.
+`(N, chunk, A)`; the 64-dimensional sinusoidal `time_embedding(t)` is provided. `actions_to_continuous` (provided) maps `(N, chunk)` ids to centred one-hots.
 `flow_loss(net, obs, goal, actions, chunk_mask, generator)` is eq. 9 and draws $\epsilon$
 **first** and then $\tau$ (one per sample) from the `generator` it is given; a test replays
 those draws to check the exact $x_\tau$ you built, that the true velocity gives loss ≈ 0, and
@@ -606,7 +613,7 @@ loss with the target sign flipped fails.
 
 The interpolation and the Euler sampler are π0's (openpi `models/pi0.py`: `x_t = τ·noise +
 (1−τ)·actions`, target `noise − actions`, `dt = −1/10`). The **time distribution is not**:
-π0 draws $\tau \sim \text{Beta}(1.5, 1)$ (scaled to $[0.001, 1]$; in the code's convention, $\tau = 1$
+π0 draws $\tau \sim \text{Beta}(1.5, 1)$ (scaled into $(0.001, 1)$; in the code's convention, $\tau = 1$
 noise, the paper writes the same path with $\tau$ reversed), whose density $\propto \sqrt{\tau}$ puts
 more weight on the noisy end, because the velocity is hardest to
 learn where the input is mostly noise; we draw $\tau \sim U(0, 1)$ so that the replay test
@@ -728,10 +735,14 @@ leaves the first actions unconstrained and the controller wanders (part (c)).
 `OracleWorldModel(env, latent="coords" | "mds" | "onehot")` (provided): perfect dynamics with
 either raw coordinates, a classical-MDS embedding of the BFS distance matrix, or a one-hot
 cell code, so latent geometries can be compared on equal dynamics. `LatentDynamicsModel`: the
-learned fallback, `encode` and `predict` as eq. 11 and `loss` as eq. 12 (Module 7
+learned fallback, `encode` and `predict` as eq. 11 (`_normalize`, provided, is the
+$\sqrt{d_z}$-sphere projection; `act_emb = Embedding(A, d_z)` is $E_a$) and `loss` as eq. 12 (Module 7
 (`modules/07_jepa/README.md`) replaces the decoder with an EMA target). `cem_plan(wm, z0,
-z_goal, horizon, num_samples, elites, iters, generator)` is eqs. 13–14 and returns the cheapest
-sequence seen; `MPCPolicy(wm, horizon, execute)` encodes the goal once, re-encodes the current
+z_goal, horizon, num_samples, elites, iters, generator)` is eqs. 13–14: $p$ starts uniform, the
+$S$ sequences are drawn with replacement by `torch.multinomial(p, S, replacement=True).T`, and
+the cheapest sequence seen over all iterations is returned (the function's defaults are 256 /
+32 / 5; the tests use 256 / 32 / 6 and every experiment and `play` command 512 / 64 / 8);
+`MPCPolicy(wm, horizon, execute)` encodes the goal once, re-encodes the current
 frame at every replanning step and executes `execute` actions of each plan. `latent_probe(wm,
 env)` (provided) is the two-number sanity check to run before planning in any latent: the
 Spearman correlation between latent distance-to-goal and BFS distance-to-goal over all cells
@@ -820,7 +831,7 @@ has to repair.
 ## §7 Experiments: running the comparison
 
 ```bash
-python -m nano_everything.decision.train      # about 55 min on one H200 (6 with --main-only); writes data/decision/runs/full
+python -m nano_everything.decision.train      # about 55 min on one H200 (4 to 12 with --main-only); writes data/decision/runs/full
 ```
 
 Two datasets of 3,000 episodes each: *mixed* (`expert_prob = 0.5`, about 57k transitions)
@@ -838,7 +849,8 @@ horizon with oracle, learned, and (if present) JEPA latents, the behaviour-polic
 versus DT as `expert_prob` drops to 0), and the dataset size. Writes `results.json` and the
 figures; `--write-doc` regenerates `modules/08_decision/results.md`.
 
-`--main-only` trains only the BC / DT / flow rows (about 6 minutes) and `--seed N` changes
+`--main-only` trains only the BC / DT / flow rows (4 minutes by the reference run's timings;
+the seed repeats took 12 each on a shared GPU) and `--seed N` changes
 the data and every model's initialisation, which is how the seed table in the results doc
 was made: three `--main-only` runs, then `--doc-only --write-doc --seed-runs DIR...` to
 fold their mean ± std into the doc without retraining.
@@ -969,11 +981,14 @@ Method-specific knobs: `--target-return bfs | bfsx<ratio> | <constant>` for DT (
 so the flag is a no-op there and says so), and for `cem` `--horizon` and `--world-model
 fallback | jepa | mds | coords | onehot` (the last three are the oracle-dynamics latents of
 §6). `onehot` is the *flat-cost* latent: every non-goal state is equally far from the goal,
-so CEM gets a signal only from samples that land exactly on the goal within the horizon. On
-this 54-cell grid a 512-sample search usually finds one, which is why its success rate in §6
-is high while its distance correlation is near zero; what flatness costs is efficiency
-(`--start 0,0 --goal 7,7` succeeds in 27 steps, 1.9 x BFS, where `mds` takes the optimal 14).
-`--help` lists every flag.
+so CEM gets a signal only from samples that land exactly on the goal within the horizon.
+While the goal is inside the horizon a 512-sample search usually finds one, so on the
+seed-3 pair above (BFS 7, horizon 10) `onehot` succeeds in 7 or 8 steps (CPU, `--seed 0,
+1, 2`); as soon as the goal is more than a horizon away the cost is flat everywhere and it
+fails: `--start 0,0 --goal 7,7` (BFS 14) runs out of its 28-step budget for every seed we
+tried at horizon 10, succeeds only with `--horizon 14` (24 steps, 1.7 x BFS), and `mds` takes
+the optimal 14 at horizon 10. That is the one-hot row of the probe table (correlation +0.23)
+turned into episodes. `--help` lists every flag.
 
 Example output (`--method dt --random --seed 3 --target-return bfsx1.5`):
 
@@ -1064,20 +1079,20 @@ selection, per-bucket rates and the worst pairs are in `results/showcase.md`):
 Every mechanism here is one a named system uses at scale; what shrinks is width, depth,
 data and steps. Where a piece differs from the real design, the section that uses it says
 so and this table records it. SAME = the real mechanism up to scale; SIMPLIFIED = the real
-mechanism with a detail dropped (named); DIVERGENT = a different mechanism, labelled at the
-point of use; OMITTED = the real system has a load-bearing piece with no counterpart here.
+mechanism with a detail dropped or changed (named in the cell, and labelled at the point of
+use); OMITTED = the real system has a load-bearing piece with no counterpart here.
 
 | Component | Ours | Real system, and where it lives | Verdict |
 |---|---|---|---|
-| Environment and data (§1) | `BlockWorld`, 54 free cells, deterministic `render`/`transition`; 3,000 episodes × 16 steps from a random/expert mixture; a BFS oracle brackets every table | DT: D4RL and Atari offline datasets (Chen et al. 2021 §5); Diffusion Policy and π0: human teleoperation demos; TD-MPC2: its own online replay buffer | SIMPLIFIED: a toy world with an exact oracle so the protocol can be checked; nothing in the mechanisms depends on it |
-| Hindsight relabeling (§1) | window `[s, g]`, `frames[g]` is the goal, `rtg = −(g − t)` | HER's "future" strategy (Andrychowicz et al. 2017 §3.2) applied to supervised learning, which is GCSL (Ghosh et al. 2019); the same relabeling makes goal-conditioned DT variants trainable from random data | SAME |
+| Environment and data (§1) | `BlockWorld`, 54 free cells, deterministic `render`/`transition`; 3,000 episodes × 16 steps from a random/expert mixture; a BFS oracle brackets every table | DT: D4RL and Atari offline datasets (Chen et al. 2021 §4); Diffusion Policy and π0: human teleoperation demos; TD-MPC2: its own online replay buffer | SIMPLIFIED: a toy world with an exact oracle so the protocol can be checked; nothing in the mechanisms depends on it |
+| Hindsight relabeling (§1) | window `[s, g]`, `frames[g]` is the goal, `rtg = −(g − t)` | HER's "future" strategy (Andrychowicz et al. 2017 §4.5) applied to supervised learning, which is GCSL (Ghosh et al. 2019); the same relabeling makes goal-conditioned DT variants trainable from random data | SAME |
 | Image encoder (§2) | 8×8 stride-8 patches + 3×3 conv + MLP, trained from scratch by each method's own loss | DT-Atari: the DQN conv stack from scratch; Diffusion Policy: a ResNet-18 trained end-to-end with the policy; TD-MPC2: a small conv encoder from scratch (`common/world_model.py`); π0: the pretrained SigLIP tower of PaliGemma | SAME for DT / Diffusion Policy / TD-MPC2; SIMPLIFIED versus π0 (pretrained VLM) |
 | BC and chunking (§3) | `chunk` independent softmax heads over the next `H` actions; `ChunkPolicy` executes `execute` of them | ACT (Zhao et al. 2023): a transformer decoder that predicts the chunk jointly, with temporal ensembling; Diffusion Policy: predicts 16, executes 8 (`horizon: 16`, `n_action_steps: 8` in its configs) | SIMPLIFIED: independent heads are the deliberately naive factorisation; the joint model is §5 |
 | Decision Transformer tokens (§4) | goal prefix, then `[rtg_t, state_t, action_t]` per step; logits from the state token; cross-entropy | `(R̂_t, s_t, a_t)` per step, action read from the state token (`predict_action(x[:, 1])` in `models/decision_transformer.py`); linear + MSE for D4RL, cross-entropy for Atari; no goal token | SAME layout; SIMPLIFIED by the goal prefix (goal-conditioned DT) |
-| Decision Transformer positions (§4) | learned timestep embedding added to all three tokens of a step, **plus** RoPE from the base `TransformerBlock` over the flat `1 + 3K` sequence; window-relative timesteps `0..K−1` | learned timestep embedding only, GPT's positional embedding removed (`trajectory_gpt2.py`); absolute episode timestep, `max_ep_len = 1000` on D4RL (class default 4096) | DIVERGENT (RoPE is not in the DT design; labelled in §4); window-relative timesteps are ours, forced by `max_len = 12` training windows |
+| Decision Transformer positions (§4) | learned timestep embedding added to all three tokens of a step, **plus** RoPE from the base `TransformerBlock` over the flat `1 + 3K` sequence; window-relative timesteps `0..K−1` | learned timestep embedding only, GPT's positional embedding removed (`trajectory_gpt2.py`); absolute episode timestep, `max_ep_len = 1000` on D4RL (class default 4096) | SIMPLIFIED: the timestep embedding is the DT mechanism; RoPE is an addition that is not in the DT design (it comes with the shared block; labelled in §4), and window-relative timesteps are ours, forced by `max_len = 12` training windows |
 | Return conditioning (§4) | initial target `−ratio × BFS`; `rtgs[t] = rtg0 + t`; argmax action | target = a return at the top of the dataset (e.g. the expert's), decremented by each observed reward; deterministic action output | SAME; the hindsight return stands in for the trajectory's actual return-to-go |
 | Flow policy interpolation (§5) | `x_t = (1−t)·x_0 + t·ε`, target `ε − x_0`, `t = 1` is noise | π0 (openpi `models/pi0.py`): `x_t = τ·noise + (1−τ)·actions`, target `noise − actions`, `dt = −1/10` from `τ = 1`; the paper's §IV writes the same straight path with τ reversed (τ = 1 clean, target `actions − noise`) | SAME |
-| Flow time distribution (§5) | `t ~ U(0, 1)` | π0: `τ ~ Beta(1.5, 1)`, scaled into `[0.001, 1)`, more weight on the noisy end | SIMPLIFIED (uniform keeps the replay test exact; one-line swap) |
+| Flow time distribution (§5) | `t ~ U(0, 1)` | π0: `τ ~ Beta(1.5, 1)`, scaled into `(0.001, 1)` (`beta * 0.999 + 0.001` in openpi), more weight on the noisy end | SIMPLIFIED (uniform keeps the replay test exact; one-line swap) |
 | Flow sampler and action space (§5) | Euler, `steps` ∈ {1, 4, 16} from `t = 1` to `0`; discrete actions relaxed to centred one-hots, argmax at the end; `chunk = 4` | π0: 10 Euler steps over a 50-step **continuous** chunk; Diffusion Policy: DDPM noise prediction, 100 training steps, DDIM with about 10 at inference, 16-step chunk | SIMPLIFIED: the one-hot relaxation and argmax exist because our actions are discrete (§5 Notice explains what that costs) |
 | Flow network (§5) | MLP on `concat(x_t, enc(obs), enc(goal), sinusoidal(t))` | π0: a 300M "action expert" transformer whose tokens attend to the frozen-layout VLM tokens; Diffusion Policy: a 1-D conv U-Net with FiLM, or a transformer with cross-attention to observations | SIMPLIFIED (conditioning by concatenation instead of attention) |
 | World model latent (§6) | encoder + residual MLP dynamics + pixel decoder; unit-norm latent; recon + detached latent loss | TD-MPC2 (Hansen et al. 2024): encoder + MLP dynamics + reward + Q heads, SimNorm latent, latent consistency loss, **no decoder**; Dreamer: RSSM with a decoder; V-JEPA 2-AC / DINO-WM: a frozen pretrained encoder and a trained predictor | SAME shape as the decoder-regularised Dreamer latent; SIMPLIFIED versus TD-MPC2 (no reward or value heads); Module 7 (`modules/07_jepa/README.md`) is the V-JEPA 2-AC version |
@@ -1101,8 +1116,8 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 hindsight relabeling | Andrychowicz et al. 2017 (HER) §3.2; Ghosh et al. 2019 (GCSL: relabeled BC as the whole algorithm); goal-conditioned DT variants |
-| §3 chunking | ACT (Zhao et al. 2023) `detr_vae.py` and the temporal-ensembling loop; Diffusion Policy §3 and its `horizon` / `n_action_steps` configs |
+| §1 hindsight relabeling | Andrychowicz et al. 2017 (HER) §4.5, the "future" strategy; Ghosh et al. 2019 (GCSL: relabeled BC as the whole algorithm); goal-conditioned DT variants |
+| §3 chunking | ACT (Zhao et al. 2023) `detr_vae.py` and the temporal-ensembling loop; Diffusion Policy §2.3 (prediction horizon $T_p$, execution horizon $T_a$) and §4.3, with its `horizon` / `n_action_steps` configs |
 | §4 | Chen et al. 2021, `models/decision_transformer.py` (`predict_action(x[:, 1])`) and `trajectory_gpt2.py` (no `wpe`); Janner et al. 2021 (Trajectory Transformer); Emmons et al. 2022 (RvS) and Brandfonbrener et al. 2022 on when return conditioning fails |
 | §5 | Chi et al. 2023 (Diffusion Policy); Black et al. 2024 (π0) §IV and openpi `models/pi0.py` (`Beta(1.5, 1)` timesteps, `dt = −1/10`) |
 | §6 | Assran et al. 2025 (V-JEPA 2, action-conditioned section); Zhou et al. 2024 (DINO-WM); Hansen et al. 2024 (TD-MPC2) `tdmpc2.py:plan` and `_estimate_value` for the learned terminal value; Hafner et al. (Dreamer) for latent dynamics with a decoder and an actor instead of a planner |

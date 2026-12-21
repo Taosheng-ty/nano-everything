@@ -500,7 +500,9 @@ def dt_loss(model: DecisionTransformer, batch: dict[str, torch.Tensor]) -> torch
         scalar: cross-entropy summed over valid ``(sample, step)`` positions divided by their count.
     Pitfalls:
         ``test_dt_loss_masks_padding`` changes the targets at masked steps (and therefore the
-        action *inputs* after them) and requires the loss to be unchanged.
+        action *inputs* after them) and requires the loss to be unchanged. Windows are
+        right-padded, so the causal mask already hides padding from every valid token; the
+        mask is needed only here, in the loss.
     """
     # TODO — Problem (decision_transformer), §4, 4 points. Steps:
     #   1. ``logits = model(batch["goal"], batch["rtg"], batch["obs"], batch["actions"], batch["timesteps"])``.

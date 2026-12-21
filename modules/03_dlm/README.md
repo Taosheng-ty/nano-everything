@@ -325,7 +325,7 @@ Summing eq. 5 over the $N$ steps with $t - s = 1/N$ is a Riemann sum of $\int_0^
 \mathbb{E}[\sum_{\mathcal{M}} \mathrm{CE}_i]\, dt$, which is eq. 4 (Problem (elbo_loss) part
 (b) asks you to write this out, and to show that any other masking schedule gives the same
 integral after a change of variable, which is why nobody tunes schedules for absorbing
-diffusion; MDLM §3.3).
+diffusion; MDLM §3.4, "Invariance to the noise schedule").
 
 The integral over $t$ can also be done in closed form. For $n$ scored positions, the
 probability that exactly the subset $S$ (with $|S| = k$) is masked at level $t$ is
@@ -347,8 +347,10 @@ LLaDA's fixed-count estimator (§5) is unbiased.
 
 *Figure 2. The $1/t$ weight (red) against the expected number of masked tokens $n t$ it
 multiplies (blue, $n = 256$): their product is the constant $n$ (dashed), which is the
-cancellation behind eq. 6, and why the single-sample estimator has the same expectation at
-every $t$ but a variance that grows as $t \to 0$ (one token's error times a large weight).
+cancellation behind eq. 6. Conditional on $t$, the single-sample estimator's expectation is
+the mean cross-entropy of the masked tokens, a quantity of order $n$ at every $t$ (exactly
+constant for a predictor that ignores $x_t$, which is what the §3 brute-force test uses),
+while its variance grows as $t \to 0$ (one token's error times a large weight).
 The ticks at the bottom are one low-discrepancy batch of eight noise levels (eq. 2). The
 grey line is the `eps` clamp that keeps the weight finite.*
 
@@ -399,7 +401,7 @@ batch. `training_step_loss(model, x0, low_discrepancy, generator)` is one traini
 is a sum over mask patterns weighted by how often the forward process produces them, and
 that the $1/t$ factor exactly cancels the $t$ in the probability that a given token is
 masked (Figure 2). That cancellation is why the bound does not depend on the noise schedule
-for absorbing-state diffusion (part (b) (ii); MDLM §3.3), which is why nobody tunes
+for absorbing-state diffusion (part (b) (ii); MDLM §3.4), which is why nobody tunes
 schedules here. A consequence for evaluation: a reported "perplexity" for a diffusion LM is
 an upper bound estimated with Monte Carlo over $t$ and masks. Comparing it to an AR model's
 exact perplexity is comparing an inequality to an equality. The gap is real and unknown.
@@ -482,7 +484,9 @@ first block is positions 3 to 6 (`test_semi_autoregressive_blocks_start_after_pr
 evenly across the blocks (it asserts divisibility), so a LLaDA call with `gen_length=256,
 block_length=32, steps=256` runs 8 steps per block, which in this module is `--block-length 32
 --steps 8`. Keep the unit in mind when you port intuitions about "256 steps" between the
-two; the written part below uses LLaDA's total. `generate(model, prompt, gen_length, steps)`
+two; the written part below uses LLaDA's total. If `trajectory` is a list, `denoise` appends
+a clone of `x` after every step of every block (the §4 tests read it, so it must hold exactly
+`blocks × steps` entries). `generate(model, prompt, gen_length, steps)`
 appends `gen_length` masks to the `(B, P)` prompt and denoises, returning `(B, P +
 gen_length)`; with `cfg_scale > 0` the prompt positions are the `cfg_keep` set.
 
@@ -508,8 +512,8 @@ gen_length)`; with `cfg_scale > 0` the prompt positions are the `cfg_keep` set.
 > embedding and output head. Its blocks hold $N_{\text{blocks}} = 32 \cdot (4 d^2 + 3 d\, d_{ff})$
 > parameters and the output head $N_{\text{head}} = V d$; in eq. 9 use the sum
 > $N = N_{\text{blocks}} + N_{\text{head}}$ (the embedding lookup costs no FLOPs). Generate
-> $G = 256$ tokens from an empty prompt, so $S = 256$ throughout. (i) Compute $N$ and $F(256)$.
-> (ii) For the diffusion sampler at 256, 64 and 8 total steps, give the number of
+> $G = 256$ tokens from an empty prompt, so $S = 256$ throughout. (i) Compute $N$ and
+> $F(256)$. (ii) For the diffusion sampler at 256, 64 and 8 total steps, give the number of
 > full-sequence forward passes per generated token, the number of *token-forwards* (tokens
 > processed by the network) per generated token, and the FLOPs per generated token; add the
 > 64-step case with classifier-free guidance. (iii) For an autoregressive decoder with a KV
@@ -606,7 +610,8 @@ by enumerating the $2^L - 1$ mask subsets with the weights of eq. 6 (size-$k$ su
 weight $1 / (k \binom{L}{k})$; for $L = 1$ this is the conditional NLL itself), in total
 nats, limited to $L \le 10$. `infill_auto(model, pieces, steps, hole_lengths, n_candidates,
 reject)`: for each hole, left to right, and each candidate length, produce the greedy fill
-plus `n_candidates` sampled fills in one batch (same seed), score every fill with
+and then `n_candidates` sampled fills as one batch (each `infill` call from a fresh
+generator seeded with `seed`), score every fill with
 `window_nll_bound` in total nats, skip degenerate fills (first/last token repeats its
 neighbour, or `reject` says so), keep the lowest across lengths and candidates, and return
 the filled sequence with the chosen spans and scores. This is what `dlm/play.py --text`
@@ -632,8 +637,8 @@ conditional NLL: the estimator is unbiased but each sample is either zero or $\t
 `test_nll_bound_conditional_llada_fixed_count_scheme` gets the same number exactly in *one*
 round, because with one scored token $l$ is always 1. That is the whole case for LLaDA's
 estimator, and the variance it removes is a real cost either way: scoring a benchmark with a
-diffusion LM takes tens of forward passes per example (LLaDA uses 128) where an AR model
-needs one. When a paper reports diffusion-LM benchmark numbers, look for the estimator and
+diffusion LM takes on the order of a hundred forward passes per example (LLaDA uses 128
+Monte-Carlo masks) where an AR model needs one. When a paper reports diffusion-LM benchmark numbers, look for the estimator and
 how many MC samples they used.
 
 ---
@@ -673,8 +678,8 @@ interrupted run. The training loss (an NLL bound, nats/token) falls below 3 with
 first 1,000 steps for both runs; the 4-layer run crosses 2 around step 20k and flattens near
 1.8 by 60k, the 8-layer run crosses 2 by step 10k, is at 1.72 by 40k and flat near 1.69 from
 60k on while the validation bound keeps improving as the learning rate decays (1.70 at 42k,
-1.53 at 100k). The validation bound is logged every 2,000 steps to
-`data/dlm/runs/<run>/logs/metrics.jsonl`.
+1.53 at 100k). The validation bound is logged every `--eval-interval` steps (default 1,000;
+the reference runs used 2,000) to `data/dlm/runs/<run>/logs/metrics.jsonl`.
 
 > **Problem (comparison): Diffusion against the autoregressive base model (3 points)**
 >
@@ -743,8 +748,9 @@ denoising step is a full forward, so depth costs the sampler linearly.
   change this picture, only the likelihood: the step dial, not the parameter count, decides
   whether a sample is coherent. The 128-step samples are coherent but more repetitive than
   the AR baseline's, and noticeably templated ("Tim wanted to touch the X. Tim asked his mom,
-  'Can I touch the X?' His mom said, 'Yes, but be careful.'" appears three times in five
-  samples): low-confidence remasking commits to high-probability tokens first, and in
+  'Can I touch the X?' His mom said, 'Yes, but be careful.'" appears in three of the six
+  128-step samples, the five sampled ones and the greedy one): low-confidence remasking
+  commits to high-probability tokens first, and in
   TinyStories those are stock phrases. Random remasking trades that for more grammar slips.
 - *Speed.* Tokens per second fall almost exactly as $1/\texttt{steps}$ (3352 → 1534 → 385
   for 8 → 32 → 128 steps; the ratios are 2.2× and 4.0× against 4× and 4×), which is eq. 10
@@ -960,8 +966,10 @@ tokens are still filled in parallel. Both samples are short, complete stories th
 `<|endoftext|>`, and both show the characteristic repetition of greedy-ish remasking ("The
 robot was not sad anymore. The robot was not sad anymore.", "The robot and the robot were
 friends"). The cost is sequential blocks: 4 blocks × 64 steps is 256 forward passes for 256
-tokens, three times the wall time of command 1. LLaDA's `generate.py` defaults to 32-token
-blocks; the paper's Base-model benchmarks use a single block (its Appendix B.6).
+tokens, three times the wall time of command 1. LLaDA's `generate.py` defaults to a single
+block (`block_length = gen_length = 128`); 32-token blocks are the setting of its sampling
+ablation (Appendix B.4), and the paper's benchmarks use pure diffusion sampling, one block
+with as many steps as tokens (Appendix B.6).
 
 ```
 $ python -m nano_everything.dlm.play --steps 8 --remasking random --temperature 1.0 --n 1
@@ -1000,7 +1008,7 @@ system has a component with no counterpart here (why).
 | Initialisation | from scratch, or `--init-from-ar` with the AR weights loaded unchanged | LLaDA: scratch; Dream-7B: Qwen2.5-7B weights plus a one-position *shift* so the AR head's next-token alignment is reused | SIMPLIFIED (no shift; Appendix B) |
 | Sampler | iterative unmasking, low-confidence or random remasking, semi-AR blocks, `steps` **per block**, temperature + top-p sampling, confidence = probability of the sampled token under the sampled distribution (`denoise`, `predict_x0`, eq. 7) | LLaDA `generate.py` (Algorithm 5): same remasking rules; `steps` is the **total** split across blocks; temperature via Gumbel noise on the logits (equivalent to sampling), confidence from the untempered softmax, no top-p | SIMPLIFIED (steps unit, confidence definition) |
 | Classifier-free guidance | $(1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}$, uncond = prompt replaced by `[MASK]` (eq. 8) | LLaDA `generate.py` / `get_log_likelihood.py`, same formula (`cfg_scale`) | SAME |
-| Likelihood | `estimate_nll_bound(scheme="fixed_count")`: mask exactly $l \sim U\{1..n\}$ tokens, weight $n/l$ (eq. 11, reported); `"bernoulli"` for training logs | LLaDA `get_log_likelihood.py`: exactly the fixed-count estimator, 128 MC samples | SAME |
+| Likelihood | `estimate_nll_bound(scheme="fixed_count")`: mask exactly $l \sim U\{1..n\}$ tokens, weight $n/l$ (eq. 11, reported); `"bernoulli"` for training logs | LLaDA `get_log_likelihood.py`: the fixed-count estimator with the counts $l$ stratified across the batch (as eq. 2 stratifies $t$), 128 MC samples | SAME (counts i.i.d. here) |
 | Exact window bound | `window_nll_bound`: enumerate all mask subsets of a ≤ 10-token window with the weights of eq. 6 | not in any real system | n/a (pedagogical) |
 | Infilling | fixed-length `[MASK]` spans with context on both sides (`infill`); length search by likelihood (`infill_auto`) | LLaDA: the same fixed-length masking in its demos; no length search | SAME (search is ours) |
 | Recipe | AdamW, cosine (peak 1e-3 at 4 layers, 6e-4 at 8), warmup 1k, 60k–100k × 128 × 256 ≈ 2–3.3B tokens, bf16, one GPU | LLaDA: warmup-stable-decay schedule, 2.3T tokens, 0.13M H800-hours (paper §2.2) | SIMPLIFIED (scale, schedule) |
@@ -1012,8 +1020,8 @@ Where to read the real code and papers, by section:
 
 | Section | Paper | Code |
 |---|---|---|
-| §1–§3 | D3PM [1] (absorbing process); MDLM [2] (continuous-time ELBO, low-discrepancy sampler, §3.3 schedule invariance); MD4 [3]; RADD [4] (time independence) | `kuleshov-group/mdlm` (`diffusion.py`) |
-| §2, §4, §5 | LLaDA [5]: Appendix A.1 for the no-time-embedding argument, Algorithm 5 for low-confidence remasking (Algorithm 4 is random remasking), eq. 3 for the loss, eq. 6 for the fixed-count likelihood estimator | `ML-GSAI/LLaDA` (`generate.py`: `get_num_transfer_tokens`, `cfg_scale`; `get_log_likelihood.py`: the fixed-count estimator) |
+| §1–§3 | D3PM [1] (absorbing process); MDLM [2] (§3.4 continuous-time ELBO and schedule invariance, §3.5.1 low-discrepancy sampler, §3.2.3 zero masking probabilities); MD4 [3]; RADD [4] (time independence) | `kuleshov-group/mdlm` (`diffusion.py`) |
+| §2, §4, §5 | LLaDA [5]: Appendix A.1 for the no-time-embedding argument, Algorithm 5 for low-confidence remasking (Algorithm 4 is random remasking), eq. 3 for the loss, eq. 6 (§2.4) for the fixed-count likelihood estimator, Appendix B.4 for the block-length ablation, B.6 for how the benchmarks are sampled | `ML-GSAI/LLaDA` (`generate.py`: `get_num_transfer_tokens`, `cfg_scale`; `get_log_likelihood.py`: the fixed-count estimator) |
 | §2 adaptation | DiffuLLaMA [18] (adapting AR checkpoints); Dream-7B [7] (AR initialisation, the shift) | `HKUNLP/DiffuLLaMA`, `HKUNLP/Dream` |
 | §4 cost | LLaDA [5] Table 5 (the shapes); NVIDIA H100 datasheet [17] (the roofline numbers) | |
 | §6 scaling | Nie et al. [6] ("Scaling up masked diffusion models on text", the 16× factor) | |
