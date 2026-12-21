@@ -69,7 +69,7 @@ speech LMs are small once you have seen them with your hands:
 | Idea | Where it shows up |
 |---|---|
 | Log-mel front end [3, 5] | Conformer-CTC and every mel-based TTS as here; Whisper is the same recipe with different constants (Slaney filters, `log10`, clamp, `(x+4)/4`); wav2vec 2.0 and HuBERT replace it with a conv encoder on raw waveform (§1, Appendix A) |
-| Alignment-free training (CTC) [1] | ASR, OCR, and the "how do I train without knowing which frame is which letter" problem; RNN-T [2] and the diffusion LM objective (Module 3) are the same move with a different latent structure |
+| Alignment-free training (CTC) [1] | ASR, OCR, and the "how do I train without knowing which frame is which letter" problem; RNN-T [2] and the diffusion LM objective of Module 3 (`modules/03_dlm/README.md`) are the same move with a different latent structure |
 | Conv subsampling, bidirectional encoder [3] | Conformer-CTC (Conv2d 4x, as here), Whisper (Conv1d 2x), wav2vec 2.0 (its waveform conv stack does the subsampling) |
 | SpecAugment [6] | the single biggest regulariser in speech; a data-augmentation idea you can port |
 | Autoregressive mel with a stop token [7, 8, 9] | Tacotron 1/2, Transformer-TTS; the template for every AR continuous-output model (ours is the decoder-only variant, §6) |
@@ -201,7 +201,8 @@ w[n] = \tfrac{1}{2} - \tfrac{1}{2} \cos\!\big(2\pi n / n_\text{fft}\big),
 $$
 
 periodic (divide by $n_\text{fft}$, not $n_\text{fft} - 1$) so that the windows summed over hops
-are constant, which is what makes the STFT invertible in §6. The power spectrogram is the
+are constant when the hop divides $n_\text{fft}$ (as at the §6 hop of $n_\text{fft}/4$), which is
+what makes the STFT invertible there. The power spectrogram is the
 squared magnitude of the one-sided discrete Fourier transform of each frame,
 
 $$
@@ -296,8 +297,9 @@ torchaudio routine named in its docstring.
 > bins, 4x conv subsampling with $T' = \lceil \lceil T/2 \rceil / 2 \rceil$) compute the number
 > of samples, log-mel frames, CTC frames and CTC frames per character, and the attention score
 > entries one forward pass computes ($T'^2$ per head per layer, 6 heads, 8 layers). Then do the
-> same for Whisper-base, which zero-pads every clip to 30 s before the same STFT, subsamples
-> 2x with a strided `Conv1d`, and has 6 encoder layers of 8 heads [5]. **Deliverable:** a table
+> same for Whisper-base, which zero-pads every clip to 30 s before the same STFT (and drops the
+> last STFT frame, so a 30 s window is an even number of frames), subsamples 2x with a strided
+> `Conv1d`, and has 6 encoder layers of 8 heads [5]. **Deliverable:** a table
 > with one row per quantity and two columns (this module, Whisper-base), and one sentence on
 > what fraction of Whisper's encoder positions carry speech for this clip.
 
@@ -432,7 +434,7 @@ perturbs exactly from there (the figure shows the same geometry at 24 valid fram
 > recogniser has 8 blocks with $d = 384$, 6 heads, $d_\text{ff} = 1536$, a `ConvSubsample`
 > with 64 channels over 80 mel bins, a final RMSNorm and a 29-way head. The base model's
 > `Linear` has no bias, `RMSNorm` has one weight vector, `SwiGLU(d, d_ff)` has three
-> matrices, and `nn.Conv2d` has a bias. Count the parameters of one block, of the subsampler
+> matrices, RoPE has no parameters, and `nn.Conv2d` has a bias. Count the parameters of one block, of the subsampler
 > (eq. 8 gives the surviving mel bins), and of the whole model; compare with the 19.4M the
 > training script prints. **Deliverable:** a table with one row per component (attention, FFN,
 > norms, conv1, conv2, projection, final norm, head, total) and the fraction of the total that
@@ -468,8 +470,9 @@ $$
 The sum has an astronomical number of terms (Problem (ctc) part (b) counts them), and a
 dynamic program computes it in $O(T S)$. Interleave blanks into the label,
 $l' = (\varepsilon, l_1, \varepsilon, l_2, \dots, l_S, \varepsilon)$ of length $2S + 1$, and let
-$\alpha_t(s)$ be the total probability of all length-$(t+1)$ path prefixes that collapse to
-$l'_{1..s}$ (after removing blanks) and end in state $s$. A path can stay in its state, move
+$\alpha_t(s)$, for states $s = 0, \dots, 2S$, be the total probability of all length-$(t+1)$
+path prefixes that collapse to the labels among $l'_0, \dots, l'_s$ and end in state $s$. A path
+can stay in its state, move
 to the next state, or skip a blank, and the skip is allowed only when the target label differs
 from the label two states back (otherwise the two copies would merge):
 
@@ -641,7 +644,7 @@ the predicted mel, MSE loss, and a WaveNet vocoder. Transformer-TTS keeps that e
 shape and swaps the LSTMs for Transformer blocks with cross attention. What you build here is
 the decoder-only relative: `[text chars][GO][mel chunks]` in one causal Transformer with
 Transformer-TTS-style blocks, Tacotron 1's reduction factor, L1 loss, no postnet and no cross
-attention; it is the way a VLM (Module 2) interleaves modalities and the way VALL-E [25] and
+attention; it is the way a VLM (Module 2, `modules/02_vlm/README.md`) interleaves modalities and the way VALL-E [25] and
 CosyVoice [15] lay out their autoregressive stage, except that our frames are continuous mels
 rather than codec tokens. Appendix A has the row-by-row comparison.
 
@@ -657,17 +660,19 @@ so it must be masked as a key for every query; the test re-randomises it and dem
 mel outputs.*
 
 The training loss is L1 on the mel chunks plus a binary cross-entropy on the stop logit with a
-positive weight $w = 8$, because the positive class happens once per utterance:
+positive weight $w = 8$, because the positive class happens once per utterance, the stop term
+scaled by $\lambda = 0.5$ (`--stop-coef`) against the L1:
 
 $$
 \mathcal{L}_\text{TTS} = \frac{1}{M F r} \sum_{j, k} \big| \hat{m}_{j,k} - m_{j,k} \big|
-\;+\; \frac{1}{M} \sum_{j} \Big( - w\, s_j \log \sigma(\hat{s}_j) - (1 - s_j) \log\big(1 - \sigma(\hat{s}_j)\big) \Big),
+\;+\; \frac{\lambda}{M} \sum_{j} \Big( - w\, s_j \log \sigma(\hat{s}_j) - (1 - s_j) \log\big(1 - \sigma(\hat{s}_j)\big) \Big),
 \tag{15}
 $$
 
-with $s_j = 1$ only at the final step. The weight has a side effect worth deriving. If the true
-stop probability at a step is $p$, the value of $\sigma$ that minimises the weighted BCE is not
-$p$ but
+with $s_j = 1$ only at the final step; both sums run over the $M$ valid steps of each utterance,
+not the padding. The weight has a side effect worth deriving ($\lambda$ does not: it scales the
+whole stop term and leaves its minimiser alone). If the true stop probability at a step is $p$,
+the value of $\sigma$ that minimises the weighted BCE is not $p$ but
 
 $$
 \sigma^\star = \frac{w p}{w p + (1 - p)},
@@ -680,19 +685,22 @@ one ninth for $w = 8$. Problem (tts) part (c) asks for the derivation; §7 measu
 Then audio: the model outputs mels, not waveforms. The log-mel is exponentiated, mapped back to
 a linear power spectrogram through the pseudo-inverse of the filterbank, $P \approx
 \max(0, H^{+} \operatorname{Mel})$, and its square root is a magnitude $A$ whose phase is lost.
-Griffin-Lim [10] recovers a phase that is *consistent* with $A$ by alternating projections:
-starting from a random phase, with $c_n$ the current complex STFT,
+Griffin-Lim [10] recovers a phase that is *consistent* with $A$ by alternating projections.
+Let $c_n$ be the STFT rebuilt at round $n$ and $\tilde{c}_n$ the phase estimate fed into round
+$n + 1$; start from $\tilde{c}_0 = e^{i\phi}$ with a random $\phi$ and $c_0 = 0$, then
 
 $$
-c_{n+1} = \operatorname{STFT}\Big(\operatorname{ISTFT}\Big(A \odot \frac{c_n}{|c_n|}\Big)\Big),
+c_{n+1} = \operatorname{STFT}\Big(\operatorname{ISTFT}\Big(A \odot \frac{\tilde{c}_n}{|\tilde{c}_n|}\Big)\Big),
 \qquad
-\tilde{c}_{n+1} = c_{n+1} - \frac{\gamma}{1 + \gamma}\, c_n \ \ (\text{fast Griffin-Lim}, \gamma = 0.99),
+\tilde{c}_{n+1} = c_{n+1} - \frac{\gamma}{1 + \gamma}\, c_n \ \ (\text{fast Griffin-Lim}, \gamma = 0.99).
 \tag{17}
 $$
 
-and the phase of $\tilde{c}_{n+1}$ is used for the next round; the momentum term [11] makes 32
-iterations do what 100 did without it (the reference default; `say` and `roundtrip` use 60).
-Quality is measured by spectral convergence $\| |c| - A \| / \| A \|$. This is the stand-in for
+With $\gamma = 0$ this is the original algorithm; the momentum term [11] extrapolates along the
+last step and converges in far fewer rounds (on the test's 0.6 s signal, 32 iterations with
+momentum reach a spectral convergence of 0.13, which the plain iteration has not reached after
+100). The reference default is 32 iterations; `say` and `roundtrip` use 60. Quality is measured
+by spectral convergence $\| |c| - A \| / \| A \|$. This is the stand-in for
 a neural vocoder: Tacotron 2 used a WaveNet conditioned on the mel, today's systems use
 HiFi-GAN or Vocos [12, 13], and the difference is the metallic timbre you will hear in "Try it".
 Module 11 (`modules/11_audio/README.md`) builds the neural codec that replaces this step and
@@ -724,9 +732,9 @@ n_fft, hop, n_iter)` chaining exp → `mel_to_linear` → sqrt → `griffin_lim`
 > a 440 Hz tone survives log-mel → audio.
 >
 > (b) *Written: bits per second along the mirror* (2 points). For the LJ001-0053 clip
-> (4.58 s, 71 characters, 395 TTS frames at 22.05 kHz with hop 256), compute the bit rate of
-> (i) the text at $\log_2 29$ bits per character, (ii) the TTS log-mel at 80 bins per frame in
-> 16-bit floats, (iii) the 16-bit PCM waveform, and the number of decoder steps at $r = 4$.
+> (4.58 s, 71 characters, 395 TTS frames at 22.05 kHz with hop 256), compute the bit rate
+> of (i) the text at $\log_2 29$ bits per character, (ii) the TTS log-mel at 80 bins per frame
+> in 16-bit floats, (iii) the 16-bit PCM waveform, and the number of decoder steps at $r = 4$.
 > Give the expansion factor from text to mel and from mel to waveform. For context, neural
 > codecs sit between: EnCodec runs at 1.5–24 kbit/s [23] and Moshi's Mimi codec at 1.1 kbit/s
 > [20]. **Deliverable:** a table with one row per representation (bit/s, numbers or symbols
@@ -761,7 +769,8 @@ padded frames rather than by clips. The recogniser: 8 layers, $d = 384$, 6 heads
 $d_\text{ff} = 1536$, 19.4M parameters, batches of at most 40k padded frames (about 50 clips),
 peak LR 1e-3, 2k warm-up steps, cosine to 5e-5, SpecAugment on, 30k steps. The synthesiser: 6
 layers, $d = 384$, 6 heads, $d_\text{ff} = 1536$, $r = 4$, prenet width 256, 14.5M parameters,
-batches of at most 24k padded frames, peak LR 5e-4, 40k steps, stop weight 8. Each run writes
+batches of at most 24k padded frames, peak LR 5e-4, 40k steps, stop weight $w = 8$ and stop
+coefficient $\lambda = 0.5$ (eq. 15). Each run writes
 `data/speech/runs/<run>/{asr,tts}.pt` with its hyper-parameters and the feature normalisation
 statistics inside, so a checkpoint is self-contained.
 
@@ -826,8 +835,9 @@ a higher threshold at inference ($\sigma > 8/9$ for a true 50%), not retraining.
 larger here: measure before you blame the stop token. `say` on the LJ001-0053 sentence gives
 324 frames (3.76 s, stop token after 81 decoder steps) against the 395-frame (4.58 s) recording,
 with every word present and 0.10 s of trailing silence against the recording's 0.09 s, so
-nothing was cut off; the model simply speaks 19% faster than the speaker, and on long sentences
-the free-running decoder skips ahead and drops words. That is exposure bias from the other
+nothing was cut off; the model simply covers the same words in 18% less time than the speaker
+(3.66 s against 4.49 s once the trailing silence is removed), and on long sentences the
+free-running decoder skips ahead and drops words. That is exposure bias from the other
 side: under teacher forcing the pace is dictated by the ground-truth frames; free running, the
 model's own slightly-too-early predictions compound.
 
