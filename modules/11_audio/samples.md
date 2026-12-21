@@ -24,9 +24,9 @@ asks the decoder to reproduce the waveform's phase. The same codec is intelligib
 
 **The plain RVQ ablation** (`--run codec_plain`, no split, no distillation, 54.6 min): WER 0.063
 at 4 kbps, 0.065 at 2 kbps, 0.079 at 1 kbps, 0.152 with codebook 0 alone; mel distance 0.70 at
-4 kbps. It reconstructs better at every bitrate, and its codebook 0 carries 0.61 bits of
-information about the character being spoken against 1.53 bits for the distilled one
-(`modules/11_audio/README.md`, §8 Experiments, paragraph (c)). The distilled codec is released because
+4 kbps. It reconstructs better at every bitrate, and its codebook 0 carries 0.60 bits of
+information about the character being spoken against 1.52 bits for the distilled one
+(`python -m nano_everything.audio.train mi-cb0`; `modules/11_audio/README.md`, §8 Experiments, paragraph (a)). The distilled codec is released because
 the language models need the semantic codebook more than they need 0.6 WER points.
 
 ### Transcripts (reference / judge on original / judge on 8-codebook reconstruction / 2 / 1)
@@ -76,8 +76,8 @@ The VALL-E-style prefix TTS that this module set out to build did not learn to u
 prefix in 20k steps in any of three configurations (BPE prefix on the plain codec: WER 1.61;
 character prefix on the plain codec: same; character prefix on the Mimi codec with and
 without a 4x loss weight on codebook 0, stopped at 10k steps: WER 1.39). In each case the
-held-out loss was unchanged when the prefix's tokens were shuffled, i.e. the model had
-learned an unconditional speech LM. §8 of the handout (paragraph (c)) gives the diagnosis.
+held-out loss moved by at most 0.004 nats when the prefix's tokens were shuffled
+(`eval-lm --shuffle-text`), i.e. the model had learned an unconditional speech LM. §8 of the handout (paragraph (c)) gives the diagnosis.
 
 ### Transcripts (sentence / what the judge heard)
 
@@ -122,7 +122,7 @@ the classifier-free guidance scale (`u + g·(c − u)`, 1 = off). Release bar: W
 | system | g = 1 | g = 2 | g = 3 | g = 5 | stops by itself | mean length (real 6.5 s) |
 |---|---|---|---|---|---|---|
 | prefix TTS + classifier-free guidance (`tts_cfg`: characters, Mimi codec, text dropout 0.15, 70k steps) | 1.61 | 1.56 | 1.55 | 1.48 | 0 / 50 | 12.0 s (cap) at every g |
-| two-stage (`tts_s1`: characters → codebook 0, 12k steps, best at 6k; stage 2 = the codec-only speech LM, `fill_acoustic`) | 1.07 | **0.99** | 0.99 | 0.99 | 50 / 50 | 7.2 / 6.5 / 6.2 / 5.6 s |
+| two-stage (`tts_s1`: characters → codebook 0, 12k steps, best at 6k; stage 2 = the codec-only speech LM, `fill_acoustic`) | 1.07 | **0.99** | 0.99 | 0.99 | 50 / 49 / 50 / 50 | 7.2 / 6.5 / 6.2 / 5.6 s |
 | released: forced monologue (section 2) | 0.76 | | | | 50 / 50 | 7.5 s |
 
 Neither reached the bar; the release is unchanged. What did move: the two-stage model ends

@@ -116,7 +116,7 @@ depends on getting its index arithmetic right.
 ```
 nano_everything/audio/skeleton.py    ← you implement this: each stub has a spec docstring and a step-by-step TODO
 nano_everything/audio/reference.py   ← full solution; peek only after a section passes
-nano_everything/audio/train.py       ← prepare / train-codec / eval-codec / tokenize / train-tts / train-slm / eval-tts / eval-slm
+nano_everything/audio/train.py       ← prepare / train-codec / eval-codec / tokenize / train-tts / train-slm / eval-tts / eval-slm / eval-lm / mi-cb0
 nano_everything/audio/play.py        ← codec / say / continue (Try it)
 modules/11_audio/make_figures.py     ← Figures 1–3 of this handout
 modules/11_audio/make_skeleton.py    ← regenerates the skeleton from the reference
@@ -282,7 +282,8 @@ $$
 The last equality is the *residual identity*: the quantisation error after $K$ stages is
 exactly the last residual, and each stage can only shrink it when its codebook contains the
 zero vector (part (c) asks you to show both). $K = 8$ codebooks of 1024 give 80 bits per frame
-= **4 kbps** at 50 Hz, with 10 bits of cost per step for the LM rather than 80.
+= **4 kbps** at 50 Hz, and the LM pays for eight 1024-way softmaxes per step rather than one
+$2^{80}$-way one.
 
 Codebooks are not trained by gradient. Each entry is an exponential moving average of the
 latents assigned to it (van den Oord et al. [4], Appendix A.1; EnCodec and Mimi do the same
@@ -363,9 +364,9 @@ update). `ResidualVQ(n_q, …)`: `forward(z, n_q) → (q, codes (B, n_q, T), com
 
 **Notice.** Watch `codebook_usage` during training (the training log prints it every 100
 steps). A healthy 1024-entry codebook sits at 95–100 % used with perplexity 700–900; the
-reference run reaches that within the first 1000 steps *because* of the reset. Without it,
-k-means initialisation on one batch leaves a third of the entries nowhere near any latent
-and they never move again. The same pathology, under the name "codebook collapse", is why
+reference run is there at its first held-out evaluation (step 2000: 97–100 % used, perplexity
+760–910) *because* of the reset. Without it, every entry that k-means on one batch placed
+where no later latent falls is never assigned again and never moves. The same pathology, under the name "codebook collapse", is why
 image tokenizers (VQGAN [16], MaskGIT) went to the same EMA + reset recipe, and why several
 recent tokenizers (FSQ [13], LFQ) removed the learned codebook altogether. Also notice what
 quantizer dropout buys: `eval-codec` evaluates the one trained model at 1, 2 and 4 kbps, and
@@ -448,8 +449,8 @@ number of frames). `snr_db` (given).
 > three numbers.
 
 **Notice.** The sine test trains with the time-domain weight at 1.0, not 0.1, *because* the
-mel loss is phase-blind: with EnCodec's weights the same codec reaches a mel distance near
-zero and an SNR of −2 dB on the same sine, and so does the full LJSpeech codec (§8).
+mel loss is phase-blind: with EnCodec's weights $(0.1, 1)$ the same 300-step fit ends at an SNR
+of −1.7 dB on the same sine, and the full LJSpeech codec sits at −2.4 dB (§8).
 Negative SNR with intelligible audio is the normal state of a codec trained without a
 waveform-matching term, not a bug; part (b) says a phase error of 60° is already enough to
 make it negative, and nothing in eq. 7 cares about phase. If you ever see a codec paper
@@ -747,10 +748,10 @@ Reference configuration: C = 32 (channels 32 → 512), D = 128, K = 8 × 1024, 9
 with cosine decay, bf16 autocast, quantizer dropout with probability 0.5, dead-code threshold
 1.0, encoder and decoder compiled with `torch.compile` (1.5× faster steps; the eager conv
 stack is launch-bound at 16 kHz, and the EMA update must avoid host syncs). The two runs above
-took 54.6 and 60.6 min sharing one H200 (about 6.5 steps/s each). The mel loss falls fast for
+took 54.6 and 60.6 min sharing one H200 (about 8–9 steps/s each). The mel loss falls fast for
 5k steps and slowly afterwards (held-out mel distance 1.55 → 0.98 → 0.71 at 2k / 6k / 30k
-steps for the plain run); codebook usage is at 99–100 % from step 1000, perplexity 800–930 of
-1024. **The released codec is the Mimi variant** even though the plain one reconstructs
+steps for the plain run); codebook usage is at 97–100 % from the first held-out evaluation at
+step 2000 and ends at 99–100 % with perplexity 810–930 of 1024. **The released codec is the Mimi variant** even though the plain one reconstructs
 slightly better (judge WER 6.9 % vs 6.3 % at 4 kbps): the LM paragraphs below explain why the
 semantic codebook matters more than 0.6 WER points.
 
@@ -773,6 +774,10 @@ python -m nano_everything.audio.train train-tts --run tts_cfg --steps 70000 --ev
 python -m nano_everything.audio.train eval-tts --run tts_cfg --codec-run codec_mimi --n 50 --guidance 3
 python -m nano_everything.audio.train train-tts --run tts_s1 --steps 12000 --eval-every 1000 --stage 1 --text-dropout 0.15
 python -m nano_everything.audio.train eval-tts --run tts_s1 --stage2-run slm_nomono --codec-run codec_mimi --n 50 --guidance 2
+# the two diagnostics quoted below: I(codebook 0; character) of a codec, and the held-out loss of
+# an LM with its text condition shuffled (prefix tokens for a TTS, monologue words for a speech LM)
+python -m nano_everything.audio.train mi-cb0 --run codec_mimi --n 800
+python -m nano_everything.audio.train eval-lm --run tts_prefix --shuffle-text
 ```
 
 All three LMs are the base model's shape (4 layers, d = 512, 16 heads, d_ff = 1344) with the
@@ -780,11 +785,16 @@ stream embeddings and heads added (31.1M parameters, 18.7M of them in the 9 embe
 and the two heads; §5's written part counts them), initialised from the TinyStories
 checkpoint, AdamW at 3e-4 with cosine decay to 3e-5, weight decay 0.1, 16 clips per batch,
 bf16. Sequences are whole clips (≤ 10 s → ≤ 520 steps); about 10 steps/s each with three runs
-sharing one H200. The held-out loss per codebook is printed at every evaluation: codebook 0 is
-the most predictable (about 3.5 nats) and codebooks 4–7 stay within 0.4 nats of uniform
-(6.93): fine acoustic detail is noise to a language model, which is the quantizer-dropout
-ordering showing through. All runs overfit after about 11k steps (12.6k clips, 25 epochs), so
-the best-held-out checkpoint (`*_best.pt`) is the one the play tools load.
+sharing one H200. The held-out loss per codebook is printed at every evaluation. On the
+released codec's tokens the semantic codebook 0 costs 2.83 nats and codebooks 4–7 cost 5.6–5.9
+(uniform over 1024 codes would be 6.93); the cheapest stream is codebook 1 at 1.40 nats, because
+in a split RVQ codebooks 0 and 1 quantise the *same* latent and the delay pattern puts
+codebook 0 of a frame into the input one step before codebook 1 of that frame is drawn. On
+the plain codec's tokens codebook 0 costs 3.5 nats and codebooks 4–7 sit within 0.5 nats of
+uniform: fine acoustic detail is noise to a language model, which is the quantizer-dropout
+ordering showing through. Every run overfits between 7k and 15k steps (20k steps is 25 epochs
+of the 12.6k training clips), so the best-held-out checkpoint (`*_best.pt`) is the one the
+play tools load.
 
 > **Problem (experiments): Train the codec and the language models (4 points)**
 >
@@ -804,25 +814,27 @@ Module 6's recogniser, WER 0.057 on the 504 held-out clips):
 
 | model | configuration | time | result |
 |---|---|---|---|
-| codec (released) | split RVQ 8 × 1024, distill 1.0, 30k steps | 61 min | held-out WER 0.069 / 0.075 / 0.129 / 0.153 at 8 / 4 / 2 / 1 codebooks (4 / 2 / 1 / 0.5 kbps); mel distance 0.80 at 4 kbps; SNR −2.4 dB; I(cb0; char) = 1.53 bits |
-| codec, plain RVQ | no split, no distillation | 55 min | WER 0.063 / 0.065 / 0.079 / 0.152; mel distance 0.70; I(cb0; char) = 0.61 bits |
+| codec (released) | split RVQ 8 × 1024, distill 1.0, 30k steps | 61 min | held-out WER 0.069 / 0.075 / 0.129 / 0.153 at 8 / 4 / 2 / 1 codebooks (4 / 2 / 1 / 0.5 kbps); mel distance 0.80 at 4 kbps; SNR −2.4 dB; I(cb0; char) = 1.52 bits |
+| codec, plain RVQ | no split, no distillation | 55 min | WER 0.063 / 0.065 / 0.079 / 0.152; mel distance 0.70; I(cb0; char) = 0.60 bits |
 | speech LM, monologue (released) | 4 × 512 from the base LM, text lead 10, 20k steps, best at 14k | 23 min | held-out audio loss 4.57 nats (codebook 0: 2.83), text 0.78; continuation (36 clips, 2 s → 3 s): valid-word rate **0.64**, bigram NLL **8.65**, monologue↔audio WER 0.69 |
 | speech LM, codec only | same, no text stream | 23 min | audio loss 4.25 (codebook 0: 2.99); continuation: valid-word rate 0.54, bigram NLL 9.13 |
 | random codes | uniform tokens through the codec | — | valid-word rate 0.41, bigram NLL 9.62 (the recogniser hallucinates short words on noise, 4.1 "words"/s) |
 | real continuation | the actual next 3 s | — | valid-word rate 0.88, bigram NLL 7.98 |
 | TTS, forced monologue (released) | the speech LM above, §7 | — | WER **0.76** on 50 held-out sentences (codec round trip 0.06; Module 6: 0.21); every sentence completed, mean 7.5 s vs 6.5 s real |
-| TTS, VALL-E prefix, BPE, plain codec | 20k steps, best at 11k | 37 min | WER 1.61, no EOS in 49/50, 12 s of babble each; text shuffled changes loss by 0.02 nats |
-| TTS, prefix, characters, plain codec | 20k steps | 37 min | same failure (loss unchanged under text shuffle) |
-| TTS, prefix, characters, Mimi codec, ± 4× codebook-0 weight | stopped at 10k steps | 25 min | WER 1.39 on 20 sentences; loss unchanged under text shuffle |
+| TTS, VALL-E prefix, BPE, plain codec | 20k steps, best at 7k | 37 min | WER 1.61, no EOS in 49/50, 12 s of babble each; text shuffled changes the held-out loss by 0.002 nats (0.013 on codebook 0) |
+| TTS, prefix, characters, plain codec | 20k steps | 35 min | same failure (0.001 nats under text shuffle) |
+| TTS, prefix, characters, Mimi codec, ± 4× codebook-0 weight | stopped at 10k steps | 25 min | WER 1.39 on 20 sentences; 0.003 / 0.004 nats under text shuffle |
 | TTS, prefix + classifier-free guidance | characters, Mimi codec, text dropout 0.15, 70k steps alone on one H200, best at 25k (held-out 4.32 nats) | 44 min | WER 1.61 / 1.56 / 1.55 / 1.48 at g = 1 / 2 / 3 / 5; no EOS at any scale (12 s each); first word right in 16 / 20 / 23 / 17 of 50 |
-| TTS, two-stage | stage 1: characters → codebook 0, text dropout 0.15, 12k steps, best at 6k (held-out 3.06 nats); stage 2: the codec-only speech LM above, no retraining | 8 min | WER 1.07 / 0.99 / 0.99 / 0.99 at g = 1 / 2 / 3 / 5; stops by itself in 50/50 sentences, 6.2 s vs 6.5 s real; first word right in 24/50 at g = 2 |
+| TTS, two-stage | stage 1: characters → codebook 0, text dropout 0.15, 12k steps, best at 6k (held-out 3.06 nats); stage 2: the codec-only speech LM above, no retraining | 7 min | WER 1.07 / 0.99 / 0.99 / 0.99 at g = 1 / 2 / 3 / 5; stops by itself in 49–50 of 50 sentences, 6.2 s vs 6.5 s real at g = 3; first word right in 24/50 at g = 2 |
 
 - (a) *The codec.* The plain RVQ reconstructs better at every bit rate (WER 0.063 vs 0.069 at
   4 kbps, mel distance 0.70 vs 0.80), and the SNR is negative at every bit rate for both, as
   §3's written part predicts for a phase-blind objective. The distilled codec is released
-  anyway, because its codebook 0 carries 1.53 bits of information about the character being
-  spoken against 0.61 for the plain one (mutual information from forced alignments on 800
-  clips), and the language models need that more than they need 0.6 WER points. Quantizer
+  anyway, because its codebook 0 carries 1.52 bits of information about the character being
+  spoken against 0.60 for the plain one (`mi-cb0`: the plug-in mutual information between
+  codebook 0 and the forced-aligned character over 800 training clips; the same estimate with
+  the codes permuted across frames is 0.07 bits, the estimator's floor), and the language
+  models need that more than they need 0.6 WER points. Quantizer
   dropout does its job: the same model is intelligible at 1 kbps (WER 0.129) and still
   transcribable at 0.5 kbps with the semantic codebook alone.
 - (b) *The inner monologue.* The codec-only speech LM has the *lower* audio loss (4.25 vs
@@ -832,11 +844,14 @@ Module 6's recogniser, WER 0.057 on the 504 held-out clips):
   exactly as a listener does, while `valid_word_rate` barely separates random noise from the
   codec-only model, because the recogniser turns noise into "a", "the" and "of".
 - (c) *What went wrong first, and what it teaches.* The first TTS run used the plain codec
-  and a BPE prefix, reached a held-out codebook-0 loss of 3.75 nats and produced fluent
+  and a BPE prefix, reached a held-out codebook-0 loss of 3.70 nats and produced fluent
   babble: 12 s of speech-like audio for every sentence, never an `EOS`, WER 1.61. A one-line
   diagnostic settled why: evaluating the same checkpoint with the prefix's tokens *shuffled*
-  changed the loss by 0.02 nats. The model had learned an unconditional speech LM and
-  ignored the text. Switching to a character prefix did not change that. The cause is the
+  (`eval-lm --shuffle-text`) changed the held-out audio loss by 0.002 nats (0.013 on codebook
+  0). The model had learned an unconditional speech LM and ignored the text. Switching to a
+  character prefix did not change that (0.001 nats). For scale, the same shuffle applied to the
+  released speech LM's monologue costs 0.39 nats (1.32 on codebook 0): that model does read its
+  text. The cause is the
   codec, not the LM: with 0.6 bits of phonetic information per frame spread over 8 noisy
   codebooks, aligning to the text does not pay. This is the empirical content of Mimi's
   semantic codebook and of CosyVoice's "supervised semantic tokens": **LLM-TTS needs tokens
@@ -888,8 +903,8 @@ dominate it are the ones a listener cannot hear the model get wrong, and the met
 tracks listeners (bigram NLL of the judge's transcript) is a model-as-metric, exactly as in
 Module 6. And a prefix TTS that ignores its prefix has a perfectly ordinary loss curve; only
 the shuffle diagnostic exposes it. Build that diagnostic into every conditional model you
-train: evaluate once with the condition destroyed, and if the loss does not move, nothing
-downstream of it is being learned.
+train (`eval-lm --shuffle-text` here): evaluate once with the condition destroyed, and if the
+loss does not move, nothing downstream of it is being learned.
 
 ---
 
@@ -1067,16 +1082,16 @@ the real system has a component with no counterpart here (why).
 | Component | This module (`audio/reference.py`) | Real system | Verdict |
 |---|---|---|---|
 | Codec data | LJSpeech, 24 h, one speaker, resampled to 16 kHz | EnCodec: speech, noisy speech and music at 24 / 48 kHz; Mimi: 7M hours of mostly English speech at 24 kHz (`moshi/models/compression.py`) | SIMPLIFIED (one speaker, one domain) |
-| Codec encoder / decoder | causal conv, residual units of kernel 7 with dilations 1, 3, 9, strides 2, 4, 5, 8, C = 32, ELU; mirror decoder with transposed convs | SoundStream §3.1–3.2, Fig. 3: exactly this stack; EnCodec (`encodec/modules/seanet.py`): same strides and C = 32 but one kernel-3 residual unit per block plus a 2-layer LSTM in the bottleneck; Mimi: strides 4, 5, 6, 8 plus a stride-2 conv and an 8-layer Transformer in the bottleneck | SAME (SoundStream); SIMPLIFIED (no LSTM / Transformer bottleneck: too little data) |
+| Codec encoder / decoder | causal conv, residual units of kernel 7 with dilations 1, 3, 9, strides 2, 4, 5, 8, C = 32, ELU; mirror decoder with transposed convs | SoundStream §3.1–3.2, Fig. 3: exactly this stack; EnCodec (`encodec/modules/seanet.py`): same strides and C = 32 but one kernel-3 residual unit per block plus a 2-layer LSTM in the bottleneck; Mimi: strides 4, 5, 6, 8 plus a stride-2 conv and 8-layer Transformers before and after the quantiser | SAME (SoundStream); SIMPLIFIED (no LSTM / Transformer bottleneck: too little data) |
 | Frame rate | 50 Hz (stride 320 at 16 kHz) | SoundStream and EnCodec 75 Hz (stride 320 at 24 kHz); MusicGen's EnCodec 50 Hz (stride 640 at 32 kHz); Mimi 12.5 Hz (stride 1920 at 24 kHz) | SAME (the stride is SoundStream's; the sample rate differs) |
 | Quantiser | RVQ 8 × 1024, EMA codebooks (decay 0.99), k-means init on the first batch, dead-code reset, quantizer dropout, commitment loss | SoundStream §3.3 and Algorithm 1; EnCodec `quantization/core_vq.py` (`kmeans_init`, `threshold_ema_dead_code = 2`, up to 32 codebooks); Mimi `quantization/vq.py` (8 × 2048) | SAME |
 | Semantic codebook | split RVQ, cosine distillation of codebook 0 from Module 6's CTC encoder (25 Hz, supervised) | Mimi §3.3.2: `SplitResidualVectorQuantizer`, teacher WavLM (self-supervised, 50 Hz at 16 kHz, averaged to 12.5 Hz); SpeechTokenizer distils HuBERT into codebook 0 | SIMPLIFIED (supervised 384-d teacher instead of a 1024-d self-supervised one) |
 | Reconstruction loss | multi-scale log-mel, windows $2^7$–$2^{11}$, L1 + L2, plus 0.1 × time L1 and the commitment loss | EnCodec eq. 1: windows $2^5$–$2^{11}$, 64 mel bins, the same L1 + L2 form (written on the linear mel spectrogram; audiocraft's `MultiScaleMelSpectrogramLoss` takes the log, as here); time L1 | SAME (scale set trimmed to what 16 kHz resolves) |
 | Adversarial loss | none | EnCodec: multi-scale STFT discriminator with hinge and feature-matching losses and a gradient balancer; Mimi: adversarial and feature losses only, no reconstruction term | OMITTED (doubles training cost and adds a GAN to debug; the cost is breathy reconstructions, §8) |
-| Codec evaluation | mel distance, judge WER vs. the original, per bit rate, SNR | ViSQOL / MUSHRA listening tests; Moshi §5.2: ABX and WER of the reconstruction, MOS | SIMPLIFIED (no listening test; the recogniser stands in) |
+| Codec evaluation | mel distance, judge WER vs. the original, per bit rate, SNR | Moshi §5.2: ABX on the semantic codebook, VisQOL and MOSNet on the reconstruction, a MUSHRA listening test | SIMPLIFIED (no listening test; the recogniser stands in) |
 | Codebook interleaving | MusicGen delay pattern | MusicGen §2.2 (`audiocraft/modules/codebooks_patterns.py`, `DelayedPatternProvider`); VALL-E: AR codebook 0 + NAR codebooks 1–7; Moshi: RQ / depth Transformer (§3.4.1) with an acoustic delay of 1–2 steps (§3.4.2); the Qwen2.5-Omni Talker: a single stream of `qwen-tts-tokenizer` codes | SAME (MusicGen); OMITTED (depth Transformer, Appendix B) |
 | LM input | text embedding + Σ_k codebook embeddings | Moshi §3.4.1 (`moshi/models/lm.py`, `LMModel.forward_text` / `forward_audio`); MusicGen `LMModel.emb` | SAME |
-| LM body | base TinyStories Transformer, 4 × 512, from the released checkpoint | CosyVoice: a 14-layer, d = 1024 Transformer trained from scratch (about 300M); CosyVoice 2: Qwen2.5-0.5B [19]; Moshi: Helium 7B pre-trained on 2.1T text tokens; Qwen2.5-Omni Talker: a dual-track autoregressive Transformer conditioned on the Thinker's hidden states | SIMPLIFIED (scale) |
+| LM body | base TinyStories Transformer, 4 × 512, from the released checkpoint | CosyVoice: a 14-layer, d = 1024 Transformer of its own (CosyVoice-300M), not a pretrained text LLM; CosyVoice 2: Qwen2.5-0.5B [19]; Moshi: Helium 7B pre-trained on 2.1T text tokens; Qwen2.5-Omni Talker: a dual-track autoregressive Transformer conditioned on the Thinker's hidden states | SIMPLIFIED (scale) |
 | Text tokens | 10k TinyStories BPE on normalised text; characters for the TTS prefix | VALL-E: phonemes; CosyVoice / Moshi: the LLM's BPE on raw text (Moshi: 32k SentencePiece) | SIMPLIFIED (tokenizer) |
 | TTS layout | `[BOS text EOS]` prefix, then delayed codes, `AUDIO_EOS` on codebook 0 | VALL-E §4.2 (phoneme prefix, AR codebook 0 with EOS); CosyVoice (`cosyvoice/llm/llm.py`: text → speech tokens → flow-matching decoder) | SAME (layout); SIMPLIFIED (token decoder instead of flow matching) |
 | Speaker conditioning | none (one speaker) | VALL-E: 3 s acoustic prompt; CosyVoice: speaker embedding | OMITTED (needs a multi-speaker corpus) |
@@ -1084,7 +1099,7 @@ the real system has a component with no counterpart here (why).
 | Forced alignment | Viterbi over Module 6's CTC posteriors | `torchaudio.functional.forced_align` (the test oracle); WhisperX; Montreal Forced Aligner | SAME |
 | Duplex | single stream (the model's own speech) | Moshi §3.4.3: a second audio stream for the user, both modelled at every step | OMITTED (needs dialogue data) |
 | Sampling | top-k with temperature; classifier-free guidance on the text prefix (null prefix trained with text dropout); no KV cache | MusicGen: condition dropout 0.2, guidance scale 3, top-k 250 at temperature 1; Moshi: no guidance, KV-cached streaming at 12.5 Hz on one GPU | SIMPLIFIED (no cache; Module 1 has it) |
-| Speech-to-speech evaluation | recogniser on the continuation: valid-word rate, bigram NLL, monologue agreement; vs. codec-only LM, random codes, real audio | Moshi §5: sWUGGY / sBLIMP / sTopic on the speech stream, MOS listening tests, WER of the monologue against Whisper | SIMPLIFIED (proxy metrics from a small recogniser) |
+| Speech-to-speech evaluation | recogniser on the continuation: valid-word rate, bigram NLL, monologue agreement; vs. codec-only LM, random codes, real audio | Moshi §5.4: sWUGGY / sBLIMP / Spoken (Topic-)StoryCloze on the speech stream; §5.6: human ratings of generated dialogues | SIMPLIFIED (proxy metrics from a small recogniser) |
 
 Where to read the real code, by section:
 
@@ -1279,7 +1294,7 @@ $d = 4096$ the same tables and heads (32k text, 8 × 2048 audio, each with its h
 
 ## References
 
-1. N. Zeghidour, A. Luebs, A. Omran, J. Skoglund, M. Tagliasacchi. *SoundStream: An End-to-End Neural Audio Codec.* IEEE/ACM TASLP 2021; arXiv:2107.03312. https://arxiv.org/abs/2107.03312
+1. N. Zeghidour, A. Luebs, A. Omran, J. Skoglund, M. Tagliasacchi. *SoundStream: An End-to-End Neural Audio Codec.* IEEE/ACM TASLP vol. 30, 2022; arXiv:2107.03312, 2021. https://arxiv.org/abs/2107.03312
 2. A. Défossez, J. Copet, G. Synnaeve, Y. Adi. *High Fidelity Neural Audio Compression.* TMLR 2023; arXiv:2210.13438, 2022. https://arxiv.org/abs/2210.13438
 3. A. Défossez, L. Mazaré, M. Orsini, A. Royer, P. Pérez, H. Jégou, E. Grave, N. Zeghidour. *Moshi: a speech-text foundation model for real-time dialogue.* arXiv:2410.00037, 2024. https://arxiv.org/abs/2410.00037
 4. A. van den Oord, O. Vinyals, K. Kavukcuoglu. *Neural Discrete Representation Learning.* NeurIPS 2017; arXiv:1711.00937. https://arxiv.org/abs/1711.00937
