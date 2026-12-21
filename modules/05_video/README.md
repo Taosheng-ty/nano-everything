@@ -449,8 +449,7 @@ only, `unpatchify`.
 > VAE ratios, patch 2, and puts 226 text tokens in the sequence. (i) Give the latent shape
 > $(T_\ell, H_\ell, W_\ell)$ and the number of video tokens for both. (ii) For Wan at 480p,
 > compute the three terms of eq. 8 per block and the share of the attention matrices in the
-> block's compute; then the attention-matrix FLOPs (2 × MACs) of a full 30-block forward pass.
-> (iii) Wan 14B at 720p sees 81 frames of 720 × 1280 with the same ratios: how many tokens, and
+> block's compute; then the attention-matrix FLOPs (2 × MACs) of a full 30-block forward pass. (iii) Wan 14B at 720p sees 81 frames of 720 × 1280 with the same ratios: how many tokens, and
 > by what factor do the attention-matrix MACs grow relative to 480p? (iv) Do the share
 > computation of (ii) for this module's trained model ($N = 1048$, $d = 384$, SwiGLU $d_\text{ff}
 > = 1024$). **Deliverable:** a table with the two token counts, the three Wan MAC terms, the Wan
