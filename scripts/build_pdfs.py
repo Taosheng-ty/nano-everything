@@ -86,6 +86,7 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
 
     body = re.sub(r"\]\(([^)\s]+\.(?:gif|png|jpg|jpeg|svg))\)", fix_img, body, flags=re.I)
     body = greek_to_math(body)
+    body = unescape_table_pipes(body)
     return body, meta
 
 
@@ -98,6 +99,20 @@ def greek_to_math(body: str) -> str:
         parts[i] = re.sub(r"π(?:₀|0(?![\d.]))", r"$\\pi_0$", parts[i])
         parts[i] = re.sub(r"π", r"$\\pi$", parts[i])
     return "".join(parts)
+
+
+def unescape_table_pipes(body: str) -> str:
+    """GitHub needs `\\|` for a pipe inside a code span in a table cell; pandoc's markdown reader
+    keeps the backslash (prints `<\\|image_pad\\|>`) but splits cells correctly on a bare `|`
+    inside backticks, so drop the escape in code spans on table rows. Fenced blocks untouched."""
+    out, fenced = [], False
+    for line in body.split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.lstrip().startswith("|"):
+            line = re.sub(r"`[^`\n]*`", lambda m: m.group(0).replace("\\|", "|"), line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def build(module_dir: pathlib.Path, out_pdf: pathlib.Path) -> None:
