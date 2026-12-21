@@ -199,8 +199,8 @@ def fig_w4a16_dataflow() -> None:
     _box(ax, 3, 3.5, 18, 6.0, "y partials fp32\n(split_k, M, N)", fc="#f3e8ff", fs=8)
     # registers column
     ax.add_patch(FancyBboxPatch((30, 2), 40, 40, boxstyle="round,pad=0.4", facecolor=PAPER, edgecolor=MUTED, linewidth=1.0))
-    ax.text(50, 40.5, "one program: BLOCK_N = 64 columns × BLOCK_M rows × its K-split", ha="center", va="center",
-            fontsize=9, color=INK, fontweight="bold")
+    ax.text(50, 40.5, "one program: BLOCK_N (32 or 64) columns × BLOCK_M rows × its K-split", ha="center", va="center",
+            fontsize=8.2, color=INK, fontweight="bold")
     _box(ax, 33, 31.5, 14, 6.5, "tile p\n(BLOCK_N, 64) u8", fc=GROUP_COLORS[0], fs=8)
     _box(ax, 51, 34.5, 16, 3.8, "lo = p & 0xF   (even k)", fc="white", fs=8)
     _box(ax, 51, 30.3, 16, 3.8, "hi = p >> 4   (odd k)", fc="white", fs=8)
