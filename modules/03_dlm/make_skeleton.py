@@ -30,7 +30,7 @@ PROBLEMS = [
     Problem("denoiser", "§2", 2, "denoiser", ["BidirectionalAttention.forward", "MaskedDiffusionLM.forward"]),
     Problem("elbo_loss", "§3", 4, "loss", ["diffusion_loss", "training_step_loss"]),
     Problem("sampling", "§4", 4,
-            "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step",
+            "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals",
             ["predict_x0", "unmask_schedule", "denoise", "generate"]),
     Problem("conditioning", "§5", 3, "infill_only or nll_bound_conditional or cfg", ["infill", "estimate_nll_bound"]),
     Problem("infill_auto", "§5", 0, "window or infill_auto", ["window_nll_bound", "infill_auto"]),

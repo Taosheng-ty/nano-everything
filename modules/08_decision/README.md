@@ -133,7 +133,7 @@ nano_everything/decision/reference.py    ← full solution; peek only after a se
 nano_everything/decision/train.py        ← trains and evaluates everything, writes results + figures (§7)
 nano_everything/decision/play.py         ← plays a saved model on a chosen (start, goal); GIF + frame strip (Try it)
 modules/08_decision/make_showcase.py     ← scored gallery of the four released policies (results/showcase.md)
-modules/08_decision/make_figures.py      ← Figures 1, 2 and 3 of this handout
+modules/08_decision/make_figures.py      ← Figures 1, 2 and 6 of this handout (the schematics)
 modules/08_decision/make_skeleton.py     ← regenerates the skeleton from the reference
 modules/08_decision/test_decision.py     ← the grader, one group per section
 modules/08_decision/README.md            ← this handout (handout.pdf is the same text typeset)
@@ -197,8 +197,8 @@ uniformly random one. Two details carry the whole module.
 
 First, the expert is **multimodal**. `BlockWorld.shortest_path` breaks ties in a fixed
 order, so around a wall it always picks the same route. `optimal_actions` returns *every*
-action that reduces BFS distance, and the expert samples among them. About 40% of
-(state, goal) pairs have two optimal first moves. Chunked behaviour cloning (§3) and
+action that reduces BFS distance, and the expert samples among them. About 44% of
+(state, goal) pairs have more than one optimal first move. Chunked behaviour cloning (§3) and
 generative policies (§5) disagree about what to do with that.
 
 Second, **hindsight relabeling** [7]. A random-walk episode is useless for its intended goal
@@ -429,7 +429,7 @@ Transformer's RoPE acts over the flat $1 + 3K$ token sequence, because the share
 paper's model has to infer from the timestep embedding alone; it is a labelled difference,
 not the DT design (Appendix A). The other two differences are in the data: DT conditions on
 the *actual* undiscounted return-to-go of the trajectory and feeds the *absolute* episode
-timestep (its `max_ep_len` is 4096 on D4RL); ours conditions on the hindsight return and
+timestep (its D4RL experiments set `max_ep_len = 1000`; 4096 is the class default); ours conditions on the hindsight return and
 numbers steps from the window start (Spec below). Chen et al. use a linear head with MSE for
 continuous D4RL actions and cross-entropy for Atari; ours is the Atari case.
 
@@ -498,8 +498,8 @@ constant $-1$ collapses success to 0.51 and 0.75.*
 mixed data the DT matches BC at the top of the table (`dt_rtg_bfs_x1.5` 0.99 ± 0.01 versus
 `bc_chunk1` 0.97 ± 0.01 over three seeds), and the target return is a real knob: ask for the
 BFS return and it succeeds 0.96 ± 0.03 of the time with a length ratio of 1.03; ask for 1.5×
-or 2× the optimal number of steps and the success rate stays at 0.99 / 0.97 while the length
-ratio climbs to 1.34 / 1.58, because the model *delivers the return it was asked for*
+or 2× the optimal number of steps and the success rate stays at 0.99 / 0.98 (0.99 ± 0.01 /
+0.97 ± 0.01 over seeds) while the length ratio climbs to 1.34 / 1.58, because the model *delivers the return it was asked for*
 (watch it happen step by step in Try it: $-11$ requested, 11 steps taken). Push the target
 outside the training distribution and it breaks: `bfsx3` asks for returns below $-12$, which
 no training window of `max_len = 12` ever had, and success collapses to 0.51; a constant
@@ -606,8 +606,9 @@ loss with the target sign flipped fails.
 
 The interpolation and the Euler sampler are π0's (openpi `models/pi0.py`: `x_t = τ·noise +
 (1−τ)·actions`, target `noise − actions`, `dt = −1/10`). The **time distribution is not**:
-π0 draws $\tau \sim \text{Beta}(1.5, 1)$ (scaled to $[0.001, 1)$), whose density
-$\propto \sqrt{\tau}$ puts more weight on the noisy end, because the velocity is hardest to
+π0 draws $\tau \sim \text{Beta}(1.5, 1)$ (scaled to $[0.001, 1]$; in the code's convention, $\tau = 1$
+noise, the paper writes the same path with $\tau$ reversed), whose density $\propto \sqrt{\tau}$ puts
+more weight on the noisy end, because the velocity is hardest to
 learn where the input is mostly noise; we draw $\tau \sim U(0, 1)$ so that the replay test
 stays a one-liner. Swapping `torch.rand` for a Beta draw is a two-line experiment; Appendix A
 records the difference.
@@ -663,7 +664,7 @@ discrete sampler. The famous failure that motivates Diffusion Policy is *averagi
 continuous action space: regress to the mean of "go left" and "go right" and you drive into
 the wall. Discrete argmax has no mean to fall into. Two lessons: the right generative model
 for discrete actions is masked discrete diffusion or plain autoregression over action tokens
-(Module 3, `modules/03_dlm/README.md`), and a method's headline failure mode may not exist in
+in Module 3 (`modules/03_dlm/README.md`), and a method's headline failure mode may not exist in
 your action space. The 1/4/16-step rows are still the sampling-cost knob every diffusion
 policy paper tunes, and part (b) is why they tune it.
 
@@ -688,16 +689,20 @@ z' = \sqrt{d_z}\, \frac{z + f_\theta([\,z;\, E_a(a)\,])}{\big\| z + f_\theta([\,
 $$
 
 and the loss is pixel reconstruction of the current and predicted frames plus a latent
-consistency term whose target is detached and scaled per coordinate,
+consistency term whose target is detached. Every term is a *mean* squared error over all
+entries of its arguments (`F.mse_loss`), and the latent term is divided by $d_z$ once more,
 
 $$
-\mathcal{L}_\text{WM} = \big\| D(z) - s \big\|^2 + \big\| D(z') - s' \big\|^2
-+ \frac{1}{d_z}\, \big\| z' - \operatorname{sg}\!\big[z_{s'}\big] \big\|^2 ,
+\mathcal{L}_\text{WM} = \operatorname{MSE}\big(D(z), s\big) + \operatorname{MSE}\big(D(z'), s'\big)
++ \frac{1}{d_z}\, \operatorname{MSE}\big(z', \operatorname{sg}[z_{s'}]\big),
 \tag{12}
 $$
 
 where $z_{s'}$ is the encoding of the true next frame and $\operatorname{sg}$ stops the
-gradient. The planner scores an action sequence by the **sum** over the horizon of the latent
+gradient. Per sample the latent term is $\|z' - \operatorname{sg}[z_{s'}]\|^2 / d_z^2$ against
+$\|D(z) - s\|^2 / (3 \cdot 64 \cdot 64)$ for a pixel term: latent coordinates are $O(1)$ on the
+$\sqrt{d_z}$ sphere while pixels lie in $[0, 1]$, and the extra $1/d_z$ keeps the two on a
+comparable scale. The planner scores an action sequence by the **sum** over the horizon of the latent
 distance to the goal,
 
 $$
@@ -723,8 +728,8 @@ leaves the first actions unconstrained and the controller wanders (part (c)).
 `OracleWorldModel(env, latent="coords" | "mds" | "onehot")` (provided): perfect dynamics with
 either raw coordinates, a classical-MDS embedding of the BFS distance matrix, or a one-hot
 cell code, so latent geometries can be compared on equal dynamics. `LatentDynamicsModel`: the
-learned fallback, `encode` and `predict` as eq. 11 and `loss` as eq. 12 (Module 7,
-`modules/07_jepa/README.md`, replaces the decoder with an EMA target). `cem_plan(wm, z0,
+learned fallback, `encode` and `predict` as eq. 11 and `loss` as eq. 12 (Module 7
+(`modules/07_jepa/README.md`) replaces the decoder with an EMA target). `cem_plan(wm, z0,
 z_goal, horizon, num_samples, elites, iters, generator)` is eqs. 13–14 and returns the cheapest
 sequence seen; `MPCPolicy(wm, horizon, execute)` encodes the goal once, re-encodes the current
 frame at every replanning step and executes `execute` actions of each plan. `latent_probe(wm,
@@ -892,7 +897,7 @@ Across three seeds (`--main-only --seed 0,1,2`): `bc_chunk1` 0.97 ± 0.01, `bc_c
 brackets (one seed, 100 pairs; the error bars that matter are the seed table above).*
 
 - (a) *Behaviour cloning needs nothing but relabeled data* and sits at 0.97 on mixed data,
-  tied with the best DT setting and inside noise of the clean-demo rows; chunking costs it
+  within noise of the best DT setting (0.99) and of the clean-demo rows; chunking costs it
   nine points open loop (0.90) and nothing closed loop (0.99). The §3 Notice is the reading.
 - (b) *The Decision Transformer needs returns*, which hindsight manufactures, and pays for
   them with data (Figure 5) and with sensitivity to the knob: 0.94 → 0.99 → 0.98 → 0.51 as
@@ -1069,9 +1074,9 @@ point of use; OMITTED = the real system has a load-bearing piece with no counter
 | Image encoder (§2) | 8×8 stride-8 patches + 3×3 conv + MLP, trained from scratch by each method's own loss | DT-Atari: the DQN conv stack from scratch; Diffusion Policy: a ResNet-18 trained end-to-end with the policy; TD-MPC2: a small conv encoder from scratch (`common/world_model.py`); π0: the pretrained SigLIP tower of PaliGemma | SAME for DT / Diffusion Policy / TD-MPC2; SIMPLIFIED versus π0 (pretrained VLM) |
 | BC and chunking (§3) | `chunk` independent softmax heads over the next `H` actions; `ChunkPolicy` executes `execute` of them | ACT (Zhao et al. 2023): a transformer decoder that predicts the chunk jointly, with temporal ensembling; Diffusion Policy: predicts 16, executes 8 (`horizon: 16`, `n_action_steps: 8` in its configs) | SIMPLIFIED: independent heads are the deliberately naive factorisation; the joint model is §5 |
 | Decision Transformer tokens (§4) | goal prefix, then `[rtg_t, state_t, action_t]` per step; logits from the state token; cross-entropy | `(R̂_t, s_t, a_t)` per step, action read from the state token (`predict_action(x[:, 1])` in `models/decision_transformer.py`); linear + MSE for D4RL, cross-entropy for Atari; no goal token | SAME layout; SIMPLIFIED by the goal prefix (goal-conditioned DT) |
-| Decision Transformer positions (§4) | learned timestep embedding added to all three tokens of a step, **plus** RoPE from the base `TransformerBlock` over the flat `1 + 3K` sequence; window-relative timesteps `0..K−1` | learned timestep embedding only, GPT's positional embedding removed (`trajectory_gpt2.py`); absolute episode timestep, `max_ep_len = 4096` | DIVERGENT (RoPE is not in the DT design; labelled in §4); window-relative timesteps are ours, forced by `max_len = 12` training windows |
+| Decision Transformer positions (§4) | learned timestep embedding added to all three tokens of a step, **plus** RoPE from the base `TransformerBlock` over the flat `1 + 3K` sequence; window-relative timesteps `0..K−1` | learned timestep embedding only, GPT's positional embedding removed (`trajectory_gpt2.py`); absolute episode timestep, `max_ep_len = 1000` on D4RL (class default 4096) | DIVERGENT (RoPE is not in the DT design; labelled in §4); window-relative timesteps are ours, forced by `max_len = 12` training windows |
 | Return conditioning (§4) | initial target `−ratio × BFS`; `rtgs[t] = rtg0 + t`; argmax action | target = a return at the top of the dataset (e.g. the expert's), decremented by each observed reward; deterministic action output | SAME; the hindsight return stands in for the trajectory's actual return-to-go |
-| Flow policy interpolation (§5) | `x_t = (1−t)·x_0 + t·ε`, target `ε − x_0`, `t = 1` is noise | π0 (Black et al. 2024 §IV; openpi `models/pi0.py`): `x_t = τ·noise + (1−τ)·actions`, target `noise − actions` | SAME |
+| Flow policy interpolation (§5) | `x_t = (1−t)·x_0 + t·ε`, target `ε − x_0`, `t = 1` is noise | π0 (openpi `models/pi0.py`): `x_t = τ·noise + (1−τ)·actions`, target `noise − actions`, `dt = −1/10` from `τ = 1`; the paper's §IV writes the same straight path with τ reversed (τ = 1 clean, target `actions − noise`) | SAME |
 | Flow time distribution (§5) | `t ~ U(0, 1)` | π0: `τ ~ Beta(1.5, 1)`, scaled into `[0.001, 1)`, more weight on the noisy end | SIMPLIFIED (uniform keeps the replay test exact; one-line swap) |
 | Flow sampler and action space (§5) | Euler, `steps` ∈ {1, 4, 16} from `t = 1` to `0`; discrete actions relaxed to centred one-hots, argmax at the end; `chunk = 4` | π0: 10 Euler steps over a 50-step **continuous** chunk; Diffusion Policy: DDPM noise prediction, 100 training steps, DDIM with about 10 at inference, 16-step chunk | SIMPLIFIED: the one-hot relaxation and argmax exist because our actions are discrete (§5 Notice explains what that costs) |
 | Flow network (§5) | MLP on `concat(x_t, enc(obs), enc(goal), sinusoidal(t))` | π0: a 300M "action expert" transformer whose tokens attend to the frozen-layout VLM tokens; Diffusion Policy: a 1-D conv U-Net with FiLM, or a transformer with cross-attention to observations | SIMPLIFIED (conditioning by concatenation instead of attention) |
@@ -1079,7 +1084,7 @@ point of use; OMITTED = the real system has a load-bearing piece with no counter
 | Planner and cost (§6) | CEM over per-step categoricals, 512 samples, 64 elites, 8 iterations (`decision/train.py`, `decision/play.py`); cost `Σ_t ||z_t − z_goal||²`; execute 1, replan | V-JEPA 2-AC (Assran et al. 2025, action-conditioned section) and DINO-WM (Zhou et al. 2024): CEM / MPC with a latent distance to the goal embedding (L1 and MSE respectively, as reported); TD-MPC2: MPPI (`tdmpc2.py:plan`) seeded by a policy prior, 512 samples, 64 elites, 6 iterations, horizon 3 in its default config | SAME as V-JEPA 2-AC / DINO-WM; SIMPLIFIED versus TD-MPC2 (CEM instead of MPPI, no policy prior) |
 | Terminal value (§6) | none: the cost stops at the horizon | TD-MPC2: `γ^H Q(z_H, π(z_H))` closes the plan (`_estimate_value`); Dreamer has a critic too but uses it only to train the actor | OMITTED: there is no reward or TD learning in this module; it is the first extension in Appendix B, and Module 7's `TemporalDistance` head is the ingredient |
 | Evaluation (§1, §7) | success within `max(4, ⌈2 × BFS⌉)` steps on 100 held-out `(start, goal)` pairs, plus steps/BFS | DT: normalised D4RL return; Diffusion Policy and π0: task success rate over trials; TD-MPC2: episode return on DMControl / Meta-World | SIMPLIFIED: success rate is the robot-learning protocol; the `2 × BFS` budget is ours and §1 explains why it matters |
-| Recipe (§7) | AdamW, lr 3e-4, weight decay 0.01, 3–5k steps, batch 64–256, each method trains its own encoder | DT: AdamW, lr 1e-4, context `K = 20`, on the order of 1e5 updates; Diffusion Policy: thousands of epochs with EMA weights; π0: pretraining on a large cross-embodiment corpus then fine-tuning (reported); TD-MPC2: online, one update per environment step | SIMPLIFIED (scale and schedule only) |
+| Recipe (§7) | AdamW, lr 3e-4, weight decay 0.01, 3–5k steps, batch 64–256, each method trains its own encoder | DT: AdamW, lr 1e-4, context `K = 20` on D4RL (30 on Atari), 1e5 updates; Diffusion Policy: thousands of epochs with EMA weights; π0: pretraining on a large cross-embodiment corpus then fine-tuning (reported); TD-MPC2: online, one update per environment step | SIMPLIFIED (scale and schedule only) |
 
 The same facts by system, for the comparison the module is about:
 
@@ -1163,8 +1168,9 @@ $\frac{1}{16}\left(\frac{1 + 2 + 3 + 4}{16} + \frac{1 + 2 + 3}{15} + \frac{1 + 2
 
 (iii) $3{,}000 \times 4 = 12{,}000$ windows, each contributing $n$ pairs:
 $12{,}000 \times 4.67 \approx 56{,}000$ (56,013). The reference run's 56,577 is 1% above it,
-within sampling noise (the per-window standard deviation of $n$ is about 3.4, so the standard
-deviation of the total is about 370).
+1.5 standard deviations of sampling noise (the per-window standard deviation of $n$ is 3.4, so
+the standard deviation of the total is about 370); replaying the two `rng.integers` draws of
+`relabel_hindsight` with the run's seed reproduces 56,577 exactly.
 
 (iv) The lowest return-to-go is $-n$ at the first step of a longest window: $-12$. No training
 step ever carries a return below $-12$, which is why `dt_rtg_bfs_x3.0` (initial targets down
@@ -1239,10 +1245,12 @@ behaviour.
 Attention cost per layer grows as the square of the token count. The patch tokenisation at
 its full 990-token window versus this module's $K = 12$ window of $1 + 36 = 37$ tokens:
 $(990 / 37)^2 = 26.8^2 \approx 716$, about $7 \times 10^{2}$ times the attention FLOPs for a
-window that covers 5 environment steps instead of 12. This is why Gato and every
-pixel-input sequence policy compress the observation before it enters the sequence (a
-learned encoder here, a ResNet or ViT embedding per frame in Gato's image tokeniser) and why
-a Decision Transformer's effective memory is set by its tokeniser, not by its context length.
+window that covers 5 environment steps instead of 12. Gato *is* the third row: it cuts every
+image into 16×16 patches and embeds each patch as one token with a ResNet block [3], and the
+paper notes that an image observation can therefore cost more than a hundred tokens, so only
+a few timesteps fit in its 1,024-token context. This module's single encoder token per frame
+is the other end of the trade. A sequence policy's effective memory is set by its tokeniser,
+not by its context length.
 
 </details>
 

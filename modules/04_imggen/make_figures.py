@@ -222,9 +222,9 @@ def fig_positions() -> None:
     ax.set_ylim(-0.5, 3.6)
     ax.axis("off")
     ax.set_title("which axis drives each of the 32 rotation pairs (d_head = 64); bar height = log frequency", fontsize=9, color=INK)
-    for a, lab in ((0, "t axis (8 pairs)"), (1, "h axis (12)"), (2, "w axis (12)")):
-        ax.add_patch(Rectangle((2 + a * 10, -0.4), 0.9, 0.25, facecolor=colors[a]))
-        ax.text(3.2 + a * 10, -0.28, lab, fontsize=7.5, color=INK, va="center")
+    for a, lab in ((0, "t axis (8 pairs)"), (1, "h axis (12 pairs)"), (2, "w axis (12 pairs)")):
+        ax.add_patch(Rectangle((-2 + a * 13, -0.4), 0.9, 0.25, facecolor=colors[a]))
+        ax.text(-0.8 + a * 13, -0.28, lab, fontsize=7.5, color=INK, va="center")
     ax.text(pairs / 2, 3.45, "pair k = 0 (fastest, period 2π tokens) … 31 (slowest, period ≈ 10⁴·2π)", fontsize=7.5, color=MUTED, ha="center")
     ax.annotate("contiguous: w gets only\nthe slowest frequencies, so\nadjacent columns are nearly\nindistinguishable (§2 Notice)",
                 xy=(29, 1.4), xytext=(pairs + 1.5, 1.2), fontsize=7, color=C_TGT, va="center",

@@ -654,9 +654,9 @@ class DiTBlock(nn.Module):
             3. ``x = x + gf[:, None] * self.ffn(modulate(self.norm2(x), sf, cf))``.
             4. Return ``x``.
         Pitfalls:
-            Order of the six chunks is fixed by the test that ties :class:`MMDiTBlock` to this
-            block; ``test_adaln_zero_blocks_are_identity_at_init`` requires exact identity at
-            init and a change once ``adaLN.weight`` is perturbed.
+            Keep the chunk order of eq. 12 (shift, scale, gate for attention, then for the FFN);
+            :class:`MMDiTBlock` must read the same six slots. ``test_adaln_zero_blocks_are_identity_at_init``
+            requires exact identity at init and a change once ``adaLN.weight`` is perturbed.
         """
         sa, ca, ga, sf, cf, gf = self.adaLN(silu(c)).chunk(6, dim=-1)
         x = x + ga[:, None] * self.attn(modulate(self.norm1(x), sa, ca), pos_ids, key_mask)
@@ -790,6 +790,12 @@ TYPE_TEXT, TYPE_REF, TYPE_TARGET = 0, 1, 2
 
 @dataclass
 class ImgGenConfig:
+    """Shapes of the in-context DiT: image / patch / channel sizes, text length and vocab,
+    width, depth, heads, ``d_ff``, timestep-embedding width, RoPE layout and the optional
+    dual-stream switch. ``grid`` is ``image_size / patch`` and ``sections()`` splits the
+    ``d_head / 2`` rotation pairs as roughly ``(1/4, 3/8, 3/8)`` over ``(t, h, w)``.
+    """
+
     image_size: int = 64
     patch: int = 4
     in_channels: int = 3          # target image
@@ -1268,6 +1274,7 @@ def psnr(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 
 
 def _gaussian_window(size: int, sigma: float, device, dtype) -> torch.Tensor:
+    """Normalised separable ``size × size`` Gaussian filter as a ``(1, 1, k, k)`` conv kernel."""
     x = torch.arange(size, device=device, dtype=dtype) - (size - 1) / 2
     g = torch.exp(-(x ** 2) / (2 * sigma ** 2))
     g = g / g.sum()
