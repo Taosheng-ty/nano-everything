@@ -60,7 +60,7 @@ def fig_dit_block() -> None:
     ins = [("text_embed(ids)\n+ type 0", 0.85, C_TEXT), ("ref_in(patchify(ref))\n+ type 1", 3.5, C_REF),
            ("tgt_in(patchify(x_t))\n+ type 2", 7.55, C_TGT)]
     for label, x, color in ins:
-        _box(ax, (x - 0.95, 0.55), 1.9, 0.75, label, "white", ec=color, fs=7.5)
+        _box(ax, (x - 1.2, 0.55), 2.4, 0.75, label, "white", ec=color, fs=7.5)
         _arrow(ax, (x, 1.3), (x, 2.3), color=color)
     ax.text(9.9, 0.9, "null_text /\nnull_ref when\ndropped (CFG)", ha="center", va="center", fontsize=7, color=MUTED)
     # key mask and loss
@@ -109,7 +109,7 @@ def fig_dit_block() -> None:
     # dashed wires from the six modulation vectors to the four places they enter
     for yt, x_end in ((1.62, xm - 1.2), (2.85, xm - 0.6), (4.27, xm - 1.2), (5.5, xm - 0.6)):
         ax.plot([2.1, x_end], [yt, yt], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))
-    ax.plot([2.1, 2.1], [1.62, 5.5], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))
+    ax.plot([2.3, 2.3], [1.62, 5.5], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))   # bus clears the label
     ax.text(xm + 2.2, 0.75, "gates = 0 at init\n⇒ every block is\nthe identity at step 0", fontsize=7, color=C_T, ha="left", va="center")
     fig.savefig(OUT / "fig_dit_block.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -155,11 +155,12 @@ def fig_flow_path() -> None:
             traj.append(traj[-1] + (tb - ta) * vel)
         ax.plot(sched, traj, "-o", color=C_TEXT, markersize=3, linewidth=1.3)
     ax.set_xlim(1.03, -0.03)
-    ax.set_ylim(-2.8, 2.8)
+    ax.set_ylim(-2.8, 3.15)
+    ax.set_yticks([-2, -1, 0, 1, 2])                                     # no tick under the caption text
     ax.set_xlabel("t  (sampling runs right to left: 1 → 0)", fontsize=9)
     ax.set_ylabel("x", fontsize=9)
     ax.set_title("the exact field for Gaussian data, v = (2t − 1) x / ((1−t)² + t²), with 10 Euler steps", fontsize=9, color=INK)
-    ax.text(0.5, 2.55, "field vanishes at t = ½ (x_t has the same marginal as x₀ and ε there)", fontsize=7.5, color=INK, ha="center", va="top")
+    ax.text(0.5, 3.05, "field vanishes at t = ½: x₀ and ε enter x_t with equal weight, so E[x₀ | x_t] = E[ε | x_t]", fontsize=7.5, color=INK, ha="center", va="top")
     ax.tick_params(labelsize=8)
     fig.savefig(OUT / "fig_flow_path.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -222,9 +223,9 @@ def fig_positions() -> None:
     ax.set_ylim(-0.5, 3.6)
     ax.axis("off")
     ax.set_title("which axis drives each of the 32 rotation pairs (d_head = 64); bar height = log frequency", fontsize=9, color=INK)
-    for a, lab in ((0, "t axis (8 pairs)"), (1, "h axis (12)"), (2, "w axis (12)")):
-        ax.add_patch(Rectangle((2 + a * 10, -0.4), 0.9, 0.25, facecolor=colors[a]))
-        ax.text(3.2 + a * 10, -0.28, lab, fontsize=7.5, color=INK, va="center")
+    for a, lab in ((0, "t axis (8 pairs)"), (1, "h axis (12 pairs)"), (2, "w axis (12 pairs)")):
+        ax.add_patch(Rectangle((-2 + a * 13, -0.4), 0.9, 0.25, facecolor=colors[a]))
+        ax.text(-0.8 + a * 13, -0.28, lab, fontsize=7.5, color=INK, va="center")
     ax.text(pairs / 2, 3.45, "pair k = 0 (fastest, period 2π tokens) … 31 (slowest, period ≈ 10⁴·2π)", fontsize=7.5, color=MUTED, ha="center")
     ax.annotate("contiguous: w gets only\nthe slowest frequencies, so\nadjacent columns are nearly\nindistinguishable (§2 Notice)",
                 xy=(29, 1.4), xytext=(pairs + 1.5, 1.2), fontsize=7, color=C_TGT, va="center",

@@ -8,8 +8,8 @@ problem: a planner that searches a world model at test time, a return-conditione
 model with a return knob, and a generative policy that denoises an action chunk. Figure 2 is
 the Decision Transformer's token layout at the module's shapes (goal prefix, then
 ``[rtg_t, state_t, action_t]`` per step) with its causal mask and the state tokens the logits
-are read from. Figure 3 is the flow policy's direction convention (t = 0 data, t = 1 noise,
-Euler steps against the velocity).
+are read from. The third figure, Figure 6 in the handout's numbering, is the flow policy's
+direction convention (t = 0 data, t = 1 noise, Euler steps against the velocity).
 """
 from __future__ import annotations
 
@@ -67,9 +67,9 @@ def fig_three_families() -> None:
     _arrow(ax, (2.4, 5.25), (2.9, 5.25))
     _box(ax, (5.2, 3.3), 4.4, 4.9, "", color="#f1f5f9", edge=MUTED, ls="--")
     ax.text(7.4, 7.85, "CEM × 8 iterations", fontsize=7.5, color=INK, ha="center", va="center", fontweight="bold")
-    _box(ax, (5.4, 6.5), 4.0, 0.9, "sample 512 sequences a_1..a_H ~ p", fontsize=6.3)
+    _box(ax, (5.4, 6.5), 4.0, 0.9, "sample 512 sequences\na_1..a_H ~ p", fontsize=6.3)
     _box(ax, (5.4, 5.3), 4.0, 0.9, "roll z ← f(z, a), H times", fontsize=6.3)
-    _box(ax, (5.4, 4.1), 4.0, 0.9, "cost Σ_t ‖z_t − z_g‖²; keep 64 elites, refit p", fontsize=6.3)
+    _box(ax, (5.4, 4.1), 4.0, 0.9, "cost Σ_t ‖z_t − z_g‖²\nkeep 64 elites, refit p", fontsize=6.3)
     _arrow(ax, (7.4, 6.5), (7.4, 6.2))
     _arrow(ax, (7.4, 5.3), (7.4, 5.0))
     ax.add_patch(FancyArrowPatch((9.45, 4.55), (9.45, 6.95), arrowstyle="->", color=ACCENT2, lw=1.2, mutation_scale=10,
@@ -97,7 +97,7 @@ def fig_three_families() -> None:
     _arrow(ax, (4.2, 3.4), (x0 + w / 2 + w, 5.1), color=ACCENT2, lw=1.0)
     _arrow(ax, (x0 + 9 * w + w / 2, 5.8), (x0 + 9 * w + w / 2, 6.6), color=ACCENT, lw=1.4)
     _arrow(ax, (8.9, 7.1), (10.4, 6.3), color=ACCENT, lw=1.4)
-    ax.text(9.65, 7.5, "logits read at s_t", fontsize=6.5, color=ACCENT, ha="center", va="center")
+    ax.text(9.75, 7.9, "logits read at s_t", fontsize=6.5, color=ACCENT, ha="center", va="center")
     ax.text(2.9, 4.5, "R̂_{t+1} = R̂_t + 1 after every step (reward −1)", fontsize=7, color=INK, ha="left", va="center")
     ax.text(5.8, 2.5, "needs: offline trajectories with returns", fontsize=7.2, color=MUTED, ha="left", va="center")
     ax.text(5.8, 1.9, "(hindsight: every window end is a goal)", fontsize=7.2, color=MUTED, ha="left", va="center")
@@ -234,7 +234,7 @@ def fig_flow_direction() -> None:
     ax.text(0.5, -1.95, "sampler: x ← x − (1/steps)·v(x, t),  t = 1, 1 − 1/steps, …  (4 steps shown); with the\n"
                         "true v one step lands on x_0; stepping the other way gives 2x_1 − x_0",
             ha="center", va="center", fontsize=7.5, color=ACCENT)
-    ax.set_title("Figure 3. The flow policy's direction convention on one coordinate of the chunk", fontsize=10,
+    ax.set_title("Figure 6. The flow policy's direction convention on one coordinate of the chunk", fontsize=10,
                  color=INK, loc="left")
     fig.savefig(OUT / "fig_flow_direction.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
