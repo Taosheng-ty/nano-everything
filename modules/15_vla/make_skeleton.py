@@ -38,7 +38,7 @@ PROBLEMS = [
             ["build_batch", "VLA.backbone", "VLA.token_loss", "VLA.decode_actions"]),
     Problem("chunking_protocol", "§3", 3, "policy or protocol",
             ["VLAPolicy.act", "run_episodes", "summarize"]),
-    Problem("action_expert", "§4", 4, "flow or expert_block or sample_actions or round_trip",
+    Problem("action_expert", "§4", 4, "flow or expert_block or sample_actions or save_and_load",
             ["sample_flow_time", "ExpertBlock.forward", "ActionExpert.forward",
              "VLA.prefix_context", "VLA.flow_loss", "VLA.sample_actions"]),
 ]

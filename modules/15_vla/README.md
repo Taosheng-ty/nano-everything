@@ -561,7 +561,7 @@ MSE against $\varepsilon - x_0$. `VLA.sample_actions` is eq. 9 with the prefix e
 > `VLA.prefix_context`, `VLA.flow_loss` and `VLA.sample_actions` (4 points). **Deliverable:**
 > code in `nano_everything/vla/skeleton.py` passing
 > ```bash
-> VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+> VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
 > ```
 > `test_flow_time_is_pi0_beta_and_replayable` checks the Beta mean (0.6, not 0.5) and replays
 > the single `rand` draw. `test_expert_block_attends_to_prefix_and_respects_key_mask` changes a

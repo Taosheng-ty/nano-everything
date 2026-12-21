@@ -549,7 +549,7 @@ class ExpertBlock(nn.Module):
         #   4. ``out = scaled_dot_product_attention(q, keys, vals, mask)``; merge heads;
         #   ``x = x + output_proj(out)``.
         #   5. ``return x + ffn(ln2(x))``.
-        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
@@ -602,7 +602,7 @@ class ActionExpert(nn.Module):
         #   3. If ``readout`` is given: ``h = h + readout_in(readout)[:, None, :]``.
         #   4. For each ``(blk, (k, v))`` in ``zip(blocks, kvs)``: ``h = blk(h, cos, sin, k, v, key_mask)``.
         #   5. ``return action_out(ln_final(h))``.
-        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
@@ -627,7 +627,7 @@ def sample_flow_time(n: int, generator: torch.Generator | None = None, device=No
     # TODO — Problem (action_expert), §4, 4 points. Steps:
     #   1. ``u = torch.rand(n, generator=generator, device=device)``.
     #   2. ``return 0.999 · u ** (1 / 1.5) + 0.001``.
-    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
     raise NotImplementedError
 
 
@@ -807,7 +807,7 @@ class VLA(nn.Module):
         #   ``apos = last[:, None] + 1 + arange(K)`` → ``(B, K)``; ``cos, sin = self.vlm.mrope(apos
         #   expanded to (B, 3, K))``.
         #   5. ``readout = h[b, plen[b] − 1]`` if ``self.readout_embed`` else ``None``.
-        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
     def velocity(self, x_t: torch.Tensor, t: torch.Tensor, ctx) -> torch.Tensor:
@@ -839,7 +839,7 @@ class VLA(nn.Module):
         #   3. ``x_t = t[:, None, None] · eps + (1 − t)[:, None, None] · x0``.
         #   4. ``v = self.velocity(x_t, t, self.prefix_context(frames, instr))``.
         #   5. ``return mse_loss(v.float(), eps − x0)``.
-        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
     @torch.no_grad()
@@ -865,7 +865,7 @@ class VLA(nn.Module):
         #   2. ``x = randn(B, K, A, generator)``; ``dt = 1 / steps``.
         #   3. For ``i in range(steps)``: ``t = full((B,), 1 − i·dt)``; ``x = x − dt · self.velocity(x, t, ctx)``.
         #   4. Return ``x``.
-        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or round_trip"
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
