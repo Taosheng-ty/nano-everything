@@ -519,7 +519,7 @@ class CausalVAE(nn.Module):
         )
 
     def encode(self, video: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Pixels → the posterior's mean and log-variance on the latent grid (handout eq. 6).
+        """Pixels → the posterior's mean and log-variance on the latent grid (handout eq. 7; shapes: eq. 6).
 
         Args:
             video: ``(B, T, 3, S, S)`` in ``[0, 1]`` with ``T = 1 + 4k`` (``T = 1`` encodes an image).
@@ -594,9 +594,10 @@ def reparameterize(mu: torch.Tensor, logvar: torch.Tensor, generator: torch.Gene
 def latent_frame_of(pixel_frame: int) -> int:
     """The latent frame that pixel frame ``t`` is summarised by (handout eq. 4): ``0 → 0``, ``t ≥ 1 → 1 + (t − 1) // 4``.
 
-    Latent frame ``j ≥ 1`` covers pixel frames ``4j − 3 … 4j``; it is the first latent frame that *changes*
-    when pixel frame ``t`` changes, and the decoder's pixel frame ``t`` is the first that changes when
-    latent ``j`` changes.
+    Latent frame ``j ≥ 1`` summarises pixel frames ``4j − 3 … 4j`` (its full receptive field is wider: by
+    causality it also reads every earlier frame ``0 … 4j − 4``, never a later one). ``j(t)`` is the first
+    latent frame that *changes* when pixel frame ``t`` changes, and in the decoder pixel frame ``4j − 3`` is
+    the first that changes when latent frame ``j`` changes.
 
     Args:
         pixel_frame: ``t ≥ 0``.
@@ -695,7 +696,7 @@ def bilinear_baseline(video: torch.Tensor) -> torch.Tensor:
 
     Keep frame 0 and every 4th frame, downsample each 4× with an antialiased bilinear filter, upsample
     back bilinearly, and hold each kept frame for the pixel frames :func:`latent_frame_of` maps to it
-    (nearest in time). Any VAE worth training must beat this on PSNR / SSIM (it scores 20.0 dB / 0.56 on
+    (nearest in time). Any VAE worth training must beat this on PSNR / SSIM (it scores 20.0 dB / 0.57 on
     the UCF-101 test clips).
 
     Args:

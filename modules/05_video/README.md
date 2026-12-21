@@ -456,10 +456,15 @@ only, `unpatchify`.
 > share, the 30-block attention FLOPs, the 720p token count and growth factor, and our share;
 > two significant figures; one sentence on what makes 3-D full attention the cost driver.
 
-**Warning (we hit this too).** DiTs without QK-norm grow their attention logits: at step
-3000 of our smoke run the largest $|q \cdot k| / \sqrt{d_h}$ was already 143 in layer 5. The
-full run at lr 5e-4 (bf16) trained beautifully to step 10 000 (24.3 dB) and then diverged
-within 500 steps; resuming the healthy 10k checkpoint at a lower lr diverged again.
+**Warning (we hit this too).** DiTs without QK-norm grow their attention logits. The training
+log never recorded them, so we re-measured from the saved checkpoints on 16 held-out clips: at
+step 3000 of the no-QK-norm smoke run (`data/video/runs/smoke_rope`) the largest $|q \cdot k| / \sqrt{d_h}$
+was already 137 in layer 5 (108 in layer 3); at step 10 000 of the full no-QK-norm run it was
+2479 in layer 0. The final QK-norm model peaks at 30 (layer 6), under its eq. 7 bound of 35.
+That full run at lr 5e-4 (bf16) trained beautifully to step 10 000 (24.3 dB) and then
+diverged within 500 steps (smoothed loss 0.014 at step 10 000, 0.52 at 10 500, gradient norm
+290 by 10 700); resuming the healthy 10k checkpoint at a lower lr diverged the same way (gradient
+norm 1592 at step 10 600).
 Normalising q and k per head (Dehghani et al. 2023, *Scaling ViTs to 22B* [11]) caps the
 logits at $\sqrt{d_h}\, g_q g_k$ (eq. 7) and is now standard: CogVideoX uses LayerNorm QK-norm,
 Wan 2.1 and HunyuanVideo RMSNorm (as here), SD3 RMSNorm. The test
@@ -664,21 +669,26 @@ centroid of a single-digit clip,
 $$
 \bar y_\tau = \frac{\sum_{y, x} y\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
 \bar x_\tau = \frac{\sum_{y, x} x\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
-\text{dir} = \operatorname{sign}_{\pm 0.5}\big(\bar{c}_3 - \bar{c}_0\big),
+\text{dir} = \operatorname{sign}_{\pm 0.5}\big(\bar{c}_{n_c - 1 + 3} - \bar{c}_{n_c - 1}\big),
 \tag{16}
 $$
 
-between frame 0 and frame 3 (the first three generated frames when one frame is given) tells
-you whether the motion matched the caption's direction words (the sign with a 0.5-pixel dead
-zone, so a static axis reads 0). The baseline
-that matters is "repeat the last given frame": any model that does not beat it has learned
-nothing about motion.
+between the last given frame $n_c - 1$ and the third generated frame after it (frames 0 and 3
+when one frame is given) tells you whether the motion matched the expected direction (the sign
+with a 0.5-pixel dead zone, so a static axis reads 0). With one given frame the expected
+direction is the caption's, exact because no digit bounces in the first three steps; with more
+given frames the window can contain a bounce, so the expected direction is the ground-truth
+clip's own motion over the same window (the frames override the text). The baseline that
+matters is "repeat the last given frame": any model that does not beat it has learned nothing
+about motion.
 
 **Spec.** `psnr(a, b, frames)`: eq. 14 per clip over the selected frames. `ssim(a, b,
 window=7)`: eq. 15 per clip. `centroid(video)`: $(B, T, 2)$ as $(y, x)$. `motion_direction(video,
-k=3, dead_zone=0.5)`: $(B, 2)$ in $\{-1, 0, 1\}$. `direction_accuracy(video, clips, k=3)`:
-fraction of single-digit clips whose direction matches the caption's `(dy, dx)`; it compares
-frame `k` with frame 0, so it measures the model only when fewer than `k + 1` frames are given.
+k=3, dead_zone=0.5, start=0)`: $(B, 2)$ in $\{-1, 0, 1\}$ from frame `start` to frame `start + k`.
+`direction_accuracy(video, clips, k=3, num_cond=1, target=None)`: fraction of single-digit clips
+whose motion from frame `num_cond − 1` to frame `num_cond − 1 + k` (clamped to the clip) matches
+the caption's `(dy, dx)`, or, when the ground-truth clips are passed as `target`, their motion over
+the same window; the defaults reproduce frame 0 → 3 against the caption.
 `repeat_last_frame_baseline` and `evaluate` are provided.
 
 > **Problem (evaluation): Exact oracles and a dumb baseline (2 + 1 points)**
@@ -802,10 +812,17 @@ GPU test uses 64 clips.
 | 4 | 16 | 45.5 | 0.981 | 1.00 | |
 | 4 | 64 | 44.5 | 0.980 | 1.00 | |
 
-Chance direction accuracy is 0.125. Direction accuracy compares frames 0 and 3 (eq. 16); with
-four given frames both are conditioning, so the 1.00 in the lower three rows is vacuous and
-only the one-frame rows measure text following. Autoregressive-in-time sampling in chunks of 4 frames
-(§7) scores 30.9 dB on the same clips, lower than one-shot because errors compound.
+Chance direction accuracy is 0.125, over the 66 single-digit clips of the 128. The column
+follows eq. 16: with one given frame it compares frames 0 and 3 against the caption; with four
+given frames it compares frames 3 and 6 (the first three generated frames) against the
+ground-truth motion over the same window, since the caption's direction is stale once a digit
+has bounced (on these clips the caption only matches the true frame 3 → 6 motion 52% of the
+time). An earlier version of the metric compared frames 0 and 3 regardless of the number of
+given frames, which for the lower three rows scored only conditioning frames; the column was
+recomputed with the corrected metric on Dec 21 2026 and every row still reads 1.00 (random
+noise in the generated frames scores 0.15 under the corrected metric). Autoregressive-in-time
+sampling in chunks of 4 frames (§7) scores 30.9 dB on the same clips, lower than one-shot
+because errors compound.
 
 **Read the table like a researcher.** (i) The future is deterministic given frame 0 and the
 caption, so 4 Euler steps are as good as 64: there is nothing to sample; the extra steps only
@@ -823,8 +840,9 @@ to 34.8 dB, a 10× drop in pixel error. The loss is an average over every flow t
 1024 tokens, most of them black background that the model gets right early; the digit pixels
 that decide PSNR are a small part of that average. The two numbers that caught the
 failed runs were not losses: a PSNR *below the repeat-last-frame baseline* at 5000 steps
-(scheme 1 RoPE) and a maximum attention logit of 143 (no QK-norm). Put both in your training
-log before you put the loss there.
+(scheme 1 RoPE) and a maximum attention logit in the hundreds (no QK-norm; 137 at step 3000 of
+the smoke run, re-measured from the checkpoint because the log never recorded it). Put both in
+your training log before you put the loss there.
 
 ---
 
@@ -976,17 +994,18 @@ stated 2 px/frame *as a square* and bounces it off the wall. The text controls *
 separate factors, which is exactly what the mask-channel conditioning of §3 was supposed to
 buy. Try other shapes; they break down when the shape is larger than a digit.
 
-**Simulator-checked trajectory accuracy.** 32 text-only prompts (every direction × both
-speeds, random digit classes and positions, `--seed 0..31`), each compared against the exact
-future rendered by the simulator from the same start:
+**Simulator-checked trajectory accuracy.** The showcase sweep above is the systematic check
+we have: 48 single-digit text-only prompts (16 captions covering every direction × both
+speeds, 3 seeds each, random digit classes and positions), each compared against the exact
+future rendered by the simulator from the same start (`samples/showcase.md`):
 
-| | direction correct | mean PSNR vs exact future | repeat-last-frame |
+| | direction correct | median PSNR vs exact future | worst clip |
 |---|---|---|---|
-| 32 single-digit prompts | 32 / 32 | 46.0 dB | 16.7 dB |
+| 48 single-digit prompts | 48 / 48 | 45.1 dB | 29.9 dB |
 
-Slow prompts score 36–46 dB, fast ones 46–56 dB. We do not have a verified explanation for the
-10 dB gap (the baseline column does not explain it: it measures how far the digit travels, not
-how well the model tracks it); one hypothesis is that "slowly" leaves a one-frame ambiguity
+The spread is wide: the eight kept clips sit at 49–55 dB, all of them "quickly" prompts, while
+four of the five worst clips in `showcase.md` (29.9–35.8 dB) are "slowly" prompts. We do not have a
+verified explanation for the gap; one hypothesis is that "slowly" leaves a one-frame ambiguity
 about when the first pixel of motion lands. Honest summary: single digits are legible for all
 16 frames, follow the stated direction every time and bounce correctly; two digits work with
 template captions (19 dB, both legible) but not with free-form text; identical digits crossing
