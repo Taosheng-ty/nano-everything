@@ -1,6 +1,6 @@
 # Module 13 showcase: what was kept and why
 
-36 continuations per variant (18 prompts × 2 seeds, 40 new tokens, temperature 0.7, top-p 0.9, the same seed for every variant) with the released checkpoints `data/attn/ckpt/<variant>.pt`, decoded through each variant's own inference cache (`attn_reference.generate`; MLA on its absorbed path).
+36 continuations per variant (18 prompts × 2 seeds, 40 new tokens, temperature 0.7, top-p 0.9, the same seed for every variant) with the released checkpoints `data/attn/ckpt/<variant>.pt`, decoded through each variant's own inference cache (`nano_everything.attn.reference.generate`; MLA on its absorbed path).
 
 A continuation **passes** when (a) at least 95% of its words occur in the TinyStories validation split and (c) no word 3-gram appears twice in it (and it is at least 8 tokens long). Per-token NLL under the model that produced it is reported, not thresholded, and is not comparable across variants as a quality measure. The gallery shows the prompt/seed pair that the most variants passed (ties broken by the lowest mean NLL across variants), so the six tiles are the same prompt and the same sampling seed.
 
