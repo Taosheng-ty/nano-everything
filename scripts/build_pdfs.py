@@ -65,6 +65,9 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
     # an image followed by an italic "*Figure k. ...*" paragraph: drop the alt text so pandoc
     # does not add a second caption ("Figure 2: Figure 2"); the italic paragraph is the caption
     body = re.sub(r"!\[[^\]]*\]\(([^)]+)\)(\n\n\*Figure \d)", r"![](\1)\2", body)
+    # any other standalone image: drop the alt text too, or pandoc's implicit_figures labels it
+    # "Figure 1:" with the alt text (showcase GIFs are deliberately uncaptioned)
+    body = re.sub(r"^!\[[^\]]+\]\(([^)]+)\)[ \t]*$", r"![](\1)", body, flags=re.M)
     # HTML images → markdown images
     body = re.sub(r'<img\s+[^>]*src="([^"]+)"[^>]*>', r"![](\1)", body)
     # <details> answers → visible paragraphs
