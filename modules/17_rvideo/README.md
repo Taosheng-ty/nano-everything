@@ -344,7 +344,7 @@ decoder output *not* clamped), `reparameterize` (eq. 7), `latent_frame_of(t)` (e
 >
 > (a) Implement the nine functions above (4 points). **Deliverable:** code passing
 > ```bash
-> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
 > ```
 > The causality tests perturb pixel frame $t$ and demand *bit-identical* latents before $j(t)$ (and
 > a change at it); perturb latent frame $j$ and demand identical pixel frames before $4j - 3$.
@@ -428,7 +428,7 @@ filter and upsamples back (bilinear in space, nearest in time). On the test clip
 >
 > (a) Implement the four functions (2 points). **Deliverable:** code passing
 > ```bash
-> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or kl"
+> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
 > ```
 > GDL must be exactly 0 for identical inputs and for a constant offset, larger for a flat image
 > than for a blurred one; the KL test pins $\text{KL}(\mathcal N(1, 1) \,\|\, \mathcal N(0, 1)) = 0.5$ and

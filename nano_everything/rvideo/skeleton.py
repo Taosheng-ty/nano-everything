@@ -299,7 +299,7 @@ class CausalConv3d(nn.Module):
         # TODO — Problem (causal_vae), §2, 4 points. Steps:
         #   1. ``F.pad(x, (0, 0, 0, 0, self.time_pad, 0))`` (the pad tuple runs from the last axis backwards: W, H, then T; ``time_pad`` frames before, 0 after).
         #   2. Apply ``self.conv`` (whose spatial padding is symmetric and temporal padding is 0).
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
 
@@ -333,7 +333,7 @@ class ChannelRMSNorm(nn.Module):
         #   1. ``xf = x.float()`` (statistics in fp32 even under bf16 autocast).
         #   2. ``out = xf · rsqrt(xf.pow(2).mean(dim=1, keepdim=True) + eps)``.
         #   3. Multiply by ``gamma.view(1, −1, 1, 1, 1)`` and cast back to ``x.dtype``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
 
@@ -364,7 +364,7 @@ class ResBlock3d(nn.Module):
         #   1. ``h = conv1(silu(norm1(x)))``.
         #   2. ``h = conv2(silu(norm2(h)))``.
         #   3. Return ``skip(x) + h``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
 
@@ -422,7 +422,7 @@ class TemporalDown(nn.Module):
         #   1. Assert ``(T − 1) % 2 == 0``.
         #   2. If ``T == 1`` return ``x`` (nothing to pool; the image case of :meth:`CausalVAE.encode`).
         #   3. Return ``cat([x[:, :, :1], self.conv(x)], dim=2)``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
 
@@ -456,7 +456,7 @@ class TemporalUp(nn.Module):
         #   1. ``y = self.conv(x)[:, :, 1:]`` → ``(B, 2C, k, H, W)`` (drop the conv's output for frame 0).
         #   2. ``y.reshape(B, 2, C, k, H, W).permute(0, 2, 3, 1, 4, 5).reshape(B, C, 2k, H, W)`` interleaves the two halves in time.
         #   3. Return ``cat([x[:, :, :1], y], dim=2)``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
 
@@ -529,7 +529,7 @@ class CausalVAE(nn.Module):
         #   1. ``x = (video · 2 − 1).transpose(1, 2)`` → channel-first ``(B, 3, T, S, S)`` in ``[−1, 1]``.
         #   2. ``h = self.encoder(x).transpose(1, 2)`` → ``(B, T_lat, 2z, s, s)``.
         #   3. ``mu, logvar = h.chunk(2, dim=2)``; return ``mu, logvar.clamp(−30, 20)``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
     def decode(self, z: torch.Tensor) -> torch.Tensor:
@@ -547,7 +547,7 @@ class CausalVAE(nn.Module):
         # TODO — Problem (causal_vae), §2, 4 points. Steps:
         #   1. ``y = self.decoder(z.transpose(1, 2)).transpose(1, 2)`` → ``(B, T, 3, S, S)`` in ``[−1, 1]`` space.
         #   2. Return ``(y + 1) / 2``.
-        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+        # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
         raise NotImplementedError
 
     def forward(self, video: torch.Tensor, generator: torch.Generator | None = None):
@@ -578,7 +578,7 @@ def reparameterize(mu: torch.Tensor, logvar: torch.Tensor, generator: torch.Gene
     # TODO — Problem (causal_vae), §2, 4 points. Steps:
     #   1. ``eps = torch.randn(mu.shape, generator=generator, device=<generator's device or mu's>, dtype=mu.dtype).to(mu.device)``.
     #   2. Return ``mu + exp(0.5 · logvar) · eps``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -599,7 +599,7 @@ def latent_frame_of(pixel_frame: int) -> int:
     """
     # TODO — Problem (causal_vae), §2, 4 points. Steps:
     #   1. Return ``0`` for ``t == 0``, else ``1 + (t − 1) // 4``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -623,7 +623,7 @@ def kl_divergence(mu: torch.Tensor, logvar: torch.Tensor) -> torch.Tensor:
     # TODO — Problem (vae_objective), §3, 2 points. Steps:
     #   1. ``0.5 · (mu² + exp(logvar) − 1 − logvar)``.
     #   2. ``.mean()`` over every element.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -649,7 +649,7 @@ def gradient_difference_loss(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     #   1. For ``dim in (−1, −2, 1)`` (w, h, t): ``gx = |x.narrow(dim, 1, n − 1) − x.narrow(dim, 0, n − 1)|`` and the same ``gy``.
     #   2. Append ``(gx − gy).abs().mean()``.
     #   3. Return ``stack(terms).mean()``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -673,7 +673,7 @@ def vae_loss(video: torch.Tensor, recon: torch.Tensor, mu: torch.Tensor, logvar:
     #   1. ``l1 = (recon − video).abs().mean()``.
     #   2. ``gdl = gradient_difference_loss(recon, video)``; ``kl = kl_divergence(mu, logvar)``.
     #   3. Return the dict with ``total`` as the weighted sum.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -699,7 +699,7 @@ def bilinear_baseline(video: torch.Tensor) -> torch.Tensor:
     #   2. ``small = F.interpolate(video[:, keep].reshape(−1, C, H, W), scale_factor=0.25, mode="bilinear", antialias=True, align_corners=False)``.
     #   3. ``big = F.interpolate(small, size=(H, W), mode="bilinear", align_corners=False).reshape(B, len(keep), C, H, W)``.
     #   4. ``idx = [latent_frame_of(t) for t in range(T)]``; return ``big[:, idx].clamp(0, 1)``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
     raise NotImplementedError
 
 
