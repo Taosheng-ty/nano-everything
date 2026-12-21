@@ -1206,17 +1206,19 @@ def centroid(video: torch.Tensor) -> torch.Tensor:
     return torch.stack([cy, cx], dim=-1)
 
 
-def motion_direction(video: torch.Tensor, k: int = 3, dead_zone: float = 0.5) -> torch.Tensor:
-    """Sign of the centroid displacement from frame 0 to frame ``k``, with a dead zone for "no motion".
+def motion_direction(video: torch.Tensor, k: int = 3, dead_zone: float = 0.5, start: int = 0) -> torch.Tensor:
+    """Sign of the centroid displacement from frame ``start`` to frame ``start + k``, with a dead zone for "no motion".
 
     Args:
         video: ``(B, T, C, H, W)``.
-        k: the frame compared with frame 0 (3 = the caption's bounce-free window).
+        k: how many frames ahead of ``start`` to look (3 = the caption's bounce-free window from frame 0).
         dead_zone: displacements below this many pixels count as 0 on that axis.
+        start: the frame the displacement is measured from (0 = the first frame; the last *given*
+            frame, ``num_cond − 1``, when scoring a continuation).
     Returns:
         ``(B, 2)`` long in ``{-1, 0, 1}`` for ``(dy, dx)``, the same convention as :data:`DIRECTIONS`.
     Steps:
-        1. ``c = centroid(video)``; ``d = c[:, k] − c[:, 0]`` → ``(B, 2)``.
+        1. ``c = centroid(video)``; ``d = c[:, start + k] − c[:, start]`` → ``(B, 2)``.
         2. ``where(|d| < dead_zone, 0, sign(d)).long()``.
     Pitfalls:
         A digit moving 1 px/frame for 3 frames displaces its centroid by 3 px, far above the
@@ -1224,39 +1226,58 @@ def motion_direction(video: torch.Tensor, k: int = 3, dead_zone: float = 0.5) ->
         ``[[1, 0]]`` for a pixel that moves down by 3 rows between frames 0 and 1 with ``k = 1``.
     """
     c = centroid(video)
-    d = c[:, k] - c[:, 0]
+    d = c[:, start + k] - c[:, start]
     return torch.where(d.abs() < dead_zone, torch.zeros_like(d), d.sign()).long()
 
 
-def direction_accuracy(video: torch.Tensor, clips: list[Clip], k: int = 3) -> float:
-    """Fraction of single-digit clips whose generated motion over the first ``k`` frames matches the caption's ``(dy, dx)``.
+def direction_accuracy(video: torch.Tensor, clips: list[Clip], k: int = 3, num_cond: int = 1,
+                       target: torch.Tensor | None = None) -> float:
+    """Fraction of single-digit clips whose motion over the first ``k`` *generated* frames matches the expected ``(dy, dx)``.
 
-    Multi-digit clips are skipped (one centroid cannot describe two digits). On ground-truth
-    clips the answer is exactly 1.0 because the start positions forbid a bounce in the first
-    ``SAFE_FRAMES = 3`` steps; on shuffled clips it is near ``1/8``.
+    The displacement is measured from the last given frame, ``num_cond − 1``, to frame
+    ``num_cond − 1 + k`` (clamped to the clip), so the metric always looks at frames the model
+    produced. With one given frame (the default) the expected direction is the caption's, which
+    is exact because the start positions forbid a bounce in the first ``SAFE_FRAMES = 3`` steps;
+    the answer on ground-truth clips is then exactly 1.0 and on shuffled clips near ``1/8``. With
+    more given frames the window can contain a bounce, so pass the ground-truth clips as
+    ``target`` and the expected direction is *their* motion over the same window (the frames
+    override the text). Multi-digit clips are skipped (one centroid cannot describe two digits).
 
     Args:
         video: ``(B, T, C, H, W)`` generated (or real) clips.
         clips: the ``B`` :class:`Clip` records whose captions the clips were generated from.
-        k: frame compared with frame 0 (must not exceed ``SAFE_FRAMES`` for the oracle to be exact).
+        k: frames ahead of the last given frame to look (must not exceed ``SAFE_FRAMES`` for the
+            caption oracle to be exact).
+        num_cond: number of given (clean) frames; the window starts at frame ``num_cond − 1``.
+        target: optional ``(B, T, C, H, W)`` ground-truth clips; when given, the expected
+            direction is ``motion_direction(target, …)`` over the same window instead of ``clip.dirs[0]``.
     Returns:
         A float in ``[0, 1]`` (0 if there are no single-digit clips).
     Steps:
-        1. ``pred = motion_direction(video, k)``.
-        2. For each clip with exactly one label: count it, and count a hit if ``pred[i] == clip.dirs[0]`` on both axes.
-        3. Return ``hits / max(n, 1)``.
+        1. ``start = num_cond − 1``; ``k = min(k, T − 1 − start)`` (at least one generated frame in the window).
+        2. ``pred = motion_direction(video, k, start=start)``; ``want = motion_direction(target, k, start=start)`` if ``target`` is given.
+        3. For each clip with exactly one label: count it, and count a hit if ``pred[i]`` equals ``want[i]`` (or ``clip.dirs[0]``) on both axes.
+        4. Return ``hits / max(n, 1)``.
     Pitfalls:
         Compare both components (``(-1, 0)`` is not ``(-1, 1)``); skip, do not fail, clips with
         two digits. ``test_direction_accuracy_is_one_on_ground_truth_and_chance_on_shuffled``
-        requires exactly 1.0 on real clips and < 0.5 after a permutation.
+        requires exactly 1.0 on real clips and < 0.5 after a permutation. Measuring from frame 0
+        when four frames are given scores the conditioning frames, which are copied from the
+        input: random noise would get 1.0.
     """
-    pred = motion_direction(video, k)
+    T = video.shape[1]
+    start = num_cond - 1
+    k = min(k, T - 1 - start)
+    assert k >= 1, "need at least one generated frame after the last given frame"
+    pred = motion_direction(video, k, start=start)
+    want = None if target is None else motion_direction(target, k, start=start)
     hits, n = 0, 0
     for i, c in enumerate(clips):
         if len(c.labels) != 1:
             continue
         n += 1
-        hits += int(pred[i, 0].item() == c.dirs[0][0] and pred[i, 1].item() == c.dirs[0][1])
+        dy, dx = c.dirs[0] if want is None else (want[i, 0].item(), want[i, 1].item())
+        hits += int(pred[i, 0].item() == dy and pred[i, 1].item() == dx)
     return hits / max(n, 1)
 
 
@@ -1343,7 +1364,12 @@ class EvalReport:
 @torch.no_grad()
 def evaluate(model: VideoDiT, data: MovingMNIST, codec: TextCodec, num_clips: int = 64, num_cond: int = 1,
              steps: int = 32, guidance: float = 1.0, seed: int = 1234, device="cpu") -> tuple[EvalReport, torch.Tensor, torch.Tensor, list[Clip]]:
-    """Generate continuations for ``num_clips`` held-out clips (fixed seed) and score them."""
+    """Generate continuations for ``num_clips`` held-out clips (fixed seed) and score them.
+
+    PSNR / SSIM are over the generated frames ``num_cond … T − 1``; direction accuracy measures the
+    first three generated frames from the last given frame against the ground-truth motion over
+    the same window (with one given frame that is the caption's direction).
+    """
     g = torch.Generator(device=data.device).manual_seed(seed)
     video, clips = data.sample(num_clips, g)
     video = video.to(device)
@@ -1358,7 +1384,7 @@ def evaluate(model: VideoDiT, data: MovingMNIST, codec: TextCodec, num_clips: in
         psnr_repeat_last=psnr(base, video, frames).mean().item(),
         ssim_model=ssim(out[:, num_cond:], video[:, num_cond:]).mean().item(),
         ssim_repeat_last=ssim(base[:, num_cond:], video[:, num_cond:]).mean().item(),
-        direction_acc=direction_accuracy(out, clips),
+        direction_acc=direction_accuracy(out, clips, num_cond=num_cond, target=video),
         direction_acc_chance=1.0 / len(DIRECTIONS),
         num_clips=num_clips,
     )

@@ -1,8 +1,9 @@
 """Quantization of the base ``TransformerLM`` — SKELETON for ``modules/16_quant/README.md``.
 
-Fill in every ``raise NotImplementedError``; the docstrings are the spec and
-``QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py`` is the grader. Solution:
-``quant/reference.py`` (resist peeking until a section passes).
+Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,
+shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and
+the grader that scores it; ``QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py``
+runs everything. Solution: ``quant/reference.py`` (resist peeking until a section passes).
 
 Everything here works *from the outside* of ``nano_everything/core/modules.py``: the base model is
 never edited, its ``Linear`` / ``Embedding`` sub-modules are swapped for quantized ones.
@@ -195,13 +196,12 @@ def nvfp4_tensor_scale(w: torch.Tensor | None = None, tensor_amax: torch.Tensor 
 
 
 def quant_params(w: torch.Tensor, fmt: QuantFormat, tensor_amax: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """Scale and zero point for ``w (N, K)``: both ``(R, G)`` with ``R = N`` (``1`` for
-    per-tensor) and ``G`` the number of groups.
+    """Scale and zero point of every scale group of ``w`` for the format ``fmt`` (handout §1).
 
     * int symmetric: ``scale = amax / (2^(b-1) - 1)``, ``zero = 2^(b-1)`` (a constant).
-    * int asymmetric: ``scale = (max - min) / (2^b - 1)``, ``zero = round(-min / scale)`` clamped
-      to the grid, so that ``min`` and ``max`` are both representable.
-    * fp8: ``scale = amax / FP8_MAX``, zero unused (0).
+    * int asymmetric: ``scale = (max - min) / (2^b - 1)`` with the range widened to contain 0,
+      ``zero = round(-min / scale)`` clamped to the grid, so ``min`` and ``max`` are both representable.
+    * fp8: ``scale = amax / FP8_MAX`` (448 for e4m3, 57344 for e5m2), zero unused (0).
     * nf4: ``scale = amax`` (the grid is normalised to [-1, 1]), zero unused.
     * mxfp4 (OCP MX, block 32): ``scale = 2^(floor(log2 amax) - 2)``, an e8m0 power of two
       (``2`` is the e2m1 exponent of its largest magnitude, 6). Because the scale is a power of
@@ -210,41 +210,124 @@ def quant_params(w: torch.Tensor, fmt: QuantFormat, tensor_amax: torch.Tensor | 
       ``s_tensor = tensor_amax / (448 · 6)`` in fp32; the block scale ``amax / 6 / s_tensor`` is
       rounded to **e4m3** (so it fits in 8 bits next to the block) and the returned scale is
       ``e4m3(block) · s_tensor``, i.e. exactly what the hardware multiplies by.
-    Scales are kept strictly positive so an all-zero group dequantizes to zeros.
+
+    Args:
+        w: ``(N, K)`` float weights (any float dtype; the arithmetic is fp32).
+        fmt: the :class:`QuantFormat`; ``fmt.group_size`` is ``None`` (one group per row), ``0``
+            (one group for the tensor) or ``g`` (``g`` consecutive columns of a row; the last
+            group may be shorter when ``K % g != 0``).
+        tensor_amax: nvfp4 only; the per-tensor maximum to use instead of ``w.abs().amax()``
+            (GPTQ passes the *original* matrix's maximum while it quantizes compensated columns).
+    Returns:
+        ``(scale, zero)``, both float32 ``(R, G)`` with ``R = N`` (``1`` for per-tensor) and
+        ``G = ceil(K / g)`` (``1`` for per-row and per-tensor). Scales are strictly positive, so
+        an all-zero group dequantizes to zeros.
+    Pitfalls:
+        The asymmetric range must contain 0, or a one-sided group cannot represent a zero weight
+        (``test_formats_asymmetric_grid_covers_min_and_max_symmetric_wastes_a_level``). The MX
+        scale must be an exact power of two with ``amax / scale ∈ [4, 8)``, and the NVFP4 block
+        scale divided by ``s_tensor`` must be exactly an e4m3 value
+        (``test_formats_e2m1_block_scaled_mxfp4_and_nvfp4``).
     """
-    # TODO
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. Cast to fp32 and take the column ranges from ``_group_bounds(K, fmt)``; for per-tensor reshape ``w`` to ``(1, N·K)`` with a single range.
+    #   2. Per group: ``mins``, ``maxs`` ``(R, G)`` and ``amax = max(|mins|, |maxs|).clamp_min(1e-12)``.
+    #   3. ints: symmetric → ``(amax / (2^(b-1) - 1), full_like(amax, 2^(b-1)))``; asymmetric → ``mins = min(mins, 0)``, ``maxs = max(maxs, 0)``, ``scale = ((maxs - mins) / (2^b - 1)).clamp_min(1e-12)``, ``zero = clamp(round(-mins / scale), 0, 2^b - 1)``.
+    #   4. fp8 → ``amax / FP8_MAX[dtype]``; nf4 → ``amax``; both with ``zero = zeros_like(amax)``.
+    #   5. mxfp4 → ``exp2(clamp(floor(log2 amax) - 2, -127, 127))``.
+    #   6. nvfp4 → ``s_tensor = nvfp4_tensor_scale(w, tensor_amax)``; ``s_block = (amax / 6 / s_tensor).clamp(max=448).to(float8_e4m3fn).float()``; return ``(s_block · s_tensor).clamp_min(1e-12)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
 def encode(w: torch.Tensor, scale: torch.Tensor, zero: torch.Tensor, fmt: QuantFormat) -> torch.Tensor:
-    """Float ``w (N, K)`` → codes ``(N, K)`` on the grid of ``fmt`` (unpacked).
+    """Float weights → codes on the grid of ``fmt`` (unpacked, one code per weight).
 
-    ints: ``clamp(round(w / s) + z, 0, 2^b - 1)`` as int32; fp8: ``(w / s)`` cast to the fp8
-    dtype; nf4: index of the nearest grid value of ``w / s`` as uint8; mxfp4 / nvfp4: e2m1
-    code ``sign << 3 | i`` with ``i`` the nearest magnitude in :data:`E2M1_GRID` (|w / s|
-    saturates at 6; exact ties round to the even index, as hardware RNE does), as uint8.
+    ints: ``clamp(round(w / s) + z, 0, 2^b - 1)``; fp8: ``w / s`` cast to the fp8 dtype (the cast
+    rounds to nearest even and saturates); nf4: index of the nearest of the 16 grid values of
+    ``w / s``; mxfp4 / nvfp4: e2m1 code ``sign << 3 | i`` with ``i`` the index of the nearest
+    magnitude in :data:`E2M1_GRID` (``|w / s|`` saturates at 6; exact ties go to the even index,
+    as hardware round-to-nearest-even does).
+
+    Args:
+        w: ``(N, K)`` float weights.
+        scale: ``(R, G)`` per-group scales from :func:`quant_params`.
+        zero: ``(R, G)`` per-group zero points (ignored by the float formats).
+        fmt: the format.
+    Returns:
+        ``(N, K)`` codes: int32 for ints, ``float8_e4m3fn`` / ``float8_e5m2`` for fp8, uint8 for
+        nf4 / mxfp4 / nvfp4.
+    Pitfalls:
+        The midpoint test is on the *scaled* magnitude: 0.25 → 0, 0.75 → 1.0, 1.25 → 1.0, 2.5 → 2,
+        3.5 → 4, 5 → 4 and 7.9 → 6 (``test_formats_e2m1_block_scaled_mxfp4_and_nvfp4``).
+        ``torch.round`` is already half-to-even, which the int round-trip test relies on.
     """
-    # TODO
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. Cast ``w`` to fp32; expand ``scale`` and ``zero`` to per-column ``(R, K)`` with ``_expand_cols`` (``R = 1`` broadcasts over rows for per-tensor).
+    #   2. ints: ``torch.clamp(torch.round(w / s) + z, 0, fmt.levels - 1).to(torch.int32)``.
+    #   3. fp8: ``(w / s).to(torch.float8_e4m3fn)`` or ``float8_e5m2``.
+    #   4. nf4: ``|(w / s)[..., None] - nf4_grid(device)|.argmin(-1).to(uint8)``.
+    #   5. e2m1: ``q = w / s``, ``mag = |q|.clamp(max=6)``; ``idx = (mag[..., None] > E2M1_MIDS).sum(-1)``; where ``mag`` equals a midpoint exactly and ``idx`` is odd add 1 (round half to even); return ``((q < 0).uint8 << 3) | idx.uint8``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
 def decode(codes: torch.Tensor, scale: torch.Tensor, zero: torch.Tensor, fmt: QuantFormat) -> torch.Tensor:
-    """Codes ``(N, K)`` → float32 weights ``(N, K)``: ``(u - z) * s`` for ints, ``u * s`` for
-    fp8, ``grid[u] * s`` for nf4, ``±E2M1_GRID[u & 7] * s`` for mxfp4 / nvfp4."""
-    # TODO
+    """Codes → float32 weights: ``(u - z) · s`` for ints, ``u · s`` for fp8, ``grid[u] · s`` for nf4,
+    ``±E2M1_GRID[u & 7] · s`` for mxfp4 / nvfp4.
+
+    Args:
+        codes: ``(N, K)`` unpacked codes as produced by :func:`encode`.
+        scale: ``(R, G)`` per-group scales.
+        zero: ``(R, G)`` per-group zero points (ints only).
+        fmt: the format.
+    Returns:
+        ``(N, K)`` float32 dequantized weights.
+    Pitfalls:
+        ``encode(decode(encode(w)))`` must return the same codes (re-quantizing a dequantized
+        tensor is a fixed point), which ``test_formats_int_roundtrip_error_is_within_half_a_step``
+        checks to 1e-5.
+    """
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. ``s = _expand_cols(scale, K, fmt)``.
+    #   2. ints: ``(codes.float() - _expand_cols(zero, K, fmt)) * s``.
+    #   3. fp8: ``codes.float() * s``.
+    #   4. nf4: ``nf4_grid(codes.device)[codes.long()] * s``.
+    #   5. e2m1: ``c = codes.long()``; ``E2M1_GRID[c & 7] * (1 - 2 · ((c >> 3) & 1).float()) * s``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
 def pack_4bit(u: torch.Tensor) -> torch.Tensor:
-    """Pack 4-bit codes ``(..., K)`` (values 0..15, K even) into uint8 ``(..., K // 2)``:
-    even columns in the low nibble, odd columns in the high nibble."""
-    # TODO
+    """Pack 4-bit codes two per byte: even columns in the low nibble, odd columns in the high nibble.
+
+    Args:
+        u: ``(..., K)`` integer codes in ``0..15``; ``K`` must be even.
+    Returns:
+        uint8 ``(..., K // 2)``.
+    Pitfalls:
+        The §10 kernel reads ``p & 0xF`` as weight ``2j`` and ``p >> 4`` as weight ``2j + 1``;
+        ``test_formats_pack_unpack_int4_is_exact`` checks that order on ``p[0, 0]``.
+    """
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. Assert ``K`` is even and cast to uint8.
+    #   2. ``(u[..., 0::2] & 0xF) | (u[..., 1::2] << 4)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
 def unpack_4bit(p: torch.Tensor) -> torch.Tensor:
-    """Inverse of :func:`pack_4bit`: uint8 ``(..., K // 2)`` → uint8 codes ``(..., K)``."""
-    # TODO
+    """Inverse of :func:`pack_4bit`.
+
+    Args:
+        p: uint8 ``(..., K // 2)`` packed nibbles.
+    Returns:
+        uint8 ``(..., K)`` codes, even columns from the low nibbles.
+    """
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. ``torch.stack([p & 0xF, p >> 4], dim=-1)`` → ``(..., K // 2, 2)``.
+    #   2. ``flatten(-2)`` so column ``2j`` is the low nibble of byte ``j`` and ``2j + 1`` the high one.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
@@ -290,6 +373,7 @@ class QTensor:
         return unpack_4bit(self.codes) if self.packed else self.codes
 
     def dequantize(self) -> torch.Tensor:
+        """``(N, K)`` float32 weights: :func:`decode` of the unpacked codes."""
         return decode(self.unpacked_codes(), self.scale, self.zero, self.fmt)
 
     def nbytes(self) -> int:
@@ -306,14 +390,39 @@ class QTensor:
 
 
 def quantize_tensor(w: torch.Tensor, fmt: QuantFormat) -> QTensor:
-    """Round-to-nearest quantization of ``w (N, K)`` to ``fmt``: params → encode → pack."""
-    # TODO
+    """Round-to-nearest quantization of a whole matrix: params → encode → pack into a :class:`QTensor`.
+
+    Args:
+        w: ``(N, K)`` float weights.
+        fmt: the format.
+    Returns:
+        A :class:`QTensor` holding the codes (nibble-packed when ``fmt.bits == 4`` and ``K`` is
+        even), ``scale``, ``zero`` and, for nvfp4, ``tensor_scale``.
+    """
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. ``scale, zero = quant_params(w, fmt)``.
+    #   2. ``ts = nvfp4_tensor_scale(w)`` for nvfp4, else ``None``.
+    #   3. ``QTensor.from_codes(encode(w, scale, zero, fmt), scale, zero, fmt, ts)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
 def fake_quant(w: torch.Tensor, fmt: QuantFormat) -> torch.Tensor:
-    """``dequantize(quantize(w))`` in the dtype of ``w``: the weight the quantized model sees."""
-    # TODO
+    """``dequantize(quantize(w))`` in the dtype of ``w``: the weight the quantized model sees.
+
+    Args:
+        w: ``(N, K)`` float weights.
+        fmt: the format; ``kind == "none"`` returns ``w`` unchanged.
+    Returns:
+        ``(N, K)`` in ``w.dtype``, every entry on the grid of ``fmt``.
+    Pitfalls:
+        No ``detach`` here: §9's straight-through estimator wraps this call and detaches the
+        *difference* ``fake_quant(w) - w``, not the quantized value.
+    """
+    # TODO — Problem (formats), §1, 3 points. Steps:
+    #   1. If ``fmt.kind == "none"`` return ``w``.
+    #   2. ``scale, zero = quant_params(w, fmt)``; return ``decode(encode(w, scale, zero, fmt), scale, zero, fmt).to(w.dtype)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "formats"
     raise NotImplementedError
 
 
@@ -371,6 +480,7 @@ class QuantLinear(nn.Module):
         return self.qtensor.nbytes()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """``F.linear(x, dequantize(W))``, or the §10 kernel for packed int4-g weights with ≤ 64 rows on CUDA."""
         if (self.use_kernel and HAS_TRITON and x.is_cuda and self.fmt.kind == "int" and self.fmt.bits == 4
                 and self.fmt.group_size and self.qtensor.packed and x.shape[:-1].numel() <= 64):
             return w4a16_linear(x, self.codes, self.scale, self.zero, self.fmt.group_size, self.in_features)
@@ -409,8 +519,21 @@ class QuantEmbedding(nn.Module):
 
 
 def quantize_linear_rtn(lin: nn.Module, fmt: QuantFormat) -> QuantLinear:
-    """Round-to-nearest: quantize ``lin.weight`` with :func:`quantize_tensor`."""
-    # TODO
+    """Round-to-nearest weight-only quantization of one Linear.
+
+    Args:
+        lin: a base-model ``Linear`` with ``weight (N, K)`` and no bias.
+        fmt: the weight format.
+    Returns:
+        A :class:`QuantLinear` whose ``forward(x)`` equals ``F.linear(x, dequantize(W))``.
+    Pitfalls:
+        ``test_rtn_quant_linear_matches_dequantized_matmul`` runs int8, int4-g16, fp8 and nf4-g16
+        through the same path; the module, not this function, decides between dequantize-then-matmul
+        and the §10 kernel.
+    """
+    # TODO — Problem (rtn), §2, 2 points. Steps:
+    #   1. ``QuantLinear(quantize_tensor(lin.weight.detach(), fmt))``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "test_rtn"
     raise NotImplementedError
 
 
@@ -474,7 +597,28 @@ class Calibrator:
         self._handles: list = []
 
     def _hook(self, name: str):
-        # TODO
+        """Build the forward hook that accumulates :class:`LinearStats` for the module ``name``.
+
+        The hook sees ``inp[0]`` of shape ``(..., K)``, flattens it to ``n`` rows and updates
+        running statistics so that after every batch ``H = 2/n_total Σ x xᵀ`` exactly (GPTQ's
+        Hessian of the layer output error), ``act_absmean`` is the mean |x| per channel,
+        ``act_absmax`` the max |x| per channel, and ``x_sample`` holds up to ``self.n_sample``
+        random input rows for AWQ's search loss.
+
+        Args:
+            name: key of the module in ``self.modules`` and of its entry in ``self.stats``.
+        Returns:
+            ``fn(mod, inp, out)`` suitable for ``module.register_forward_hook``.
+        Pitfalls:
+            Weight old and new sums by *row counts*, not batch counts, so batches of 10 and 6 rows
+            give exactly ``2 Xᵀ X / 16`` (``test_eval_calibrator_hessian_and_samples``).
+        """
+        # TODO — Problem (gptq), §3, 4 points. Steps:
+        #   1. In ``fn``: ``x = inp[0].detach().reshape(-1, K).float()``, ``n, K = x.shape``.
+        #   2. On the first call create ``self.stats[name] = LinearStats(zeros(K, K), zeros(K), zeros(K), x.new_zeros(0, K))``.
+        #   3. Running mean of ``2 x xᵀ``: ``H.mul_(n_old / (n_old + n)).add_(2 / (n_old + n) · xᵀ x)``; the same row-count weighting for ``act_absmean`` with ``|x|.mean(0)``; ``act_absmax = max(act_absmax, |x|.amax(0))``.
+        #   4. ``st.n += n``; if fewer than ``n_sample`` rows are stored, append ``x[randperm(n, generator=self.gen)[:want]]`` to ``x_sample``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "gptq or eval_calibrator"
         raise NotImplementedError
 
     def __enter__(self) -> Calibrator:
@@ -502,31 +646,60 @@ def calibration_batches(ids, n_seqs: int, seq_len: int, seed: int = 0) -> torch.
 
 def gptq_quantize(W: torch.Tensor, H: torch.Tensor, fmt: QuantFormat, blocksize: int = 128,
                   percdamp: float = 0.01) -> QTensor:
-    """GPTQ (Frantar et al. 2022): quantize ``W (N, K)`` column by column, after each column
-    spreading its rounding error over the not-yet-quantized columns so the layer output
-    ``X Wᵀ`` is preserved under the Hessian ``H = 2/n Σ x xᵀ``.
+    """GPTQ (Frantar et al. 2022): quantize ``W`` column by column, after each column spreading
+    its rounding error over the not-yet-quantized columns so the layer output ``X Wᵀ`` is
+    preserved under the Hessian ``H = 2/n Σ x xᵀ`` (Algorithm 1 of the paper, with the reference
+    implementation's lazy batching and its Cholesky trick).
 
-    Steps (Algorithm 1 of the paper, with the reference implementation's lazy batching):
-      1. Dead inputs (``H[i, i] == 0``): set ``H[i, i] = 1`` and ``W[:, i] = 0``.
-      2. Dampen: ``H += percdamp · mean(diag H) · I``.
-      3. ``Hinv = chol(H)⁻¹`` via ``cholesky_inverse``; take its *upper* Cholesky factor
-         ``U`` (so that ``U[i, i:]`` is the row the update needs).
-      4. For each block of ``blocksize`` columns ``[i1, i2)``: for column ``i``:
-         if it starts a new scale group compute ``(scale, zero)`` of that group from the
-         *current* (already error-compensated) ``W[:, i:i+g]``; ``q = decode(encode(w))``;
-         ``err = (w - q) / U[i, i]``; ``W[:, i:i2] -= err ⊗ U[i, i:i2]`` (inside the block);
-         remember ``err``. After the block, ``W[:, i2:] -= Err @ U[i1:i2, i2:]``.
-      5. Return the codes with the per-group parameters as a :class:`QTensor`.
-    Per-channel and per-tensor formats compute their parameters once from the original ``W``;
-    nvfp4's per-tensor second-level scale is taken from the original ``W`` too.
+    With ``U`` the upper Cholesky factor of ``H⁻¹``, quantizing column ``i`` to ``q`` and applying
+    ``W[:, i:] -= (w_i − q) / U[i, i] · U[i, i:]`` is the Optimal Brain Surgeon update restricted
+    to the remaining columns, for every row at once. Per-row and per-tensor formats compute
+    their parameters once from the original ``W``; group-wise formats compute each group's
+    parameters when the column loop reaches the group, from the compensated columns; nvfp4's
+    per-tensor second-level scale always comes from the original ``W``.
+
+    Args:
+        W: ``(N, K)`` float weight (``N`` output rows, ``K`` input columns).
+        H: ``(K, K)`` Hessian from the :class:`Calibrator` (``LinearStats.H``).
+        fmt: the format: group-wise, per-row or per-tensor, any ``kind``.
+        blocksize: columns per lazy block (128 in the paper and here).
+        percdamp: damping as a fraction of ``mean(diag H)`` (0.01).
+    Returns:
+        A :class:`QTensor` in ``fmt`` with the same layout :func:`quantize_tensor` produces.
+    Pitfalls:
+        Group parameters must come from the compensated columns, not from the original ``W``, or
+        part of the cancellation is undone. Dead columns must come out as zeros, never NaN
+        (``test_gptq_output_is_a_valid_quantized_tensor``). At 16 bits the result equals ``W`` to
+        1e-3 (``test_gptq_at_16_bits_equals_the_original_weight``); at int4-g32, int4-g16-sym,
+        nvfp4 and int8 the layer output error must beat RTN on the calibration set *and* on a
+        fresh sample (``test_gptq_int_error_is_below_rtn_on_the_calibration_set``).
     """
-    # TODO
+    # TODO — Problem (gptq), §3, 4 points. Steps:
+    #   1. Work on fp32 clones; ``tensor_amax = W.abs().amax()``. Dead inputs ``diag(H) == 0``: set ``H[i, i] = 1`` and ``W[:, i] = 0``.
+    #   2. ``H += percdamp · mean(diag H) · I``; ``Hinv = cholesky_inverse(cholesky(H))``; ``U = cholesky(Hinv, upper=True)``.
+    #   3. Allocate ``scale, zero (R, G)`` (``R = 1`` per-tensor, else ``N``); for per-row / per-tensor formats fill them once with ``quant_params(W, fmt)``; allocate ``codes (N, K)`` (int32 for ints, int64 for grid indices, the fp8 dtype for fp8); ``col_fmt = QuantFormat(fmt.kind, fmt.bits, None, fmt.symmetric)`` is the one-group view used per column.
+    #   4. For each block ``[i1, i2)`` of ``blocksize`` columns: ``W1 = W[:, i1:i2].clone()``, ``Err1 = zeros_like(W1)``, ``U1 = U[i1:i2, i1:i2]``.
+    #   5. For each column ``i`` of the block (``col = i1 + i``, group ``gi = col // g``): if ``col % g == 0`` compute ``quant_params(current W[:, col:col+g], col_fmt, tensor_amax=tensor_amax)`` from the compensated columns (``W1[:, i:]`` continued by ``W[:, i2:]`` when the group crosses the block edge) and store them in ``scale[:, gi], zero[:, gi]``.
+    #   6. ``c = encode(w[:, None], scale[:, gi:gi+1], zero[:, gi:gi+1], col_fmt)``, ``q = decode(c, …)[:, 0]``; store ``c`` in ``codes[:, col]``; ``err = (w − q) / U1[i, i]``; ``W1[:, i:] -= err[:, None] · U1[i, i:][None, :]``; ``Err1[:, i] = err``.
+    #   7. After the block: ``W[:, i2:] -= Err1 @ U[i1:i2, i2:]``.
+    #   8. Cast grid-index codes (nf4 / mxfp4 / nvfp4) to uint8; ``ts = nvfp4_tensor_scale(tensor_amax=tensor_amax)`` for nvfp4; return ``QTensor.from_codes(codes, scale, zero, fmt, ts)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "gptq or eval_calibrator"
     raise NotImplementedError
 
 
 def layer_output_error(X: torch.Tensor, W: torch.Tensor, Wq: torch.Tensor) -> float:
-    """``‖X Wᵀ − X Wqᵀ‖²`` averaged over rows: the quantity GPTQ and AWQ minimise."""
-    # TODO
+    """``‖X Wᵀ − X Wqᵀ‖²`` summed over outputs and averaged over rows: the quantity GPTQ and AWQ minimise.
+
+    Args:
+        X: ``(n, K)`` input rows.
+        W: ``(N, K)`` original weight.
+        Wq: ``(N, K)`` dequantized weight.
+    Returns:
+        A Python float.
+    """
+    # TODO — Problem (gptq), §3, 4 points. Steps:
+    #   1. ``((X @ W.T - X @ Wq.T) ** 2).sum(1).mean().item()``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "gptq or eval_calibrator"
     raise NotImplementedError
 
 
@@ -565,37 +738,100 @@ def scale_groups(model: TransformerLM, layer_idx: int | None) -> list[ScaleGroup
 
 @torch.no_grad()
 def fold_scales(group: ScaleGroup, s: torch.Tensor) -> None:
-    """Multiply the input columns of every Linear in ``group`` by ``s (K,)`` and divide the
-    previous op's output by ``s`` so the network function is unchanged:
-    ``norm.weight /= s`` or ``prev_linear.weight[rows] /= s[:, None]``."""
-    # TODO
+    """Fold a per-input-channel scale into a :class:`ScaleGroup` without changing the network function.
+
+    ``W x = (W diag(s)) (diag(s)⁻¹ x)``: every Linear in the group gets its input columns
+    multiplied by ``s`` and the op that produces ``x`` is divided by ``s``: an RMSNorm gain
+    (``prev_kind="norm"``) or the output rows of the previous Linear (``prev_kind="linear"``).
+
+    Args:
+        group: the :class:`ScaleGroup` (Linears sharing an input, plus ``prev`` and ``prev_kind``).
+        s: ``(K,)`` positive scales, ``K`` the shared input width.
+    Returns:
+        ``None``; the modules are modified in place (the function runs under ``torch.no_grad``).
+    Pitfalls:
+        Columns of the consumers, rows of the producer. Folding random scales into all four
+        groups of every block and into ``ln_final → lm_head`` must leave the logits unchanged to
+        1e-4 (``test_awq_fold_scales_leaves_the_network_function_unchanged``).
+    """
+    # TODO — Problem (awq), §4, 3 points. Steps:
+    #   1. For every Linear in ``group.linears``: ``lin.weight.mul_(s.to(dtype)[None, :])``.
+    #   2. ``prev_kind == "norm"``: ``group.prev.weight.div_(s)``; otherwise ``group.prev.weight.div_(s[:, None])`` (rows of the producing Linear).
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "awq"
     raise NotImplementedError
 
 
 def awq_search_scale(group: ScaleGroup, stats: dict[str, LinearStats], fmt: QuantFormat,
                      n_grid: int = 20) -> tuple[torch.Tensor, float]:
-    """AWQ (Lin et al. 2023): pick ``s = (mean|x|)^α``, normalised to ``s / √(max s · min s)``,
-    over ``α ∈ {0, 1/n_grid, …, 1}`` minimising Σ over the group's Linears of
-    ``‖X Wᵀ − (X / s) fake_quant(W · s)ᵀ‖²`` on the sampled inputs. Returns ``(s, α)``;
-    ``α = 0`` gives ``s = 1`` (plain RTN), so the search never does worse than RTN on the
-    calibration sample."""
-    # TODO
+    """AWQ (Lin et al. 2023): grid-search the activation-aware scale of one group.
+
+    ``s = (mean|x|)^α`` normalised to ``s / √(max s · min s)``, with ``α ∈ {0, 1/n_grid, …, 1}``
+    chosen to minimise Σ over the group's Linears of ``‖X Wᵀ − (X / s) fake_quant(W · s)ᵀ‖²`` on
+    the sampled calibration inputs. ``α = 0`` gives ``s = 1`` (plain RTN), so the search never
+    does worse than RTN on the calibration sample.
+
+    Args:
+        group: the :class:`ScaleGroup` to scale.
+        stats: ``{name: LinearStats}`` from the :class:`Calibrator`; ``act_absmean (K,)`` and
+            ``x_sample (n, K)`` of the group's first Linear are used (all Linears share the input).
+        fmt: the weight format the Linears will be quantized to.
+        n_grid: number of grid steps (20 → the 21 values ``0, 0.05, …, 1``).
+    Returns:
+        ``(s, α)``: ``s`` ``(K,)`` float32 and the winning ``α``.
+    Pitfalls:
+        Scale the *columns* of ``W`` (input channels) and divide ``X`` by the same ``s``. With four
+        input channels 30× larger than the rest the four largest ``s`` must be exactly those
+        channels, ``α > 0`` and the error below RTN's
+        (``test_awq_search_picks_alpha_on_the_grid_and_beats_rtn_with_outliers``).
+    """
+    # TODO — Problem (awq), §4, 3 points. Steps:
+    #   1. ``act = act_absmean`` and ``X = x_sample`` of the first Linear; ``Ws = {name: weight.float()}``; reference outputs ``outs = {name: X @ Wᵀ}``.
+    #   2. For ``i in 0..n_grid``: ``α = i / n_grid``; ``s = act.clamp_min(1e-4) ** α``; ``s = s / sqrt(s.max() · s.min())``.
+    #   3. ``Xs = X / s[None, :]``; loss = Σ over Linears of ``((outs − Xs @ fake_quant(W · s[None, :], fmt)ᵀ) ** 2).sum(1).mean()``.
+    #   4. Keep the ``(s, α)`` with the smallest loss (start from ``best = inf``, ``α = 0``, ``s = 1``).
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "awq"
     raise NotImplementedError
 
 
 def smooth_scale(act_absmax: torch.Tensor, weights: list[torch.Tensor], alpha: float = 0.5) -> torch.Tensor:
-    """SmoothQuant (Xiao et al. 2022): ``s_j = max|X_j|^α / max_i|W_ij|^(1-α)`` with the weight
-    maximum taken over every Linear sharing the input. ``α = 0.5`` splits the quantization
-    difficulty evenly between activations and weights."""
-    # TODO
+    """SmoothQuant (Xiao et al. 2022): the per-input-channel migration scale
+    ``s_j = max|X_j|^α / max_i|W_ij|^(1−α)``, with the weight maximum over every Linear sharing the input.
+
+    Args:
+        act_absmax: ``(K,)`` max |x| per input channel from calibration.
+        weights: list of ``(N_i, K)`` weights of the Linears consuming that input.
+        alpha: migration strength; 0.5 splits the difficulty evenly, 1 moves all of it into the weights.
+    Returns:
+        ``(K,)`` float32 scales, strictly positive.
+    Pitfalls:
+        ``α = 1`` must return ``act_absmax`` and ``α = 0`` must return ``1 / w_max``
+        (``test_smoothquant_scale_formula``).
+    """
+    # TODO — Problem (smoothquant), §6, 3 points. Steps:
+    #   1. ``w_max = stack([|W|.amax(0) for W in weights]).amax(0).clamp_min(1e-5)`` (per input column).
+    #   2. ``(act_absmax.clamp_min(1e-5) ** alpha / w_max ** (1 − alpha)).clamp_min(1e-5)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "smoothquant"
     raise NotImplementedError
 
 
 def quantize_activations_int8(x: torch.Tensor, per_token: bool = True) -> tuple[torch.Tensor, torch.Tensor]:
-    """Dynamic symmetric int8 activation quantization. ``per_token``: one scale per row of
-    ``x (..., K)`` (``amax / 127`` over K); else one scale for the whole tensor. Returns
-    ``(codes int8, scale)`` with ``scale`` broadcastable to ``x``."""
-    # TODO
+    """Dynamic symmetric int8 quantization of activations, one scale per token or per tensor.
+
+    Args:
+        x: ``(..., K)`` activations (any float dtype).
+        per_token: one scale per row (``amax / 127`` over ``K``) when True; else one scale for the tensor.
+    Returns:
+        ``(codes, scale)``: int8 codes of ``x``'s shape and a float32 ``scale`` broadcastable to
+        ``x`` (``(..., 1)`` per token; ``x.ndim`` singleton axes per tensor).
+    Pitfalls:
+        Per-tensor with two 50× outlier channels must be more than 3× worse than per-token, and
+        every value within half a step
+        (``test_smoothquant_per_tensor_activation_quant_fails_on_outliers_and_smoothing_rescues_it``).
+    """
+    # TODO — Problem (smoothquant), §6, 3 points. Steps:
+    #   1. ``xf = x.float()``; per token ``scale = |xf|.amax(-1, keepdim=True).clamp_min(1e-8) / 127``; per tensor ``|xf|.amax().clamp_min(1e-8)`` reshaped to ``x.ndim`` ones, ``/ 127``.
+    #   2. ``torch.clamp(torch.round(xf / scale), -128, 127).to(torch.int8)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "smoothquant"
     raise NotImplementedError
 
 
@@ -633,7 +869,23 @@ class W8A8Linear(nn.Module):
         return self.codes.numel() + self.scale.numel() * 4
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """``y = (x_q @ w_qᵀ) · s_x · s_w`` with int8 × int8 → int32 accumulation.
+
+        Args:
+            x: ``(..., K)`` activations.
+        Returns:
+            ``(..., N)`` in ``x.dtype``.
+        Pitfalls:
+            Rescale *after* the integer matmul, never before;
+            ``test_smoothquant_w8a8_linear_matches_reference_math`` compares against the explicit
+            formula to 1e-4 in both activation modes.
+        """
+        # TODO — Problem (smoothquant), §6, 3 points. Steps:
+        #   1. ``act_quant == "none"``: return ``F.linear(x, self.weight.to(x.dtype))`` (W8A16, for ablations).
+        #   2. Flatten to ``x2 (M, K)``; ``xq, sx = quantize_activations_int8(x2, per_token=(self.act_quant == "per_token"))``.
+        #   3. ``acc = int8_matmul(xq, self.codes).float()`` (exact int32 sums).
+        #   4. ``y = acc · sx.reshape(-1, 1) · self.scale[None, :]``; reshape to ``(..., N)`` and cast to ``x.dtype``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "smoothquant"
         raise NotImplementedError
 
     def extra_repr(self) -> str:
@@ -641,12 +893,27 @@ class W8A8Linear(nn.Module):
 
 
 def quantize_activations_fp8(x: torch.Tensor, per_token: bool = True) -> tuple[torch.Tensor, torch.Tensor]:
-    """Dynamic fp8 e4m3 activation quantization: ``scale = amax / 448`` per row of ``x (..., K)``
-    (``per_token``) or for the whole tensor; returns ``(codes float8_e4m3fn, scale fp32)`` with
-    ``scale`` broadcastable to ``x``. No zero point, no clipping search: the e4m3 grid has
-    3 bits of relative precision at every magnitude, so one scale per token (or per tensor) is
-    enough even with outlier channels, which is why FP8 W8A8 needs no SmoothQuant."""
-    # TODO
+    """Dynamic fp8 e4m3 quantization of activations: ``scale = amax / 448`` per token or per tensor.
+
+    No zero point and no clipping search: the e4m3 grid has 3 bits of relative precision at
+    every magnitude, so one scale per token (or per tensor) is enough even with outlier
+    channels, which is why FP8 W8A8 needs no SmoothQuant.
+
+    Args:
+        x: ``(..., K)`` activations.
+        per_token: one scale per row when True, else one scale for the tensor.
+    Returns:
+        ``(codes, scale)``: ``float8_e4m3fn`` codes of ``x``'s shape and a float32 ``scale``
+        broadcastable to ``x``.
+    Pitfalls:
+        With two 50× outlier channels the per-tensor e4m3 error on the other 62 channels must be
+        below a tenth of int8's, and the per-token error within half an ulp of the 3-bit mantissa
+        (``test_fp8_w8a8_activations_survive_outliers_without_smoothing``).
+    """
+    # TODO — Problem (fp8), §5, 2 points. Steps:
+    #   1. ``xf = x.float()``; per token ``scale = |xf|.amax(-1, keepdim=True).clamp_min(1e-12) / 448``; per tensor the tensor-wide ``amax`` reshaped to ``x.ndim`` ones, ``/ 448``.
+    #   2. ``(xf / scale).to(torch.float8_e4m3fn)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "fp8_w8a8"
     raise NotImplementedError
 
 
@@ -693,7 +960,22 @@ class FP8Linear(nn.Module):
         return self.codes.numel() + self.scale.numel() * 4
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """FP8 W8A8 forward: quantize the activations on the fly, then one scaled fp8 GEMM.
+
+        Args:
+            x: ``(..., K)`` activations.
+        Returns:
+            ``(..., N)`` in ``x.dtype``.
+        Pitfalls:
+            ``test_fp8_w8a8_linear_matches_emulation_and_stays_close_to_fp`` compares against
+            ``(xq · sx) @ (codes · scale)ᵀ`` to 1e-4 for both scale granularities and, on a GPU,
+            against ``torch._scaled_mm``.
+        """
+        # TODO — Problem (fp8), §5, 2 points. Steps:
+        #   1. Flatten to ``x2 (M, K)``; ``xq, sx = quantize_activations_fp8(x2, per_token=(self.act_quant == "per_token"))``.
+        #   2. ``y = fp8_matmul(xq, self.codes, sx.reshape(-1, 1), self.scale, x.dtype)``.
+        #   3. Reshape to ``(..., N)``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "fp8_w8a8"
         raise NotImplementedError
 
     def extra_repr(self) -> str:
@@ -871,19 +1153,38 @@ def load_quantized(path, device: str = "cpu", dtype: torch.dtype | None = None, 
 
 
 def quantize_kv(x: torch.Tensor, fmt: QuantFormat) -> tuple[torch.Tensor, torch.Tensor]:
-    """Quantize ``x (..., H, d)`` with one symmetric scale per ``(..., head)`` row over ``d``:
-    ``scale = amax / qmax`` (``qmax = 127`` for int8, ``7`` for int4, ``448`` for fp8 e4m3),
-    returns ``(codes, scale)``. This is the per-token, per-head scheme of Module 1's
-    ``KVPool(kv_dtype=float8_e4m3fn)``; the fp8 branch reproduces its ``_quantize`` exactly."""
-    # TODO
+    """Quantize K or V with one symmetric scale per ``(..., head)`` over the head dimension.
+
+    ``scale = amax / qmax`` with ``qmax = 127`` (int8), ``7`` (int4) or ``448`` (fp8 e4m3). This is
+    the per-token, per-head scheme of Module 1's ``KVPool(kv_dtype=float8_e4m3fn)``; the fp8
+    branch reproduces its ``_quantize`` bit for bit.
+
+    Args:
+        x: ``(..., H, d)`` keys or values; the scale is taken over the last axis.
+        fmt: ``int8``, ``int4``, ``fp8`` or ``fp8-e5m2``.
+    Returns:
+        ``(codes, scale)``: codes of ``x``'s shape (int8 for the integer formats, the fp8 dtype
+        for fp8) and float32 ``scale`` ``(..., H)``.
+    Pitfalls:
+        ``test_kv_fp8_matches_module_1_kv_pool`` compares the raw bytes against the engine's pool,
+        so the fp8 scale is ``amax / 448`` exactly; int4 codes live in an int8 tensor (storage
+        packing is not modelled here).
+    """
+    # TODO — Problem (kv_cache), §8, 2 points. Steps:
+    #   1. ``amax = |x.float()|.amax(-1).clamp_min(1e-12)``.
+    #   2. fp8: ``scale = amax / FP8_MAX[dtype]``; codes ``(x / scale[..., None]).to(dtype)``.
+    #   3. ints: ``qmax = 2^(b-1) − 1``; ``scale = amax / qmax``; codes ``clamp(round(x / scale[..., None]), −qmax − 1, qmax).to(int8)``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "kv"
     raise NotImplementedError
 
 
 def dequantize_kv(codes: torch.Tensor, scale: torch.Tensor, dtype: torch.dtype = torch.float32) -> torch.Tensor:
+    """Inverse of :func:`quantize_kv`: ``codes (..., H, d) · scale (..., H)`` in ``dtype``."""
     return (codes.float() * scale[..., None]).to(dtype)
 
 
 def kv_fake_quant(x: torch.Tensor, fmt: QuantFormat | None) -> torch.Tensor:
+    """``dequantize_kv(quantize_kv(x))`` in ``x.dtype``; ``fmt=None`` (or ``"none"``) returns ``x``."""
     if fmt is None or fmt.kind == "none":
         return x
     codes, scale = quantize_kv(x, fmt)
@@ -893,11 +1194,32 @@ def kv_fake_quant(x: torch.Tensor, fmt: QuantFormat | None) -> torch.Tensor:
 @torch.no_grad()
 def forward_with_kv_quant(model: TransformerLM, ids: torch.Tensor, kv_fmt: QuantFormat | None,
                           k_fmt: QuantFormat | None = None) -> torch.Tensor:
-    """The base forward re-implemented over the model's sub-modules (as the engine does), with
-    K (after RoPE, as engines cache it) and V passed through :func:`kv_fake_quant` before
-    attention. ``k_fmt`` overrides the key format (``kv_fmt`` then applies to V only).
-    Returns logits ``(B, T, V)``. With ``kv_fmt=None`` it equals ``model(ids)``."""
-    # TODO
+    """The base forward re-implemented over the model's sub-modules, with K and V fake-quantized.
+
+    Written the way an engine runs the model: per block, norm → q/k/v projections → RoPE →
+    (quantize → dequantize K and V) → causal attention → output projection → FFN. ``k_fmt``
+    overrides the key format (``kv_fmt`` then applies to V only). With ``kv_fmt=None`` the
+    result equals ``model(ids)``.
+
+    Args:
+        model: a base ``TransformerLM`` (its Linears may already be quantized modules).
+        ids: ``(B, T)`` token ids.
+        kv_fmt: format for V (and for K unless ``k_fmt`` is given); ``None`` = no quantization.
+        k_fmt: optional format for K only.
+    Returns:
+        logits ``(B, T, V)``.
+    Pitfalls:
+        Quantize K after RoPE, not before. ``test_kv_forward_without_quant_equals_model_and_error_grows_as_bits_drop``
+        requires equality with ``model(ids)`` to 1e-4 and the error ordering int8 < fp8 < int4.
+    """
+    # TODO — Problem (kv_cache), §8, 2 points. Steps:
+    #   1. ``x = model.token_embeddings(ids)``; ``pos = arange(T)``; ``mask = tril(ones(T, T, bool))``; ``k_fmt = k_fmt or kv_fmt``.
+    #   2. Per layer: ``h = layer.ln1(x)``; ``q, k, v = rearrange(proj(h), "b t (h d) -> b h t d", h=num_heads)`` for ``q_proj``, ``k_proj``, ``v_proj``.
+    #   3. If ``attn.rope`` is set, apply it to ``q`` and ``k`` at ``pos`` (engines cache K *after* RoPE).
+    #   4. ``k = kv_fake_quant(k, k_fmt)``; ``v = kv_fake_quant(v, kv_fmt)``.
+    #   5. ``scores = q @ kᵀ / √d_head``, ``masked_fill(~mask, -inf)``, ``softmax(-1) @ v``; ``x = x + output_proj(rearrange(o, "b h t d -> b t (h d)"))``; ``x = x + layer.ffn(layer.ln2(x))``.
+    #   6. Return ``model.lm_head(model.ln_final(x))``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "kv"
     raise NotImplementedError
 
 
@@ -920,7 +1242,25 @@ class FakeQuantLinear(nn.Module):
         self.out_features, self.in_features = weight.shape
 
     def quantized_weight(self) -> torch.Tensor:
-        # TODO
+        """The straight-through estimator: ``w + (fake_quant(w) − w).detach()``.
+
+        The forward value is the quantized weight; the gradient reaches ``w`` as if the rounding
+        were the identity. The scale is recomputed from the current ``w`` on every call, so
+        weights can migrate across grid boundaries during training.
+
+        Args:
+            None beyond ``self``: uses ``self.weight`` ``(N, K)`` and ``self.fmt``.
+        Returns:
+            ``(N, K)`` float32 tensor whose values lie on the grid of ``self.fmt`` and whose
+            gradient w.r.t. ``self.weight`` is the identity.
+        Pitfalls:
+            Detach the *difference* only. ``test_qat_straight_through_estimator_passes_the_gradient``
+            checks that the gradient equals that of a plain Linear evaluated at the quantized weight
+            and that the output stays on the grid after an update.
+        """
+        # TODO — Problem (qat), §9, 2 points. Steps:
+        #   1. ``w = self.weight``; return ``w + (fake_quant(w, self.fmt) - w).detach()``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "qat"
         raise NotImplementedError
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -928,8 +1268,20 @@ class FakeQuantLinear(nn.Module):
 
 
 def export_fake_quant(lin: FakeQuantLinear) -> QuantLinear:
-    """Quantize the trained weight with the same ``quant_params`` the forward used: exact."""
-    # TODO
+    """Pack a trained :class:`FakeQuantLinear` into a :class:`QuantLinear` with identical outputs.
+
+    Args:
+        lin: the trained module (``weight (N, K)`` and ``fmt``).
+    Returns:
+        A :class:`QuantLinear` whose dequantized weight equals ``lin.quantized_weight()`` exactly,
+        because :func:`quantize_tensor` uses the same ``quant_params`` the forward used.
+    Pitfalls:
+        ``test_qat_export_is_exact_and_init_from_ptq_copies_weights`` demands identical logits
+        before and after the export.
+    """
+    # TODO — Problem (qat), §9, 2 points. Steps:
+    #   1. ``QuantLinear(quantize_tensor(lin.weight.detach(), lin.fmt))``.
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "qat"
     raise NotImplementedError
 
 
@@ -991,7 +1343,22 @@ class LoRAQuantLinear(nn.Module):
         return self.base.weight + (self.alpha / self.r) * (self.lora_B @ self.lora_A)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """``y = base(x) + (α / r) · B (A x)``: the frozen quantized Linear plus the low-rank adapter.
+
+        Args:
+            x: ``(..., K)`` activations.
+        Returns:
+            ``(..., N)`` in ``x.dtype``.
+        Pitfalls:
+            ``A`` ``(r, K)`` first, then ``B`` ``(N, r)``. With ``B = 0`` at init the output must equal
+            the quantized model's exactly and only ``lora_A`` / ``lora_B`` may receive gradients
+            (``test_qat_lora_starts_at_the_quantized_model_and_trains_only_adapters``).
+        """
+        # TODO — Problem (qat), §9, 2 points. Steps:
+        #   1. ``y = self.base(x)`` (dequantize-then-matmul or the §10 kernel; no gradient to the base).
+        #   2. ``lora = F.linear(F.linear(x, lora_A.to(x.dtype)), lora_B.to(x.dtype)) · (self.alpha / self.r)``.
+        #   3. Return ``y + lora``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "qat"
         raise NotImplementedError
 
 
@@ -1015,7 +1382,7 @@ if HAS_TRITON:
     def _w4a16_kernel(x_ptr, w_ptr, s_ptr, z_ptr, y_ptr, M, N, K, G, groups_per_split,
                       stride_xm, stride_wn, stride_sn, stride_ys, stride_ym,
                       GROUP: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr):
-        """``y[m, n] = Σ_k x[m, k] · (u[n, k] − z[n, k // GROUP]) · s[n, k // GROUP]``.
+        """``y[m, n] = Σ_k x[m, k] · (u[n, k] − z[n, k // GROUP]) · s[n, k // GROUP]`` for a batch of rows.
 
         One program per ``(BLOCK_N output columns, BLOCK_M rows, K-split)``. It walks its share
         of the K axis one scale group at a time: loads the packed uint8 tile ``(BLOCK_N,
@@ -1023,19 +1390,63 @@ if HAS_TRITON:
         registers with the group's scale and zero, and accumulates two ``tl.dot`` products
         against the even and odd columns of the ``x`` tile. The weights are read once, as 4-bit
         codes; nothing of size ``N × K × 2`` bytes is ever materialised. Each K-split writes its
-        partial sum to ``y[split]``; the launcher adds the splits (deterministic, no atomics)."""
-        # TODO
+        partial sum to ``y[split]``; the launcher adds the splits (deterministic, no atomics).
+
+        Args:
+            x_ptr: ``(M, K)`` fp16 / bf16 / fp32 activations, row stride ``stride_xm``.
+            w_ptr: uint8 ``(N, K // 2)`` packed codes, row stride ``stride_wn``.
+            s_ptr, z_ptr: ``(N, G)`` fp32 scales and uint8 zeros, row stride ``stride_sn``.
+            y_ptr: fp32 ``(split_k, M, N)`` partial sums, strides ``stride_ys`` (split) and ``stride_ym`` (row).
+            M, N, K, G: sizes; ``groups_per_split``: scale groups handled by one program.
+            GROUP, BLOCK_M, BLOCK_N: compile-time tile sizes (``GROUP`` a multiple of 32).
+        Returns:
+            Nothing; writes its K-split's partial ``(BLOCK_M, BLOCK_N)`` tile into ``y[pid_k]``.
+        Pitfalls:
+            Low nibble = even ``k``, high nibble = odd ``k`` (the :func:`pack_4bit` convention). The
+            ragged last group (``K = 1344``, ``g = 128``) relies on the ``k < K`` masks loading zeros
+            (``test_kernel_w4a16_matches_dequantized_matmul`` covers both, symmetric and not).
+        """
+        # TODO — Problem (kernel), §10, 3 points. Steps:
+        #   1. ``pid_n, pid_m, pid_k = program_id(0), (1), (2)``; ``rn = pid_n · BLOCK_N + arange(BLOCK_N)``, ``rm = pid_m · BLOCK_M + arange(BLOCK_M)``, ``rk2 = arange(GROUP // 2)``; masks ``rn < N``, ``rm < M``; ``acc = zeros((BLOCK_M, BLOCK_N), f32)``.
+        #   2. ``g_start = pid_k · groups_per_split``, ``g_end = min(g_start + groups_per_split, G)``.
+        #   3. Per group ``g``: ``k0 = g · GROUP``; ``k_even = k0 + 2 rk2``, ``k_odd = k_even + 1``; load ``xe``, ``xo`` ``(BLOCK_M, GROUP / 2)`` with masks ``m_mask & (k < K)``, ``other=0``.
+        #   4. Load the packed tile ``p = w[rn, k0 // 2 + rk2]`` ``(BLOCK_N, GROUP / 2)`` with mask ``n_mask & (k_even < K)``; ``s = s[rn, g]``; ``z = z[rn, g].to(f32)``.
+        #   5. ``lo = ((p & 0xF).f32 − z[:, None]) · s[:, None]``; ``hi = ((p >> 4).f32 − z[:, None]) · s[:, None]``.
+        #   6. ``acc += tl.dot(xe.f16, tl.trans(lo).f16) + tl.dot(xo.f16, tl.trans(hi).f16)``.
+        #   7. ``tl.store(y_ptr + pid_k · stride_ys + rm[:, None] · stride_ym + rn[None, :], acc, mask=m_mask[:, None] & n_mask[None, :])``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "kernel"
         raise NotImplementedError
 
     @triton.jit
     def _w4a16_gemv_kernel(x_ptr, w_ptr, s_ptr, z_ptr, y_ptr, N, K, G, groups_per_split,
                            stride_wn, stride_sn, stride_ys, GROUP: tl.constexpr, BLOCK_N: tl.constexpr):
-        """The batch-1 case: ``y[n] = Σ_k x[k] · (u[n, k] − z) · s``, one program per ``(BLOCK_N
-        columns, K-split)``, no tensor cores. Per group it loads the packed tile, splits the
-        nibbles, and uses ``Σ_k (u − z) s x = s · (Σ_k u x − z Σ_k x)`` so the zero point costs
-        one multiply per row instead of one per weight. Reductions are plain ``tl.sum`` over the
-        group axis; partial sums per K-split are written to ``y[split]``."""
-        # TODO
+        """The batch-1 case: ``y[n] = Σ_k x[k] · (u[n, k] − z) · s``, one program per ``(BLOCK_N columns, K-split)``.
+
+        No tensor cores. Per group it loads the packed tile, splits the nibbles, and uses
+        ``Σ_k (u − z) s x = s · (Σ_k u x − z Σ_k x)`` so the zero point costs one multiply per
+        row instead of one per weight. Reductions are plain ``tl.sum`` over the group axis;
+        partial sums per K-split are written to ``y[split]``.
+
+        Args:
+            x_ptr: ``(K,)`` activations of the single row.
+            w_ptr: uint8 ``(N, K // 2)`` packed codes, row stride ``stride_wn``.
+            s_ptr, z_ptr: ``(N, G)`` fp32 scales and uint8 zeros, row stride ``stride_sn``.
+            y_ptr: fp32 ``(split_k, N)`` partial sums, split stride ``stride_ys``.
+            N, K, G, groups_per_split: sizes; ``GROUP``, ``BLOCK_N``: compile-time tile sizes.
+        Returns:
+            Nothing; writes the partial ``(BLOCK_N,)`` sum of its K-split into ``y[pid_k]``.
+        Pitfalls:
+            Masked-out ``x`` entries must load as 0 so the factored ``Σ_k x`` stays correct on the
+            ragged last group; the launcher sums the splits, so write only your own ``y[pid_k]``.
+        """
+        # TODO — Problem (kernel), §10, 3 points. Steps:
+        #   1. ``pid_n, pid_k = program_id(0), (1)``; ``rn = pid_n · BLOCK_N + arange(BLOCK_N)``; ``rk2 = arange(GROUP // 2)``; ``n_mask = rn < N``; ``acc = zeros((BLOCK_N,), f32)``.
+        #   2. Per group ``g`` in ``[pid_k · groups_per_split, min(… + groups_per_split, G))``: ``k_even = g · GROUP + 2 rk2``; load ``xe = x[k_even]``, ``xo = x[k_even + 1]`` as f32 with masks ``< K``.
+        #   3. Load ``p = w[rn, k0 // 2 + rk2]`` (mask ``n_mask & (k_even < K)``), ``s = s[rn, g]``, ``z = z[rn, g].f32``.
+        #   4. ``dot = tl.sum((p & 0xF).f32 · xe[None, :], 1) + tl.sum((p >> 4).f32 · xo[None, :], 1)``.
+        #   5. ``acc += s · (dot − z · (tl.sum(xe) + tl.sum(xo)))``.
+        #   6. ``tl.store(y_ptr + pid_k · stride_ys + rn, acc, mask=n_mask)``.
+        # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "kernel"
         raise NotImplementedError
 
 

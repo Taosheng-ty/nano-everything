@@ -94,7 +94,7 @@ def audio_token_count(mel_frames: int) -> int:
         ``T'``, the number of audio tokens the LM sees (also the number of ``<|audio_pad|>`` tokens to emit).
     Pitfalls:
         ``T // 4`` is wrong for most ``T``; ``test_log_mel_frames_rate_and_token_count`` checks
-        ``T = 1 … 1010`` against ``ceil(ceil(T / 2) / 2)``.
+        nine values of ``T`` from 1 to 1010 against ``ceil(ceil(T / 2) / 2)``.
     """
     # TODO — Problem (audio_encoder), §1, 3 points. Steps:
     #   1. Integer ceil-halving twice: ``((T + 1) // 2 + 1) // 2``.
