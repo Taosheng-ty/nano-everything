@@ -33,7 +33,7 @@ KEEP = {
 
 # The handout's problem boxes (modules/18_specdec/README.md): which stub belongs to which problem.
 PROBLEMS = [
-    Problem("specsample", "§1", 5, "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled",
+    Problem("specsample", "§1", 5, "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled",
             ["residual_distribution", "speculative_accept", "greedy_accept", "expected_tau",
              "DraftLMDrafter.propose", "speculative_generate"]),
     Problem("medusa", "§2", 3, "medusa", ["MedusaHeads.forward", "medusa_loss", "MedusaDrafter.propose"]),

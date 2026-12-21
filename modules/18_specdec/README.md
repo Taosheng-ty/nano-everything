@@ -123,7 +123,7 @@ modules/18_specdec/results.md           ← numbers from the reference runs
 Select the implementation with an environment variable:
 
 ```bash
-SPECDEC_IMPL=skeleton  python -m pytest modules/18_specdec/test_specdec.py -k "specsample"   # your code
+SPECDEC_IMPL=skeleton  python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau"   # your code, §1(a)
 SPECDEC_IMPL=reference python -m pytest modules/18_specdec/test_specdec.py                   # sanity check the grader
 ```
 
@@ -158,8 +158,12 @@ drafter proposes $d_{1:\gamma}$; the target runs one forward over $[x_{S-1}, d_1
 d_\gamma]$ (positions $S-1 \dots S-1+\gamma$), which yields $\gamma + 1$ distributions and
 $\gamma + 1$ new hidden states; $n$ drafts are accepted and one more token committed; the cache
 is rolled back to $S + n$ entries and the bank extended by $n + 1$. The bank is never rolled
-back because the hidden states of accepted positions are exact. `test_cache_and_bank_invariant`
-checks all of this after a run.
+back because the hidden states of accepted positions are exact. The losslessness tests catch
+any drift of the *cache* (a stale or missing K/V entry changes the target's logits); a *bank*
+that is one position short is not caught by them, because a drafter fed the wrong feature is
+still verified exactly and only drafts worse, so check `bank.len` against $S - 1$ yourself the
+first time the loop runs (with the released checkpoints,
+`test_released_lossless_and_tau_ordering` would then fail on $\tau$).
 
 **Cost accounting used throughout.** The base model has 22.7M parameters ($D = 512$, 4 layers,
 $d_\text{ff} = 1344$); one layer has $4D^2 + 3 D d_\text{ff} = 1.05\text{M} + 2.06\text{M} = 3.1\text{M}$
@@ -169,7 +173,7 @@ parameters, the embedding and LM head $5.1$M each. The drafters:
 |---|---|---|---|
 | draft LM, 2 layers, $D = 256$ | 6.7M (own embedding and head) | nothing | $\gamma$ small |
 | Medusa, $K = 4$ heads | $4 (D^2 + D + DV) = 21.5$M | $\bar h_{S-2}$ | 0 (four matmuls) |
-| EAGLE, 1 layer | $2D^2 + 3.1\text{M} = 3.7$M | $f_{S-2}$, embedding, LM head | $\gamma$ one-layer |
+| EAGLE, 1 layer | $2D^2 + 3.1\text{M} = 3.6$M | $f_{S-2}$, embedding, LM head | $\gamma$ one-layer |
 | DFlash, 2 layers, block 16 | $2 \cdot 3.1\text{M} + 3D^2 + D = 7.0$M | $h^{(1)}, h^{(2)}, h^{(3)}$ of every committed token, embedding, LM head | 1 two-layer over 16 tokens |
 
 ---
@@ -197,7 +201,7 @@ $$
 
 If all $\gamma$ drafts are accepted, one *bonus* token is sampled from $p_{\gamma+1}$, which the
 verification forward already produced. The output sequence is distributed exactly as
-token-by-token sampling from $p$ (Problem 1(c) asks you to show why): the drafter changes the
+token-by-token sampling from $p$ (Problem (specsample) part (c) asks you to show why): the drafter changes the
 *speed*, never the *distribution*. With temperature 0 both $p$ and $q$ are point masses and eq. 1
 reduces to "accept iff the draft equals the target's argmax", so greedy speculative decoding
 reproduces greedy decoding token for token; that exact equality is the oracle every drafter in
@@ -212,7 +216,7 @@ $$
 \tag{3}
 $$
 
-Figure 3 draws it: more drafts saturate quickly, and only a better drafter (higher $\alpha$)
+Figure 2 draws it: more drafts saturate quickly, and only a better drafter (higher $\alpha$)
 moves the ceiling. The speed follows from $\tau$ and the two costs per step,
 
 $$
@@ -225,11 +229,11 @@ $$
 with $T_\text{verify} \approx T_\text{target}$ in the memory-bound regime. Everything in §2–§4 is
 about raising $\tau$ while keeping $T_\text{draft}$ small; eq. 4 is how §5 scores them.
 
-![Figure 3](results/fig_acceptance.png)
+![Figure 2](results/fig_acceptance.png)
 
-*Figure 3. Expected accepted length under eq. 3 for four per-token acceptance rates. At
+*Figure 2. Expected accepted length under eq. 3 for four per-token acceptance rates. At
 $\alpha = 0.8$ the ceiling is 5 tokens per step and 8 drafts reach 87% of it; DFlash's reported
-$\tau = 6.49$ on Qwen3-8B at block 16 corresponds to $\alpha \approx 0.85$ in this model.*
+$\tau = 6.49$ on Qwen3-8B at block 16 corresponds to $\alpha \approx 0.86$ in this model.*
 
 The drafter of this section is the original one: an independent small LM. Ours is a two-layer,
 $D = 256$ `TransformerLM` trained for 3,000 steps on TinyStories (about two GPU-minutes), with
@@ -255,20 +259,22 @@ machinery is given: `CachedLM` wraps any `TransformerLM` with a static per-layer
 > (a) Implement `residual_distribution`, `speculative_accept`, `greedy_accept` and `expected_tau`
 > (2 points). **Deliverable:** code in `nano_everything/specdec/skeleton.py` passing
 > ```bash
-> SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or accept or expected_tau"
+> SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau"
 > ```
 > `test_speculative_sampling_matches_target_distribution` runs the rule 20,000 times at $V = 5$,
 > $\gamma = 2$ with fixed $p$ and $q$ and requires the first output token to be
 > $p_1$-distributed and the second (when the first draft was accepted) to be $p_2$-distributed,
-> by a chi-square test at the 99.9% level; accepting with $p/q$ instead of $\min(1, p/q)$, or
-> re-sampling from $p$ instead of the residual, fails it.
+> by a chi-square test at the 99.9% level; accepting with probability $p(x)$ alone (ignoring
+> $q$), accepting every draft the target gives non-zero probability, or re-sampling from $p$
+> instead of the residual, all fail it.
 >
 > (b) Implement `DraftLMDrafter.propose` and `speculative_generate` (3 points). **Deliverable:**
 > code passing `-k "draft_lm or invariant or sampled"`. `test_lossless_greedy_draft_lm` requires
 > 40 greedy tokens through the loop to equal the plain greedy loop *exactly*;
 > `test_draft_lm_perfect_drafter_accepts_everything` makes the draft LM the target itself and
-> requires $n = \gamma$ at every step; `test_cache_and_bank_invariant` checks the bank against a
-> fresh forward after the run.
+> requires $n = \gamma$ at every step; `test_cache_and_bank_invariant` checks that the per-step
+> records add up to the token budget and that `FeatureBank.append` / `hidden` reproduce a plain
+> forward's hidden states.
 >
 > (c) *Written: why the rule is exact* (2 points). Fix one position with target distribution $p$
 > and draft distribution $q$ over a finite vocabulary. The draft $x \sim q$ is accepted with
@@ -357,9 +363,9 @@ temperature $T$ with the head's softmax as $q_k$).
 why Medusa trains in hours rather than days: a head that starts as a copy of the LM head
 already scores above chance on $x_{t+2}$ (the next token is a decent guess for the one after,
 on text this predictable) and the residual block only has to learn the correction. Watch the
-training log: the loss at step 0 is enormous (a confident next-token distribution assigns tiny
-probability to the token four positions later), and it drops below the draft LM's within a few
-hundred steps. In §5 Medusa has the cheapest drafting step of all (no forward at all) and the
+training log: the loss at step 0 is enormous (12.9: a confident next-token distribution assigns
+tiny probability to the token two to five positions later) and falls to 3.8 within 500 steps,
+most of the way to its final 3.5. In §5 Medusa has the cheapest drafting step of all (no forward at all) and the
 lowest $\tau$ of the feature-based methods: eq. 3's $\alpha$ is not a constant here but falls
 with $k$, because each head is a marginal that does not condition on the previous head's choice.
 Medusa's answer is trees (Appendix B); EAGLE's is the next section.
@@ -395,7 +401,7 @@ $$
 $$
 
 the regression term keeping $\hat f$ on the target's feature manifold so that it can be fed
-back, the classification term making the head's output useful [4, §3.3]. EAGLE-3 [5] later
+back, the classification term making the head's output useful [4, §3.2]. EAGLE-3 [5] later
 dropped the regression term, took features from several target layers, and trained with the
 drafter's own outputs fed back ("training-time test"); DFlash in §4 inherits the multi-layer
 features and goes a different way on the autoregression.
@@ -522,9 +528,9 @@ position 1 is verified in every step while position 15 only matters when the pre
 were all right, and the weights spend the drafter's capacity accordingly. The §5 ablation
 trains the same drafter with uniform weights.
 
-![Figure 2](results/fig_latency.png)
+![Figure 3](results/fig_latency.png)
 
-*Figure 2. One iteration of each method, widths in units of a plain target step at batch 1.
+*Figure 3. One iteration of each method, widths in units of a plain target step at batch 1.
 The autoregressive drafters pay $\gamma$ sequential small forwards; Medusa pays nothing but
 drafts marginals; DFlash pays one forward of a two-layer model over 16 tokens, which in the
 memory-bound regime costs about half a target step, and puts 15 coherent drafts in front of the
@@ -712,7 +718,7 @@ same architecture and cost: the injected hidden states carry what the drafter ca
 from the tokens. *Uniform loss weights* cost 0.08 $\tau$ (2.97 vs 3.05), within single-seed
 noise; the paper reports the decay mainly as faster convergence, which matches the curves.
 
-**Notice.** the two numbers to carry away are the two orderings. By $\tau$:
+**Notice.** The two numbers to carry away are the two orderings. By $\tau$:
 DFlash ≈ EAGLE > draft LM > Medusa. By wall-clock on the GPU: DFlash ≈ Medusa > EAGLE > plain
 loop > draft LM. The first ordering is about drafting *quality*, the second about drafting
 *cost*, and eq. 4 says only their ratio matters: the draft LM loses on the GPU with a better
@@ -767,12 +773,15 @@ python -m nano_everything.specdec.train bench --device cpu --n_prompts 8 --n_new
 
 ![DFlash drafting and verifying two prompts block by block](results/showcase_gallery.gif)
 
+*Figure 5. The showcase gallery: the block-16 DFlash drafter on the upper-median and the best of
+16 fixed prompts, one verification step per frame (the PDF shows the first frame).*
+
 `make_showcase.py` runs the block-16 DFlash drafter greedily on 16 fixed story openings for
 64 tokens, checks every output against the plain loop (16 of 16 identical) and records
-$\tau$ per prompt (mean 2.98, median 3.05, min 2.46, max 3.56; all listed in
-`modules/18_specdec/results/showcase.md`). The gallery shows the median prompt ("It was a
-sunny day and Sam wanted to go to the beach.") on top and the best one ("One day, a kind girl
-named Mia saw a cat stuck in a tree.") below, one verification step per frame: the dim block
+$\tau$ per prompt (mean 2.98, median 2.98, min 2.46, max 3.56; all listed in
+`modules/18_specdec/results/showcase.md`). The gallery shows the upper-median prompt ("It was a
+sunny day and Sam wanted to go to the beach.", $\tau$ 3.05) on top and the best one ("One day,
+a kind girl named Mia saw a cat stuck in a tree.", $\tau$ 3.56) below, one verification step per frame: the dim block
 is the 15-token proposal, then green is what the target accepted, red struck through what it
 rejected and blue the token it supplied itself. The runs of commas and periods at the far end of
 most blocks are the drafter's unconditional guess for positions it rarely reaches; they are
@@ -798,7 +807,7 @@ detail dropped (what the real one is); OMITTED = no counterpart here (why).
 | Component | This module (`specdec/reference.py`) | Real system | Verdict |
 |---|---|---|---|
 | Target | the released 4-layer, $D = 512$ TinyStories LM, frozen, run through `CachedLM` (static KV cache, per-layer hidden states) | Llama-2/3, Vicuna, Qwen3 at 7–70B with paged KV in vLLM / SGLang; hidden states captured by hooks or by a modified forward | SAME (scale) |
-| Acceptance rule | `speculative_accept`: eq. 1 + eq. 2 + bonus token; `greedy_accept` at temperature 0 | Leviathan et al. Alg. 1 / Chen et al. Alg. 1; vLLM's `RejectionSampler` (batched, GPU) with the same rule; "typical acceptance" (Medusa) is a lossy alternative | SAME |
+| Acceptance rule | `speculative_accept`: eq. 1 + eq. 2 + bonus token; `greedy_accept` at temperature 0 | Leviathan et al. Alg. 1 / Chen et al. Alg. 2; vLLM's `RejectionSampler` (batched, GPU) with the same rule; "typical acceptance" (Medusa) is a lossy alternative | SAME |
 | Verification | one forward over $\gamma + 1$ tokens through the cache, chain of drafts | the same, plus *tree* verification with a tree attention mask (SpecInfer, Medusa, EAGLE-2/3) that verifies several candidate branches in one forward | SIMPLIFIED (chain only; trees are Appendix B) |
 | Cache rollback | `KVCache.truncate(S + n)` on the static cache | the same cursor move on paged / radix caches (Module 1 §7) | SAME |
 | Draft LM | 2-layer $D = 256$ LM trained on the corpus, own KV cache, $\gamma$ forwards | a small LM of the same family (e.g. Llama-68M for Llama-7B, Qwen3-0.6B for Qwen3-8B), served as a second model inside the scheduler | SAME (scale) |
@@ -819,10 +828,10 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 | Leviathan et al. 2023 §3 and Appendix A (the exactness proof); vLLM `v1/sample/rejection_sampler.py`; Module 1 §7 and §14 of this series (the same rule inside a scheduler) |
+| §1 | Leviathan et al. 2023 §2 (Algorithm 1) and Appendix A.1 (the exactness proof); vLLM `vllm/v1/worker/gpu/spec_decode/rejection_sampler.py` (`RejectionSampler`); Module 1 §7 and §14 of this series (the same rule inside a scheduler) |
 | §2 | `FasterDecoding/Medusa` `medusa/model/medusa_model.py` (`ResBlock`, `MedusaModel.medusa_head`), `medusa/train/train.py` (the $0.8^k$ loss) |
-| §3 | `SafeAILab/EAGLE` `eagle/model/cnets.py` (`Model.forward`: `fc` on `cat(hidden, embeds)`), `eagle/train/main.py` (`vloss`/`ploss` weights); EAGLE-3 paper §3 (multi-layer fusion, training-time test); SGLang `python/sglang/srt/speculative/eagle_worker.py` |
-| §4 | `z-lab/dflash` (the drafter module: feature projection + RMSNorm, the per-layer context K/V, the FlexAttention training mask, the loss weights); DFlash paper §3 (method), Table 1 (Qwen3 results), Table 8 (block sizes at train and test time), Table 9 (KV injection vs input fusion), Table 13 (random anchors); Module 3 of this series for the masked-diffusion denoiser the block descends from |
+| §3 | `SafeAILab/EAGLE` `eagle/model/cnets1.py` (the EAGLE-1/2 drafter; `Model.forward`: `fc` on `cat(embeds, hidden)`, the opposite order of eq. 7, which only permutes the columns of $W_\text{fc}$; `cnets.py` is EAGLE-3), `eagle/train/main.py` (`vloss`/`ploss` weights); EAGLE-3 paper §3 (multi-layer fusion, training-time test); SGLang `python/sglang/srt/speculative/eagle_worker_v2.py` |
+| §4 | `z-lab/dflash` (the drafter module: feature projection + RMSNorm, the per-layer context K/V, the FlexAttention training mask, the loss weights); DFlash paper §3 (method), Table 1 (Qwen3 results), Table 8 (block sizes at train and test time), Table 9 (KV injection vs input fusion), Table 13 (random anchors); SGLang `python/sglang/srt/speculative/dflash_worker_v2.py` (the served version); Module 3 of this series for the masked-diffusion denoiser the block descends from |
 | §5 | vLLM docs "Speculative decoding" (how $\tau$ and acceptance are reported); SGLang docs "Speculative decoding" (EAGLE-3 and DFlash configuration) |
 
 ## Appendix B: extensions
@@ -894,7 +903,7 @@ directly; hence the whole sequence is a sample from the target.
 $\mathbb{E}[\tau] = (1 - 0.8^{9}) / 0.2 = (1 - 0.1342) / 0.2 = 4.33$ tokens per step for
 $\gamma = 8$ (ceiling $1 / 0.2 = 5$). Within 5% of the ceiling means $\alpha^{\gamma + 1} \le 0.05$,
 i.e. $\gamma + 1 \ge \ln 0.05 / \ln 0.8 = 13.4$, so $\gamma = 13$ ($\mathbb{E}[\tau] = 4.78$; at
-$\gamma = 12$ it is 4.73, 5.4% short). Drafting past ~12 tokens at $\alpha = 0.8$ buys nothing,
+$\gamma = 12$ it is 4.73, 5.5% short). Drafting past ~12 tokens at $\alpha = 0.8$ buys nothing,
 which is why block 16 is the paper's sweet spot and block 32 is not.
 
 </details>
@@ -934,7 +943,7 @@ predict; the remainder is the projection of target features, the block's attenti
 context, the LM head over 16 positions ($16 \times 4096 \times 151{,}936 \approx 10^{10}$ MACs,
 compute-bound), and Python / launch overhead that the plain step amortises over fewer kernels.
 For a $6\times$ speedup at the same costs the drafter would need $\tau = 6 \times 1.335 = 8.0$
-tokens per step, i.e. $\alpha \approx 0.89$ in eq. 3 at $\gamma = 15$ against the 0.85 the
+tokens per step, i.e. $\alpha \approx 0.90$ in eq. 3 at $\gamma = 15$ against the 0.86 the
 reported $\tau$ implies.
 
 </details>
@@ -955,7 +964,7 @@ parameters and ten times the FLOPs it moves 37% fewer bytes and finishes in 0.58
 paid in weight reads per *forward*, not per token, and a deeper drafter that produces its whole
 block in one forward is cheaper per draft than a shallow one that produces its drafts one at a
 time (and the FLOPs it adds are three orders of magnitude below the bandwidth time). This is
-the arithmetic behind Figure 2 and behind the paper's choice of five layers over one.
+the arithmetic behind Figure 3 and behind the paper's choice of five layers over one.
 
 </details>
 
@@ -975,8 +984,8 @@ the arithmetic behind Figure 2 and behind the paper's choice of five layers over
 12. S. Nie et al. *Large Language Diffusion Models.* arXiv:2502.09992, 2025. https://arxiv.org/abs/2502.09992
 13. S. S. Sahoo et al. *Simple and Effective Masked Diffusion Language Models.* NeurIPS 2024. arXiv:2406.07524. https://arxiv.org/abs/2406.07524
 14. H. Xia et al. *Unlocking Efficiency in Large Language Model Inference: A Comprehensive Survey of Speculative Decoding.* Findings of ACL 2024. arXiv:2401.07851. https://arxiv.org/abs/2401.07851
-15. vLLM project. *Speculative Decoding* (documentation). https://docs.vllm.ai/en/latest/features/spec_decode.html
-16. SGLang project. *Speculative Decoding* (documentation). https://docs.sglang.ai/advanced_features/speculative_decoding.html
+15. vLLM project. *Speculative Decoding* (documentation). https://docs.vllm.ai/en/latest/features/speculative_decoding/
+16. SGLang project. *Speculative Decoding* (documentation). https://docs.sglang.io/advanced_features/speculative_decoding.html
 17. J. Zhang et al. *Draft & Verify: Lossless Large Language Model Acceleration via Self-Speculative Decoding.* ACL 2024. arXiv:2309.08168. https://arxiv.org/abs/2309.08168
 18. F. Gloeckle, B. Y. Idrissi, B. Rozière, D. Lopez-Paz, G. Synnaeve. *Better & Faster Large Language Models via Multi-token Prediction.* ICML 2024. arXiv:2404.19737. https://arxiv.org/abs/2404.19737
 19. Qwen Team. *Qwen3 Technical Report.* arXiv:2505.09388, 2025. https://arxiv.org/abs/2505.09388

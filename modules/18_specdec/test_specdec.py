@@ -1,7 +1,7 @@
 """Tests for the speculative-decoding module (modules/18_specdec/README.md).
 
 Select the implementation with ``SPECDEC_IMPL=reference|skeleton`` (default reference):
-    SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample"
+    SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau"
 The target model always comes from ``nano_everything.core.modules``. Everything runs on CPU
 in well under a minute at toy sizes (d_model 64, 4 heads, 2 layers, vocab 97); the tests
 marked ``released`` additionally use the released checkpoints under ``data/specdec/ckpt/``

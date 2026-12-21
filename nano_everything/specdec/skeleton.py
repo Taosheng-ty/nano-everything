@@ -264,7 +264,7 @@ def residual_distribution(p: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
 
     When the draft token ``x ~ q`` is rejected (with probability ``1 − min(1, p(x)/q(x))``),
     sampling the replacement from ``p'(x) = max(0, p(x) − q(x)) / Σ max(0, p − q)`` makes the
-    accepted-or-replaced token exactly ``p``-distributed (Leviathan et al. 2023, Appendix A).
+    accepted-or-replaced token exactly ``p``-distributed (Leviathan et al. 2023, Appendix A.1).
     Falls back to ``p`` itself when ``p == q`` (the residual would be all zeros).
 
     Args:
@@ -283,13 +283,13 @@ def residual_distribution(p: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
     #   1. ``r = (p - q).clamp_min(0)``.
     #   2. ``z = r.sum()``; if ``z <= 0`` return ``p``.
     #   3. Return ``r / z``.
-    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
 
 def speculative_accept(target_probs: torch.Tensor, draft_tokens: torch.Tensor, draft_probs: torch.Tensor | None,
                        generator: torch.Generator | None = None) -> list[int]:
-    """Verify γ draft tokens against the target's distributions (Leviathan Alg. 1; Chen Alg. 1).
+    """Verify γ draft tokens against the target's distributions (Leviathan Alg. 1; Chen Alg. 2).
 
     For ``j = 0 … γ − 1`` with ``x = draft_tokens[j]``, ``p = target_probs[j]``,
     ``q = draft_probs[j]``: accept ``x`` with probability ``min(1, p(x) / q(x))``; on the first
@@ -311,8 +311,9 @@ def speculative_accept(target_probs: torch.Tensor, draft_tokens: torch.Tensor, d
 
     Pitfalls:
         ``test_speculative_sampling_matches_target_distribution`` draws 20k samples and runs a
-        chi-square test on the first and second output tokens: accepting with ``p/q`` instead
-        of ``min(1, p/q)``, or re-sampling from ``p`` instead of the residual, both fail it.
+        chi-square test on the first and second output tokens: accepting with probability
+        ``p(x)`` alone (ignoring ``q``), accepting every draft the target gives non-zero
+        probability, or re-sampling from ``p`` instead of the residual, all fail it.
     """
     # TODO — Problem (specsample), §1, 5 points. Steps:
     #   1. Loop over the drafts; ``q_x = draft_probs[j, x]`` (1.0 when ``draft_probs`` is None).
@@ -320,7 +321,7 @@ def speculative_accept(target_probs: torch.Tensor, draft_tokens: torch.Tensor, d
     #   3. On rejection: build ``q`` (the point mass ``one_hot(x)`` for a deterministic drafter),
     #   sample from ``residual_distribution(p, q)``, append, return.
     #   4. All accepted: sample from ``target_probs[γ]``, append, return.
-    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
 
@@ -347,7 +348,7 @@ def greedy_accept(target_logits: torch.Tensor, draft_tokens: torch.Tensor) -> li
     #   1. ``top = target_logits.argmax(-1)`` of shape ``(γ + 1,)``.
     #   2. ``n`` = number of leading positions with ``top[j] == draft_tokens[j]``.
     #   3. Return ``draft_tokens[:n].tolist() + [top[n]]``.
-    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
 
@@ -367,7 +368,7 @@ def expected_tau(alpha: float, gamma: int) -> float:
     # TODO — Problem (specsample), §1, 5 points. Steps:
     #   1. Handle ``alpha >= 1`` (return ``gamma + 1``).
     #   2. Return ``(1 - alpha ** (gamma + 1)) / (1 - alpha)``.
-    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
 
@@ -465,7 +466,7 @@ class DraftLMDrafter(Drafter):
         #   4. Extend ``self.cached`` with the committed and drafted tokens that are now in the
         #   cache (all of ``ids[n:]`` and the first γ − 1 drafts).
         #   5. Return the stacked tokens and probs.
-        # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+        # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
         raise NotImplementedError
 
 
@@ -537,7 +538,7 @@ def speculative_generate(target: CachedLM, drafter: Drafter, ids: torch.Tensor, 
     #   6. ``n = len(new) − 1``; trim ``new`` to the remaining budget; append ``new`` to ``ids``;
     #   ``bank.append(out, n + 1)``; ``cache.truncate(S − 1 + n + 1)``.
     #   7. Record the step (``gamma``, ``n``, the draft and the committed tokens); stop on EOS.
-    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "specsample or residual or accept or expected_tau or draft_lm or invariant or sampled"
+    # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
 
@@ -561,7 +562,7 @@ class ResBlock(nn.Module):
 
 
 class MedusaHeads(nn.Module):
-    """K Medusa heads on the target's final (normed) hidden state (Cai et al. 2024, §3.1.1).
+    """K Medusa heads on the target's final (normed) hidden state (Cai et al. 2024, §2.1.1).
 
     Head ``k`` (1-indexed) reads ``h_t`` — the vector from which the target's LM head predicts
     ``x_{t+1}`` — and predicts ``x_{t+1+k}``: one :class:`ResBlock` then a linear LM head of its
@@ -673,7 +674,7 @@ class MedusaDrafter(Drafter):
 
 
 class EagleDrafter(Drafter):
-    """EAGLE's one-layer drafter (Li et al. 2024, §3.2) with input fusion.
+    """EAGLE's one-layer drafter (Li et al. 2024, §3.1) with input fusion.
 
     At token position ``t`` the drafter receives ``[f_{t−1} ; e(x_t)]``: the target's
     *feature* at the previous position (the last layer's output before ``ln_final``) and the
@@ -758,7 +759,8 @@ class EagleDrafter(Drafter):
             The feature paired with a *drafted* token is the drafter's own output ``f̂``, not
             a target feature (none exists); mixing them up is the EAGLE-specific bug
             ``test_lossless_greedy_eagle`` would still pass (losslessness does not depend on
-            draft quality) but ``test_eagle_tau_beats_medusa`` would not.
+            draft quality) but ``test_released_lossless_and_tau_ordering`` (EAGLE's τ above
+            Medusa's on the released checkpoints) would not.
         """
         # TODO — Problem (eagle), §3, 4 points. Steps:
         #   1. ``n = _sync_prefix(self.cached, ids[1:], self.cache.truncate)``: cached pairs for
@@ -775,7 +777,7 @@ class EagleDrafter(Drafter):
 
 def eagle_loss(pred_feat: torch.Tensor, target_feat: torch.Tensor, logits: torch.Tensor, ids: torch.Tensor,
                w_feat: float = 1.0, w_token: float = 0.1) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """EAGLE's training loss (Li et al. 2024, §3.3): feature regression plus token classification.
+    """EAGLE's training loss (Li et al. 2024, §3.2): feature regression plus token classification.
 
     For input position ``t`` the drafter predicted ``f̂_t`` from ``[f_{t−1} ; e(x_t)]``; the
     regression target is the target's true feature ``f_t`` (Smooth-L1), and the classification
@@ -1141,7 +1143,7 @@ def count_parameters(module: nn.Module, trainable_only: bool = True) -> int:
 
 def speedup_model(tau: float, t_draft: float, t_verify: float, t_target: float) -> float:
     """The latency model of the handout: tokens per second of speculative decoding relative to
-    the plain loop, ``speedup = τ · T_target / (T_draft + T_verify)`` (eq. 12), where ``T_target``
+    the plain loop, ``speedup = τ · T_target / (T_draft + T_verify)`` (eq. 4), where ``T_target``
     is one plain decode step and ``T_draft + T_verify`` one speculative iteration."""
     return tau * t_target / (t_draft + t_verify)
 
