@@ -16,6 +16,7 @@ time per model is enough and the *comparison* between paradigms is what you lear
 
 from __future__ import annotations
 
+import abc
 import math
 from dataclasses import dataclass, field
 
@@ -38,9 +39,29 @@ DEFAULT_JEPA_CKPT = str(ckpt_path("jepa", "world_model.pt"))   # Module 7's rele
 
 
 def distance_map(env: BlockWorld, goal: tuple[int, int]) -> dict[tuple[int, int], int]:
-    """BFS distance from every reachable free cell to ``goal`` (the oracle's value
-    function). Moves are symmetric (a legal step can always be undone), so BFS outward
-    from the goal gives the distance *to* it."""
+    """BFS distance from every reachable free cell to ``goal``: the oracle's value function.
+
+    Moves are symmetric (a legal step can always be undone), so breadth-first search
+    *outward from the goal* gives the distance *to* it. Under the −1-per-step reward the
+    optimal return from a cell is ``-dist[cell]``, which is the return ``bfs_target_rtg``
+    asks the Decision Transformer for (§4).
+
+    Args:
+        env: the ``BlockWorld``; only ``env.transition(cell, a)`` is used.
+        goal: ``(row, col)`` of the goal cell.
+    Returns:
+        ``{cell: steps}`` for every cell reachable from ``goal`` with ``dist[goal] == 0``;
+        unreachable cells are absent.
+    Steps:
+        1. ``dist = {goal: 0}`` and ``frontier = [goal]`` (goal as a tuple).
+        2. While the frontier is non-empty, for every cell in it try the four moves ``1..4`` (not ``STAY``) through ``env.transition``.
+        3. A successor not yet in ``dist`` gets ``dist[cell] + 1`` and joins the next frontier.
+        4. Return ``dist`` when the frontier is exhausted.
+    Pitfalls:
+        A wall or border move returns the same cell, which is already in ``dist``, so no
+        special case is needed. ``test_distance_map_matches_bfs`` compares every value
+        against ``len(env.shortest_path(cell, goal))``.
+    """
     dist = {tuple(goal): 0}
     frontier = [tuple(goal)]
     while frontier:
@@ -57,13 +78,29 @@ def distance_map(env: BlockWorld, goal: tuple[int, int]) -> dict[tuple[int, int]
 
 def optimal_actions(env: BlockWorld, pos: tuple[int, int], goal: tuple[int, int],
                     dist: dict[tuple[int, int], int] | None = None) -> list[int]:
-    """ALL actions that strictly decrease BFS distance to ``goal`` (the multimodal expert).
+    """ALL actions that strictly decrease the BFS distance to ``goal``: the multimodal expert.
 
     ``BlockWorld.shortest_path`` breaks ties in a fixed order and so is unimodal; around a
-    wall two routes are often equally short, and this returns both first steps. Conventions:
-    at the goal (``pos == goal``) return ``[BlockWorld.STAY]`` (the expert parks there);
-    otherwise the list is non-empty, in action-id order, and never contains ``STAY``.
-    ``dist`` is an optional precomputed :func:`distance_map` for ``goal``.
+    wall two routes are often equally short, and this returns both first steps. The expert
+    inside ``collect_episodes`` samples uniformly from this list, which is what makes the
+    demonstrations multimodal (§3, §5).
+
+    Args:
+        env: the ``BlockWorld``.
+        pos: ``(row, col)`` of the agent.
+        goal: ``(row, col)`` of the goal.
+        dist: optional precomputed ``distance_map(env, goal)``; recomputed when ``None``.
+    Returns:
+        ``[BlockWorld.STAY]`` when ``pos == goal`` (the expert parks there); otherwise a
+        non-empty list of move ids in action-id order (``1..4``) that never contains ``STAY``.
+    Steps:
+        1. Normalise ``pos`` and ``goal`` to tuples; at the goal return ``[BlockWorld.STAY]``.
+        2. ``dist = dist or distance_map(env, goal)``; ``d = dist[pos]``.
+        3. Return every ``a in (1, 2, 3, 4)`` whose successor ``env.transition(pos, a)`` has distance exactly ``d - 1`` (treat a missing successor as infinitely far).
+    Pitfalls:
+        ``test_optimal_actions_is_multimodal_and_optimal`` requires that some pair returns
+        two actions and that every returned action is optimal; returning only BFS's first
+        move is unimodal and fails it.
     """
     pos, goal = tuple(pos), tuple(goal)
     if pos == goal:
@@ -117,19 +154,35 @@ def relabel_hindsight(episodes: list[Episode], rng: np.random.Generator, segment
     For each episode pick ``segments_per_episode`` windows ``[s, g]``: ``s ~ U{0..T-1}`` then
     ``g ~ U{s+1..T}`` (two ``rng.integers`` draws per window, in that order), truncated to
     ``g = s + max_len`` when the window is longer than ``max_len``. The goal image is
-    ``frames[g]``, the reward is −1 per step, so return-to-go at window step ``j`` is
-    ``-(n - j)`` for a window of ``n = g - s`` steps (``-n`` at the first step, ``-1`` at the
-    last). Returns padded arrays:
-      ``obs (N, L, 3, 64, 64) uint8``, ``goal (N, 3, 64, 64) uint8``, ``actions (N, L)``,
-      ``rtg (N, L) float32``, ``timesteps (N, L)``, ``mask (N, L) bool``,
-    where ``L = max_len`` (default: the longest segment), ``N = len(episodes) *
-    segments_per_episode``, row ``i`` holds ``obs[i, j] = frames[s + j]``, ``actions[i, j] =
-    actions[s + j]`` for ``j < n``, zeros after. **Timesteps are relative to the window start**
-    (``timesteps[i, :n] = 0..n-1``, not ``s..g-1``): the DT (§4) is trained on "steps since
-    the start of this attempt", and :class:`DTPolicy` feeds it the same thing at test time.
-    Every (obs_t, action_t) pair in a window is a valid example of "an action that
-    eventually reached this goal" — even the random-walk ones, which is exactly why return
-    conditioning matters (§4).
+    ``frames[g]``; the reward is −1 per step, so the return-to-go at window step ``j`` of a
+    window with ``n = g - s`` steps is ``-(n - j)`` (``-n`` at the first step, ``-1`` at the
+    last). **Timesteps are relative to the window start** (``0..n-1``, not ``s..g-1``): the
+    Decision Transformer (§4) is trained on "steps since the start of this attempt" and
+    :class:`DTPolicy` feeds it the same thing at test time. Every ``(obs_t, action_t)`` pair
+    in a window is a valid example of "an action that eventually reached this goal", even
+    the random-walk ones, which is exactly why return conditioning matters (§4).
+
+    Args:
+        episodes: list of :class:`Episode` with ``frames (T+1, 3, 64, 64) uint8``, ``actions (T,)``.
+        rng: ``numpy.random.Generator``; exactly two ``integers`` draws per window, ``s`` then ``g``.
+        segments_per_episode: windows drawn from each episode.
+        max_len: longest window ``L`` (``None``: the longest window drawn).
+    Returns:
+        dict of padded arrays with ``N = len(episodes) * segments_per_episode`` rows:
+        ``obs (N, L, 3, 64, 64) uint8``, ``goal (N, 3, 64, 64) uint8``, ``actions (N, L) int64``,
+        ``rtg (N, L) float32``, ``timesteps (N, L) int64``, ``mask (N, L) bool``; row ``i`` holds
+        ``obs[i, j] = frames[s + j]`` and ``actions[i, j] = actions[s + j]`` for ``j < n``, zeros after.
+    Steps:
+        1. For each episode (``T = len(ep.actions)``) and each of ``segments_per_episode`` windows: ``s = rng.integers(0, T)``, ``g = rng.integers(s + 1, T + 1)``; if ``max_len`` is set and ``g - s > max_len``, set ``g = s + max_len``; collect ``(ep, s, g)``.
+        2. ``L = max_len or max(g - s)``, ``N = len(rows)``; allocate zero arrays with the shapes and dtypes above.
+        3. For row ``i`` with ``n = g - s``: ``obs[i, :n] = ep.frames[s:g]``, ``goal[i] = ep.frames[g]``, ``actions[i, :n] = ep.actions[s:g]``.
+        4. ``rtg[i, :n] = -(n, n-1, ..., 1)``, ``timesteps[i, :n] = 0..n-1``, ``mask[i, :n] = True``.
+        5. Return the dict with keys ``obs, goal, actions, rtg, timesteps, mask``.
+    Pitfalls:
+        ``test_hindsight_relabel_rtg_and_mask`` checks the rtg column against ``-(n - j)``,
+        that padding is zero, that timesteps restart at 0, and that applying the window's
+        actions to its first frame lands on the goal frame (so ``goal`` must be ``frames[g]``,
+        not ``frames[g - 1]``).
     """
     rows = []
     for ep in episodes:
@@ -159,14 +212,20 @@ def relabel_hindsight(episodes: list[Episode], rng: np.random.Generator, segment
     return {"obs": obs, "goal": goal, "actions": actions, "rtg": rtg, "timesteps": timesteps, "mask": mask}
 
 
-class Policy:
-    """Interface every method implements: ``reset(obs, goal)`` then ``act(obs) -> int``."""
+class Policy(abc.ABC):
+    """Interface every method implements: ``reset(obs, goal)`` then ``act(obs) -> int``.
+
+    ``obs`` and ``goal`` are uint8 ``(3, 64, 64)`` frames straight from the environment;
+    ``act`` returns an action id in ``0..NUM_ACTIONS-1``. ``evaluate_policy`` is the only
+    caller and drives every policy through exactly this pair of methods."""
 
     def reset(self, obs: np.ndarray, goal: np.ndarray) -> None:
+        """Start an episode: ``obs`` is the first frame, ``goal`` the image of the goal cell."""
         pass
 
+    @abc.abstractmethod
     def act(self, obs: np.ndarray) -> int:
-        raise NotImplementedError
+        """Return the next action id for the current frame ``obs``."""
 
 
 class RandomPolicy(Policy):
@@ -213,17 +272,35 @@ class EvalResult:
 
 
 def evaluate_policy(policy: Policy, env: BlockWorld, pairs, budget_ratio: float = 2.0, min_budget: int = 4) -> EvalResult:
-    """Run ``policy`` on every pair; success = reaching the goal within
-    ``budget = max(min_budget, ceil(budget_ratio * BFS length))`` steps.
+    """The evaluation protocol: run ``policy`` on every pair; success = goal reached within
+    ``budget = max(min_budget, ceil(budget_ratio * BFS length))`` actions.
 
-    Per pair: ``env.reset(pos=start, goal=goal)``, ``policy.reset(first_obs, render(goal))``,
-    then ``act`` / ``step`` until the goal is reached or ``budget`` actions have been taken.
     A policy that would arrive on step ``budget + 1`` is a failure (the loop stops at
-    ``steps == budget``); arriving on step ``budget`` exactly is a success. Returns
-    :class:`EvalResult` with ``success_rate``, ``mean_length_ratio`` (steps / BFS length over
-    the successful pairs, ``nan`` if none), ``num_pairs`` and ``details``: one dict per pair
-    with keys ``start, goal, opt`` (BFS length), ``steps`` (actions taken, ``<= budget``) and
-    ``success`` (bool)."""
+    ``steps == budget``); arriving on step ``budget`` exactly is a success. The policy only
+    ever sees frames: the goal is handed over as ``env.render(goal)``, never as coordinates.
+
+    Args:
+        policy: a :class:`Policy` (``reset(obs, goal)``, ``act(obs) -> int``).
+        env: the ``BlockWorld``; ``reset(pos, goal)``, ``step``, ``render`` and ``shortest_path`` are used.
+        pairs: list of ``((start_row, start_col), (goal_row, goal_col))``.
+        budget_ratio: multiple of the BFS length allowed (2.0 in every table of the handout).
+        min_budget: floor on the budget (4), so very short pairs are not graded on one slip.
+    Returns:
+        :class:`EvalResult` with ``success_rate``, ``mean_length_ratio`` (steps / BFS length over
+        the successful pairs, ``nan`` if none), ``num_pairs`` and ``details``: one dict per pair
+        with keys ``start, goal, opt`` (BFS length), ``steps`` (actions taken, ``<= budget``) and
+        ``success`` (bool).
+    Steps:
+        1. For each ``(start, goal)``: ``opt = len(env.shortest_path(start, goal))`` and ``budget = max(min_budget, ceil(budget_ratio * opt))``.
+        2. ``obs = env.reset(pos=start, goal=goal)``; ``policy.reset(obs, env.render(goal))``; ``reached = env.pos == goal``.
+        3. While not ``reached`` and ``steps < budget``: ``a = policy.act(obs)``, ``obs, _ = env.step(a)``, ``steps += 1``, ``reached = env.pos == goal``.
+        4. Count the success; on success append ``steps / opt`` to the ratios; append the details dict.
+        5. Return ``EvalResult(successes / len(pairs), mean(ratios) or nan, len(pairs), details)``.
+    Pitfalls:
+        ``test_evaluation_protocol_budget_off_by_one`` places a scripted arrival on step
+        ``budget`` (must count) and ``budget + 1`` (must not), checks ``steps`` never exceeds
+        the budget, and that ``budget_ratio=1.0`` on a 3-step pair still allows 4 actions.
+    """
     succ, ratios, details = 0, [], []
     for start, goal in pairs:
         opt = len(env.shortest_path(start, goal))
@@ -267,6 +344,21 @@ class ImageEncoder(nn.Module):
         self.d = d
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Encode a batch of frames into one vector each.
+
+        Args:
+            x: ``(N, 3, 64, 64)`` floats in ``[0, 1]`` (from ``to_tensor``).
+        Returns:
+            ``(N, d)`` features.
+        Steps:
+            1. ``conv1`` (8×8, stride 8) then GELU: ``(N, 32, 8, 8)``, one vector per grid cell.
+            2. ``conv2`` (3×3, padding 1) then GELU: neighbouring cells mixed, still ``(N, 32, 8, 8)``.
+            3. Flatten to ``(N, 2048)`` and apply ``fc`` → ``(N, d)``.
+        Pitfalls:
+            ``test_encoder_and_bc_shapes`` only checks shapes, but every later section trains
+            this encoder from its own loss, so a missing non-linearity shows up as a weak row
+            in the results table rather than as a failing test.
+        """
         h = F.gelu(self.conv1(x))
         h = F.gelu(self.conv2(h))
         return self.fc(h.flatten(1))
@@ -289,21 +381,68 @@ class BCPolicyNet(nn.Module):
         self.head = nn.Sequential(nn.Linear(2 * d, 256), nn.GELU(), nn.Linear(256, chunk * NUM_ACTIONS))
 
     def forward(self, obs: torch.Tensor, goal: torch.Tensor) -> torch.Tensor:
+        """Logits for the next ``chunk`` actions given the current frame and the goal frame.
+
+        Args:
+            obs: ``(N, 3, 64, 64)`` floats, the current observation.
+            goal: ``(N, 3, 64, 64)`` floats, the goal image (the same encoder reads both).
+        Returns:
+            ``(N, chunk, A)`` logits; ``[:, k]`` is the head for the action ``k`` steps ahead.
+        Steps:
+            1. ``h = cat([self.enc(obs), self.enc(goal)], -1)`` → ``(N, 2d)``.
+            2. ``self.head(h).view(N, chunk, A)``.
+        """
         h = torch.cat([self.enc(obs), self.enc(goal)], dim=-1)
         return self.head(h).view(obs.shape[0], self.chunk, NUM_ACTIONS)
 
 
 def bc_loss(net: BCPolicyNet, obs: torch.Tensor, goal: torch.Tensor, action_chunk: torch.Tensor,
             chunk_mask: torch.Tensor) -> torch.Tensor:
-    """Cross-entropy over the valid steps of each chunk. ``action_chunk, chunk_mask: (N, chunk)``."""
+    """Masked cross-entropy over the valid steps of each action chunk (eq. 3 of the handout).
+
+    Args:
+        net: a :class:`BCPolicyNet`.
+        obs: ``(N, 3, 64, 64)`` floats.
+        goal: ``(N, 3, 64, 64)`` floats.
+        action_chunk: ``(N, chunk)`` int64 targets, zeros past the window end.
+        chunk_mask: ``(N, chunk)`` bool, ``True`` where the target is real.
+    Returns:
+        scalar: the sum of per-position cross-entropies over valid positions divided by the
+        number of valid positions (``clamp_min(1)`` guards an all-padding batch).
+    Steps:
+        1. ``logits = net(obs, goal)`` → ``(N, chunk, A)``.
+        2. ``ce = cross_entropy(logits.reshape(-1, A), action_chunk.reshape(-1), reduction="none")``.
+        3. Return ``(ce * chunk_mask.reshape(-1)).sum() / chunk_mask.sum().clamp_min(1)``.
+    Pitfalls:
+        ``test_bc_loss_masks_padded_chunk_steps`` changes every padded target and requires
+        the loss not to move, and compares the masked value with a plain cross-entropy over
+        the valid positions (so the denominator is the *count of valid positions*, not ``N``).
+    """
     logits = net(obs, goal)
     ce = F.cross_entropy(logits.reshape(-1, NUM_ACTIONS), action_chunk.reshape(-1), reduction="none")
     return (ce * chunk_mask.reshape(-1)).sum() / chunk_mask.sum().clamp_min(1)
 
 
 def make_chunks(data: dict[str, np.ndarray], chunk: int) -> dict[str, np.ndarray]:
-    """From the hindsight dataset, every valid ``(obs_t, goal, actions[t:t+chunk])`` with
-    a mask for steps that run past the segment end."""
+    """The chunked view of the hindsight dataset: every valid ``(obs_t, goal, actions[t:t+chunk])``
+    with a mask for the steps that run past the window end.
+
+    Args:
+        data: the dict returned by :func:`relabel_hindsight` (``obs (N, L, 3, 64, 64)``,
+            ``goal (N, 3, 64, 64)``, ``actions (N, L)``, ``mask (N, L)``).
+    Returns:
+        dict with ``M = mask.sum()`` rows: ``obs (M, 3, 64, 64) uint8``, ``goal (M, 3, 64, 64) uint8``,
+        ``actions (M, chunk) int64`` and ``mask (M, chunk) bool``; a chunk that starts at the last
+        valid step of its window has exactly one ``True``.
+    Steps:
+        1. ``N, L = actions.shape``; for each row ``i`` let ``n = mask[i].sum()``.
+        2. For each valid ``t < n`` append ``obs[i, t]`` and ``goal[i]``.
+        3. ``k = min(chunk, n - t)``; ``a = zeros(chunk)`` with ``a[:k] = actions[i, t:t + k]``; ``m = zeros(chunk, bool)`` with ``m[:k] = True``.
+        4. Stack the four lists and return ``{"obs", "goal", "actions", "mask"}``.
+    Pitfalls:
+        ``test_make_chunks_pads_past_segment_end`` requires exactly ``mask.sum()`` rows and
+        at least one row with a single valid step.
+    """
     obs, acts, mask, goal = data["obs"], data["actions"], data["mask"], data["goal"]
     obs_l, goal_l, act_l, mask_l = [], [], [], []
     N, L = acts.shape
@@ -379,6 +518,35 @@ class DecisionTransformer(nn.Module):
         self.context = context
 
     def forward(self, goal, rtg, states, actions, timesteps):
+        """Action logits for every step of a ``(return, state, action)`` trajectory window.
+
+        Sequence: the goal token, then ``[rtg_t, state_t, action_t]`` for ``t = 0..K-1``, so the
+        token of kind ``j ∈ {0, 1, 2}`` at step ``t`` sits at flat position ``1 + 3t + j`` and the
+        state token at ``2 + 3t`` (eq. 6 of the handout). The causal mask lets ``state_t`` see
+        ``goal, rtg_0, s_0, a_0, ..., rtg_t, s_t`` and nothing later, so its output is the
+        right place to read ``a_t`` from.
+
+        Args:
+            goal: ``(N, 3, 64, 64)`` floats, the goal image.
+            rtg: ``(N, K)`` float32 return-to-go per step.
+            states: ``(N, K, 3, 64, 64)`` floats, one frame per step.
+            actions: ``(N, K)`` int64 in ``0..NUM_ACTIONS`` (``NUM_ACTIONS`` = "no action yet").
+            timesteps: ``(N, K)`` int64 in ``0..max_timestep``, window-relative.
+        Returns:
+            ``(N, K, A)`` logits, ``[:, t]`` predicting ``action_t``.
+        Steps:
+            1. ``N, K = rtg.shape``; encode every state at once: ``self.enc(states.flatten(0, 1)).view(N, K, d)``.
+            2. Goal token ``g = self.goal_proj(self.enc(goal))[:, None]`` → ``(N, 1, d)``.
+            3. ``te = self.time_emb(timesteps)``; ``r = self.rtg_emb(rtg[..., None]) + te``, ``s = s + te``, ``a = self.act_emb(actions) + te``.
+            4. Interleave ``torch.stack([r, s, a], dim=2).reshape(N, 3K, d)`` and prepend ``g`` → ``(N, 1 + 3K, d)``.
+            5. ``pos = arange(1 + 3K)``; ``x = blk(x, pos)`` for every block (causal mask and RoPE live inside), then ``self.ln``.
+            6. Read the state tokens ``x[:, 2::3][:, :K]`` and apply ``self.head`` → ``(N, K, A)``.
+        Pitfalls:
+            ``x[:, 1::3]`` reads the *return* tokens, which have not seen ``s_t``:
+            ``test_dt_logits_read_the_current_state`` changes ``s_2`` and requires ``logits_2``
+            to move. ``test_dt_forward_shape_and_causality`` changes ``a_2`` and requires
+            ``logits_0..2`` to stay put while later steps move.
+        """
         N, K = rtg.shape
         s_emb = self.enc(states.flatten(0, 1)).view(N, K, self.d)
         g_emb = self.goal_proj(self.enc(goal))[:, None]                 # (N, 1, d)
@@ -400,9 +568,25 @@ class DecisionTransformer(nn.Module):
 
 
 def dt_loss(model: DecisionTransformer, batch: dict[str, torch.Tensor]) -> torch.Tensor:
-    """Masked cross-entropy on action predictions. ``batch['actions']`` are the targets;
-    the action *inputs* are the same actions (teacher forcing — the causal mask hides
-    action_t from state_t's prediction)."""
+    """Masked cross-entropy on the Decision Transformer's action predictions (eq. 7).
+
+    ``batch["actions"]`` are both the inputs and the targets (teacher forcing: the causal
+    mask hides ``action_t`` from the state token that predicts it).
+
+    Args:
+        model: a :class:`DecisionTransformer`.
+        batch: dict with ``goal (N, 3, 64, 64)``, ``obs (N, K, 3, 64, 64)``, ``rtg (N, K)``,
+            ``actions (N, K)``, ``timesteps (N, K)`` and ``mask (N, K)`` bool.
+    Returns:
+        scalar: cross-entropy summed over valid ``(sample, step)`` positions divided by their count.
+    Steps:
+        1. ``logits = model(batch["goal"], batch["rtg"], batch["obs"], batch["actions"], batch["timesteps"])``.
+        2. ``ce = cross_entropy(logits.reshape(-1, A), actions.reshape(-1), reduction="none")``.
+        3. ``m = mask.reshape(-1).float()``; return ``(ce * m).sum() / m.sum().clamp_min(1)``.
+    Pitfalls:
+        ``test_dt_loss_masks_padding`` changes the targets at masked steps (and therefore the
+        action *inputs* after them) and requires the loss to be unchanged.
+    """
     logits = model(batch["goal"], batch["rtg"], batch["obs"], batch["actions"], batch["timesteps"])
     ce = F.cross_entropy(logits.reshape(-1, NUM_ACTIONS), batch["actions"].reshape(-1), reduction="none")
     m = batch["mask"].reshape(-1).float()
@@ -436,6 +620,19 @@ class DTPolicy(Policy):
         self.greedy = greedy
 
     def reset(self, obs, goal):
+        """Start an episode: store the goal image and the initial target return.
+
+        Args:
+            obs: ``(3, 64, 64)`` uint8 first frame (only passed to ``target_rtg_fn``).
+            goal: ``(3, 64, 64)`` uint8 goal image.
+        Returns:
+            ``None``; sets ``self.goal (1, 3, 64, 64)`` float, ``self.rtg0``, empty
+            ``self.states / self.actions / self.rtgs`` lists and ``self.t = 0``.
+        Steps:
+            1. ``self.goal = to_tensor(goal[None], self.device)``.
+            2. ``self.rtg0 = float(self.target_rtg_fn(obs, goal))``.
+            3. Empty the three history lists and set ``self.t = 0``.
+        """
         self.goal = to_tensor(goal[None], self.device)
         self.rtg0 = float(self.target_rtg_fn(obs, goal))
         self.states, self.actions, self.rtgs = [], [], []
@@ -443,6 +640,25 @@ class DTPolicy(Policy):
 
     @torch.no_grad()
     def act(self, obs):
+        """One decision: append the frame, build the last-``K``-steps window and read the last logits.
+
+        Args:
+            obs: ``(3, 64, 64)`` uint8 current frame.
+        Returns:
+            ``int`` action id; also appends it to ``self.actions`` and increments ``self.t``.
+        Steps:
+            1. Append ``obs`` to ``self.states`` and ``self.rtg0 + self.t`` to ``self.rtgs`` (reward −1 consumed per step, so the remaining return rises by one).
+            2. ``K = self.model.context``; ``st = to_tensor(stack(states[-K:])[None])`` → ``(1, n, 3, 64, 64)``; ``rt = tensor([rtgs[-K:]])`` float32 → ``(1, n)``.
+            3. Action inputs: the last ``K - 1`` actions taken plus the placeholder ``NUM_ACTIONS``, trimmed to the last ``n`` → ``(1, n)``.
+            4. Timesteps ``arange(n)[None]`` clamped to ``time_emb.num_embeddings - 1`` (window-relative, never the absolute episode step).
+            5. ``logits = self.model(self.goal, rt, st, at, ts)[0, -1]``; argmax when ``greedy`` else ``multinomial(softmax)``.
+            6. Append the action, ``self.t += 1``, return it.
+        Pitfalls:
+            ``test_dt_policy_rtg_bookkeeping`` hooks the model and checks, after six steps
+            with ``context=4``: ``self.rtgs == [-3, -2, -1, 0, 1, 2]``, the fed timesteps are
+            ``[0, 1, 2, 3]`` (not ``[2, 3, 4, 5]``), the last action input is the placeholder,
+            and the fed rtg window is the matching slice ``[-1, 0, 1, 2]``.
+        """
         self.states.append(obs)
         self.rtgs.append(self.rtg0 + self.t)         # reward -1 per step consumed
         K = self.model.context
@@ -489,6 +705,19 @@ class FlowPolicyNet(nn.Module):
         return torch.cat([ang.sin(), ang.cos()], dim=-1)
 
     def forward(self, x_t, t, obs, goal):
+        """The velocity ``v(x_t, t | obs, goal)`` of eq. 8.
+
+        Args:
+            x_t: ``(N, chunk, A)`` the noisy relaxed action chunk.
+            t: ``(N,)`` flow time in ``[0, 1]`` (0 = data, 1 = noise).
+            obs: ``(N, 3, 64, 64)`` floats.
+            goal: ``(N, 3, 64, 64)`` floats.
+        Returns:
+            ``(N, chunk, A)`` predicted velocity, same shape as ``x_t``.
+        Steps:
+            1. ``h = cat([x_t.flatten(1), self.enc(obs), self.enc(goal), self.time_embedding(t)], -1)`` → ``(N, chunk·A + 2d + 64)``.
+            2. ``self.net(h).view(N, chunk, A)``.
+        """
         h = torch.cat([x_t.flatten(1), self.enc(obs), self.enc(goal), self.time_embedding(t)], dim=-1)
         return self.net(h).view(x_t.shape[0], self.chunk, NUM_ACTIONS)
 
@@ -499,17 +728,36 @@ def actions_to_continuous(actions: torch.Tensor, scale: float = 1.0) -> torch.Te
 
 
 def flow_loss(net: FlowPolicyNet, obs, goal, actions, chunk_mask, generator=None) -> torch.Tensor:
-    """Rectified-flow loss on one-hot-relaxed action chunks.
+    """Rectified-flow (flow-matching) loss on one-hot-relaxed action chunks (eqs. 8–9).
 
     Direction convention (shared with :func:`flow_sample`): ``t = 0`` is data, ``t = 1`` is
     noise, ``x_t = (1 − t) · x_0 + t · ε`` and the regression target is the constant velocity
-    of that straight path, ``dx_t/dt = ε − x_0``. Draw order from ``generator`` (so a test can
-    replay it): first ``ε = randn(x_0.shape)``, then ``t = rand(N)`` (one ``t`` per sample,
-    broadcast over the chunk). Loss = per-step MSE over the ``A`` action logits, averaged
-    over the valid ``(sample, chunk step)`` entries of ``chunk_mask``.
+    of that straight path, ``dx_t/dt = ε − x_0``. The interpolation and target are π0's; π0
+    draws ``t ~ Beta(1.5, 1)`` (more weight near the noise end) where we draw ``t ~ U(0, 1)``
+    so the replay test stays exact.
 
-    The interpolation and target are π0's; π0 draws ``t ~ Beta(1.5, 1)`` (more weight near
-    the noise end) where we draw ``t ~ U(0, 1)`` so the replay test stays exact."""
+    Args:
+        net: a :class:`FlowPolicyNet` (or any ``forward(x_t, t, obs, goal)``).
+        obs: ``(N, 3, 64, 64)`` floats.
+        goal: ``(N, 3, 64, 64)`` floats.
+        actions: ``(N, chunk)`` int64 targets.
+        chunk_mask: ``(N, chunk)`` bool, ``True`` where the step is real.
+        generator: optional ``torch.Generator``; the draw order below is part of the spec.
+    Returns:
+        scalar: per-step MSE over the ``A`` coordinates, averaged over the valid ``(sample, step)`` entries.
+    Steps:
+        1. ``x0 = actions_to_continuous(actions)`` → ``(N, chunk, A)`` in ``{-1, +1}``.
+        2. ``eps = randn(x0.shape, generator=generator)``, **then** ``t = rand(N, generator=generator)`` (one ``t`` per sample).
+        3. ``x_t = (1 - t)[:, None, None] * x0 + t[:, None, None] * eps``.
+        4. ``v = net(x_t, t, obs, goal)``.
+        5. ``err = ((v - (eps - x0)) ** 2).mean(-1)`` → ``(N, chunk)``.
+        6. Return ``(err * chunk_mask).sum() / chunk_mask.sum().clamp_min(1)``.
+    Pitfalls:
+        ``test_flow_loss_is_zero_for_the_true_velocity_and_masks_padding`` replays the two
+        draws from the same seed, checks the exact ``x_t`` the net received, requires loss
+        ``< 1e-10`` for the true velocity (a flipped target ``x0 − ε`` or the reverse
+        interpolation fails) and that an error at a padded chunk step does not count.
+    """
     x0 = actions_to_continuous(actions)
     eps = torch.randn(x0.shape, device=x0.device, generator=generator)
     t = torch.rand(x0.shape[0], device=x0.device, generator=generator)
@@ -521,14 +769,31 @@ def flow_loss(net: FlowPolicyNet, obs, goal, actions, chunk_mask, generator=None
 
 @torch.no_grad()
 def flow_sample(net: FlowPolicyNet, obs, goal, steps: int = 16, generator=None) -> torch.Tensor:
-    """Euler integration of the learned velocity from ``t = 1`` (noise) to ``t = 0`` (data).
+    """Euler integration of the learned velocity from ``t = 1`` (noise) to ``t = 0`` (data), eq. 10.
 
-    Start from ``x = randn(N, chunk, A)`` (drawn from ``generator``), then for
-    ``i = 0..steps-1``: ``t_i = 1 − i/steps``, ``x ← x − (1/steps) · v(x, t_i | obs, goal)``.
-    The minus sign is the direction convention of :func:`flow_loss` (``v ≈ ε − x_0`` points
-    from data to noise, so we step against it). With the exact velocity a single step from
-    any noise lands on ``x_0``. Returns ``(N, chunk, A)`` continuous actions (argmax over
-    ``A`` gives the discrete chunk)."""
+    The minus sign is the direction convention of :func:`flow_loss`: ``v ≈ ε − x_0`` points
+    from data to noise, so the sampler steps against it. With the exact velocity a single
+    step from any noise lands on ``x_0``.
+
+    Args:
+        net: a :class:`FlowPolicyNet` (``net.chunk`` gives the chunk length).
+        obs: ``(N, 3, 64, 64)`` floats.
+        goal: ``(N, 3, 64, 64)`` floats.
+        steps: number of Euler steps (1, 4 and 16 in the results table).
+        generator: optional ``torch.Generator`` for the initial noise.
+    Returns:
+        ``(N, chunk, A)`` continuous actions; ``argmax(-1)`` gives the discrete chunk.
+    Steps:
+        1. ``x = randn(N, net.chunk, A, device=obs.device, generator=generator)``; ``dt = 1 / steps``.
+        2. For ``i in range(steps)``: ``t = full((N,), 1 - i * dt)``.
+        3. ``v = net(x, t, obs, goal)``; ``x = x - dt * v``.
+        4. Return ``x``.
+    Pitfalls:
+        ``test_flow_sample_one_step_with_true_velocity_lands_on_x0`` feeds a net returning
+        ``x_t − x_0`` and requires one step from ``t = 1`` to land on ``x_0`` (integrating the
+        other way gives ``2x_1 − x_0``); ``test_flow_sample_starts_from_generator_noise``
+        pins the initial draw to ``randn(N, chunk, A)`` from ``generator``.
+    """
     N = obs.shape[0]
     x = torch.randn(N, net.chunk, NUM_ACTIONS, device=obs.device, generator=generator)
     dt = 1.0 / steps
@@ -544,16 +809,18 @@ def flow_sample(net: FlowPolicyNet, obs, goal, steps: int = 16, generator=None) 
 # --------------------------------------------------------------------------- #
 
 
-class WorldModel:
+class WorldModel(abc.ABC):
     """Interface the planner needs: ``encode(frames_uint8 (N,3,64,64)) -> (N, d)`` and
-    ``predict(z (N,d), a (N,) long) -> (N, d)``. The JEPA track's checkpoint exposes the
-    same two methods."""
+    ``predict(z (N,d), a (N,) long) -> (N, d)``. Module 7's checkpoint exposes the same two
+    methods (through :class:`TokenLatentAdapter`)."""
 
+    @abc.abstractmethod
     def encode(self, frames: np.ndarray | torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError
+        """``(N, 3, 64, 64)`` uint8 frames → ``(N, d)`` latents."""
 
+    @abc.abstractmethod
     def predict(self, z: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError
+        """``(N, d)`` latents and ``(N,)`` action ids → ``(N, d)`` next latents."""
 
 
 class OracleWorldModel(WorldModel):
@@ -641,25 +908,62 @@ class LatentDynamicsModel(nn.Module, WorldModel):
         return F.normalize(z, dim=-1) * math.sqrt(self.d)
 
     def encode(self, frames):
+        """Frames → unit-norm latents (scaled by ``√d``).
+
+        Args:
+            frames: ``(N, 3, 64, 64)`` uint8 array or tensor, or an already-float tensor in ``[0, 1]``.
+        Returns:
+            ``(N, d)`` latents with ``‖z‖ = √d``.
+        Steps:
+            1. If ``frames`` is not a tensor or is uint8, ``x = to_tensor(frames, device)`` with the module's device; otherwise use it as is.
+            2. Return ``self._normalize(self.enc(x))``.
+        """
         x = to_tensor(frames, next(self.parameters()).device) if not torch.is_tensor(frames) or frames.dtype == torch.uint8 else frames
         return self._normalize(self.enc(x))
 
     def predict(self, z, a):
+        """One step of latent dynamics, ``z' = normalize(z + f([z; e(a)]))`` (eq. 11).
+
+        Args:
+            z: ``(N, d)`` latents.
+            a: ``(N,)`` int64 action ids.
+        Returns:
+            ``(N, d)`` predicted next latents, re-normalised like ``encode``.
+        Steps:
+            1. ``h = cat([z, self.act_emb(a)], -1)`` → ``(N, 2d)``.
+            2. Return ``self._normalize(z + self.dyn(h))`` (residual, so ``STAY`` starts out as the identity).
+        """
         return self._normalize(z + self.dyn(torch.cat([z, self.act_emb(a)], dim=-1)))   # residual: STAY ≈ identity
 
     def decode(self, z):
+        """``(N, d)`` latents → ``(N, 3, 64, 64)`` pixel reconstruction (the anti-collapse term)."""
         return self.dec_conv(self.dec(z).view(-1, 32, 8, 8))
 
     def loss(self, obs, actions, next_obs):
-        """Returns ``(total, parts)`` with ``parts = {"recon": float, "latent": float}``.
+        """Reconstruction plus latent-consistency loss of eq. 12.
 
-        ``recon`` = pixel MSE of ``decode(z)`` vs ``obs`` plus ``decode(predict(z, a))`` vs
-        ``next_obs`` (both terms train the encoder and decoder; the second also trains the
-        dynamics through the decoder). ``latent`` = MSE between the predicted next latent and
-        the encoded next frame, with the **target detached** (``z_next.detach()``, so the
-        dynamics chases the encoder and not the reverse — the collapse guard is the decoder,
-        not a stop-gradient) and **divided by ``d``** so that it is a per-coordinate scale
-        comparable with the pixel MSE. ``total = recon + latent``."""
+        ``recon`` trains the encoder and decoder (and the dynamics, through the decoder);
+        ``latent`` makes the dynamics chase the encoder, with the **target detached** (the
+        collapse guard is the decoder, not a stop-gradient) and **divided by ``d``** so it is
+        a per-coordinate scale comparable with the pixel MSE.
+
+        Args:
+            obs: ``(N, 3, 64, 64)`` floats.
+            actions: ``(N,)`` int64.
+            next_obs: ``(N, 3, 64, 64)`` floats.
+        Returns:
+            ``(total, parts)`` with ``total = recon + latent`` a scalar tensor and
+            ``parts = {"recon": float, "latent": float}``.
+        Steps:
+            1. ``z = normalize(enc(obs))``, ``z_next = normalize(enc(next_obs))``, ``z_pred = predict(z, actions)``.
+            2. ``recon = mse(decode(z), obs) + mse(decode(z_pred), next_obs)``.
+            3. ``latent = mse(z_pred, z_next.detach()) / d``.
+            4. Return ``recon + latent`` and the two floats.
+        Pitfalls:
+            ``test_latent_dynamics_model_learns_one_step_dynamics`` trains 600 CPU steps and
+            needs one-step nearest-neighbour accuracy above 0.5 (the "``z' = z``" model scores
+            0.42); without the detach the encoder can drift toward the prediction instead.
+        """
         z = self._normalize(self.enc(obs))
         z_next = self._normalize(self.enc(next_obs))
         z_pred = self.predict(z, actions)
@@ -671,14 +975,38 @@ class LatentDynamicsModel(nn.Module, WorldModel):
 @torch.no_grad()
 def cem_plan(wm: WorldModel, z0: torch.Tensor, z_goal: torch.Tensor, horizon: int = 8, num_samples: int = 256,
              elites: int = 32, iters: int = 5, generator: torch.Generator | None = None) -> list[int]:
-    """Cross-entropy method over discrete action sequences.
+    """Cross-entropy method over discrete action sequences in a world model's latent (eqs. 13–14).
 
     Maintain per-step categorical distributions ``p (horizon, A)`` (start uniform). Each
     iteration: sample ``num_samples`` sequences, roll them through ``wm.predict`` from
-    ``z0``, cost = **sum over steps** of ``||z_t − z_goal||²`` (so arriving early and
-    staying is best — a min-over-steps cost leaves the first actions unconstrained and
+    ``z0``, score them by the **sum over steps** of ``‖z_t − z_goal‖²`` (so arriving early
+    and staying is best; a min-over-steps cost leaves the first actions unconstrained and
     MPC then wanders), keep the ``elites`` cheapest, refit ``p`` to their action
     frequencies with a little smoothing. Return the cheapest sequence seen.
+
+    Args:
+        wm: a :class:`WorldModel` (``predict(z (S, d), a (S,)) -> (S, d)``).
+        z0: ``(1, d)`` latent of the current frame.
+        z_goal: ``(1, d)`` latent of the goal frame.
+        horizon: ``H`` actions per sequence.
+        num_samples: ``S`` sequences per iteration.
+        elites: how many of the cheapest sequences refit ``p``.
+        iters: CEM iterations.
+        generator: optional ``torch.Generator`` for ``multinomial``.
+    Returns:
+        ``list[int]`` of length ``horizon``: the cheapest sequence seen over all iterations.
+    Steps:
+        1. ``p = full((H, A), 1 / A)``; ``best_seq, best_cost = None, inf``.
+        2. Each iteration: ``seqs = multinomial(p, S, replacement=True, generator=generator).T`` → ``(S, H)``.
+        3. ``z = z0.expand(S, -1).clone()``, ``cost = zeros(S)``; for ``t in range(H)``: ``z = wm.predict(z, seqs[:, t])``, ``cost += ((z - z_goal) ** 2).sum(-1)``.
+        4. ``order = cost.argsort()``; if ``cost[order[0]] < best_cost`` record it and ``seqs[order[0]].tolist()``.
+        5. ``top = seqs[order[:elites]]``; ``freq = one_hot(top, A).float().mean(0)`` → ``(H, A)``; ``p = 0.9 * freq + 0.1 / A``.
+        6. Return ``best_seq``.
+    Pitfalls:
+        ``test_cem_finds_optimal_plan_with_oracle_model`` requires the goal to lie on the
+        rollout of the returned plan for three pairs with ``S = 256, elites = 32, iters = 6``;
+        refitting without smoothing can collapse ``p`` onto a wrong first action before the
+        goal has been sampled.
     """
     A = NUM_ACTIONS
     p = torch.full((horizon, A), 1.0 / A, device=z0.device)
@@ -708,10 +1036,38 @@ class MPCPolicy(Policy):
         self.queue: list[int] = []
 
     def reset(self, obs, goal):
+        """Encode the goal once per episode and clear the action queue.
+
+        Args:
+            obs: ``(3, 64, 64)`` uint8 first frame (unused: the planner re-encodes every step).
+            goal: ``(3, 64, 64)`` uint8 goal image.
+        Returns:
+            ``None``; sets ``self.z_goal (1, d)`` (moved to ``self.device`` when one is set) and ``self.queue = []``.
+        Steps:
+            1. ``self.z_goal = self.wm.encode(goal[None])``, ``.to(self.device)`` if a device was given.
+            2. ``self.queue = []``.
+        """
         self.z_goal = self.wm.encode(goal[None]).to(self.device) if self.device else self.wm.encode(goal[None])
         self.queue = []
 
     def act(self, obs):
+        """Receding-horizon control: replan with CEM whenever the queue is empty.
+
+        Args:
+            obs: ``(3, 64, 64)`` uint8 current frame.
+        Returns:
+            ``int`` action id, the next entry of the queue.
+        Steps:
+            1. If ``self.queue`` is empty: ``z0 = self.wm.encode(obs[None])`` (moved to ``self.device`` if set).
+            2. ``plan = cem_plan(self.wm, z0, self.z_goal, horizon=self.horizon, generator=self.gen, **self.cem_kw)``.
+            3. ``self.queue = plan[:self.execute]``.
+            4. Pop and return the first queued action.
+        Pitfalls:
+            ``test_mpc_policy_with_oracle_model_matches_bfs`` needs every pair solved with the
+            MDS oracle at ``horizon=7``; forgetting to pass ``self.gen`` makes the run
+            non-reproducible, and planning from a stale ``z0`` (not re-encoding ``obs``) is the
+            classic open-loop bug.
+        """
         if not self.queue:
             z0 = self.wm.encode(obs[None])
             z0 = z0.to(self.device) if self.device else z0

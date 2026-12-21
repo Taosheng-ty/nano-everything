@@ -1,70 +1,67 @@
-"""Regenerate nano_everything/decision/skeleton.py from decision/reference.py.
+"""Generate ``nano_everything/decision/skeleton.py`` from ``decision/reference.py``.
 
-Strips the bodies of the functions in STRIP (keeping the docstring as the spec) and rewrites
-the module docstring. Run:  python -m nano_everything._make_decision_skeleton
+Every function in ``STRIP`` loses its body and becomes a spec'd stub: docstring kept
+(``Args`` / ``Returns`` / ``Pitfalls`` are the spec), its ``Steps:`` moved into a ``# TODO``
+block, and the grader command of the problem that owns it appended (see
+``scripts/skeleton_tools.py`` and ``docs/STYLE.md``, "Code"). Everything else (the environment
+glue, constructors, the oracles, the training helpers, checkpoints) keeps its body.
+
+Run from anywhere: ``python modules/08_decision/make_skeleton.py``.
 """
-
-from __future__ import annotations
-
-import ast
 import pathlib
+import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2] / "nano_everything"
-SRC = ROOT / "decision/reference.py"
-DST = ROOT / "decision/skeleton.py"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from skeleton_tools import Problem, check_problem_coverage, strip_bodies  # noqa: E402
 
-STRIP = {
-    "distance_map", "optimal_actions", "relabel_hindsight", "evaluate_policy",
-    "ImageEncoder.forward", "BCPolicyNet.forward", "bc_loss", "make_chunks",
-    "DecisionTransformer.forward", "dt_loss", "DTPolicy.reset", "DTPolicy.act",
-    "FlowPolicyNet.forward", "flow_loss", "flow_sample",
-    "LatentDynamicsModel.encode", "LatentDynamicsModel.predict", "LatentDynamicsModel.loss",
-    "cem_plan", "MPCPolicy.reset", "MPCPolicy.act",
-}
+REF = ROOT / "nano_everything/decision/reference.py"
+OUT = ROOT / "nano_everything/decision/skeleton.py"
+GRADER = "DECISION_IMPL=skeleton python -m pytest modules/08_decision/test_decision.py"
+
+# The handout's problem boxes (modules/08_decision/README.md): which stub belongs to which problem.
+PROBLEMS = [
+    Problem("data_protocol", "§1", 3, "distance_map or optimal_actions or collect or hindsight or protocol",
+            ["distance_map", "optimal_actions", "relabel_hindsight", "evaluate_policy"]),
+    Problem("encoder", "§2", 1, "encoder", ["ImageEncoder.forward"]),
+    Problem("behaviour_cloning", "§3", 2, "encoder or bc_ or chunk",
+            ["BCPolicyNet.forward", "bc_loss", "make_chunks"]),
+    Problem("decision_transformer", "§4", 4, "dt_",
+            ["DecisionTransformer.forward", "dt_loss", "DTPolicy.reset", "DTPolicy.act"]),
+    Problem("flow_policy", "§5", 3, "flow", ["FlowPolicyNet.forward", "flow_loss", "flow_sample"]),
+    Problem("planning", "§6", 4, "oracle_world or cem or mpc or latent or jepa",
+            ["LatentDynamicsModel.encode", "LatentDynamicsModel.predict", "LatentDynamicsModel.loss",
+             "cem_plan", "MPCPolicy.reset", "MPCPolicy.act"]),
+]
+
+# Everything the student implements; every other function keeps its body (KEEP = the complement).
+STRIP = {fn for p in PROBLEMS for fn in p.functions}
+
+HEADER_OLD = '"""Decision models on BlockWorld — reference solution for ``modules/08_decision/README.md``.'
+HEADER_NEW = (
+    '"""Decision models on BlockWorld — SKELETON for ``modules/08_decision/README.md``.\n\n'
+    "Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,\n"
+    "shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and\n"
+    "the grader that scores it; ``DECISION_IMPL=skeleton python -m pytest modules/08_decision/test_decision.py``\n"
+    "runs everything. Solution: ``decision/reference.py`` (resist peeking until a section passes)."
+)
+
+
+def keep(qualname: str) -> bool:
+    return qualname not in STRIP
 
 
 def main() -> None:
-    src = SRC.read_text()
-    lines = src.splitlines(keepends=True)
-    tree = ast.parse(src)
-    targets = []
-
-    def visit(node, prefix=""):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.ClassDef):
-                visit(child, child.name + ".")
-            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                q = prefix + child.name
-                if q in STRIP:
-                    targets.append((q, child))
-
-    visit(tree)
-    missing = STRIP - {q for q, _ in targets}
+    src = REF.read_text()
+    out, stripped = strip_bodies(src, keep, PROBLEMS, GRADER)
+    missing = STRIP - set(stripped)
     assert not missing, f"not found in reference: {missing}"
-    for _, fn in sorted(targets, key=lambda t: -t[1].lineno):
-        body = fn.body
-        has_doc = (isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant)
-                   and isinstance(body[0].value.value, str))
-        first_stmt = body[1] if has_doc and len(body) > 1 else body[0]
-        indent = " " * first_stmt.col_offset
-        repl = f"{indent}# TODO\n{indent}raise NotImplementedError\n"
-        if has_doc:
-            lines[body[0].end_lineno:fn.end_lineno] = [repl]
-        else:
-            lines[body[0].lineno - 1:fn.end_lineno] = [repl]
-    out = "".join(lines)
-    old_head = "Decision models on BlockWorld — reference solution for ``modules/08_decision/README.md``."
-    assert old_head in out
-    out = out.replace(
-        old_head,
-        "Decision models on BlockWorld — SKELETON for ``modules/08_decision/README.md``.\n\n"
-        "Fill in every ``raise NotImplementedError``; the docstrings are the spec and\n"
-        "``DECISION_IMPL=skeleton python -m pytest modules/08_decision/test_decision.py`` is the grader.\n"
-        "Solution: ``decision/reference.py``.",
-    )
-    ast.parse(out)
-    DST.write_text(out)
-    print(f"stripped {len(targets)} functions:", ", ".join(sorted(q for q, _ in targets)))
+    unclaimed = check_problem_coverage(PROBLEMS, stripped)
+    assert not unclaimed, f"stripped functions with no problem: {unclaimed}"
+    assert HEADER_OLD in out
+    out = out.replace(HEADER_OLD, HEADER_NEW)
+    OUT.write_text(out)
+    print(f"stripped {len(stripped)}: " + ", ".join(stripped))
 
 
 if __name__ == "__main__":
