@@ -90,7 +90,7 @@ def audio_token_count(mel_frames: int) -> int:
         1. Integer ceil-halving twice: ``((T + 1) // 2 + 1) // 2``.
     Pitfalls:
         ``T // 4`` is wrong for most ``T``; ``test_log_mel_frames_rate_and_token_count`` checks
-        ``T = 1 … 1010`` against ``ceil(ceil(T / 2) / 2)``.
+        nine values of ``T`` from 1 to 1010 against ``ceil(ceil(T / 2) / 2)``.
     """
     return ((mel_frames + 1) // 2 + 1) // 2
 

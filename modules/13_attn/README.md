@@ -121,8 +121,10 @@ about five seconds at toy sizes ($d_\text{model} = 64$, 4 heads).
 **Workflow.** Read the section, open the functions it names in `attn/skeleton.py`. Each stub
 has a docstring that is the spec (arguments with shapes, return value, pitfalls the tests
 catch) and a `# TODO` block listing the steps the reference takes and the grader command.
-Implement, run the `-k` filter, repeat. Each section ends with a *Notice*: the researcher's
-takeaway. Written parts of a problem go in a notebook or text file of your own; the answers
+Implement, run the `-k` filter, repeat. A section's filter also selects
+`test_cached_decode_matches_full_forward[<variant>]`, the end-to-end cached-decode check for
+that variant (the model and cache plumbing around your mixer are given), so expect it in the
+list. Each section ends with a *Notice*: the researcher's takeaway. Written parts of a problem go in a notebook or text file of your own; the answers
 are in Appendix D, so check yourself only after writing.
 
 **Notation.** $B$ batch, $T$ tokens in the current forward, $S$ keys attended over (equal to
@@ -197,27 +199,28 @@ only the filled tokens. `convert_mha_to_gqa(state_dict, H, H_kv)` mean-pools
 
 > **Problem (gqa): Grouped-query attention and its cache (3 + 2 points)**
 >
-> (a) Implement `attention_mask`, `StaticKVCache.update` and `GroupedQueryAttention.forward`
-> (2 points). **Deliverable:** code in `nano_everything/attn/skeleton.py` passing
+> (a) Implement `attention_mask`, `StaticKVCache.update`, `GroupedQueryAttention.forward`
+> and the MHA / GQA rows of `cache_bytes` (2 points). **Deliverable:** code in
+> `nano_everything/attn/skeleton.py` passing
 > ```bash
-> ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or mha_variant or attention_mask"
+> ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "(gqa and not convert) or mha_variant or attention_mask"
 > ```
 > `test_gqa_equals_mha_bit_for_bit_when_kv_heads_equal_heads` is exact: with $H_{kv} = H$
 > your layer must produce the *same tensor* as the base model's attention, not an
 > approximation. `test_gqa_kv_cache_bytes_match_formula` fills a real cache and checks its
-> byte count against $2 H_{kv} d_h T B \cdot 4$.
+> byte count against $2 H_{kv} d_h T B \cdot 4$ and against the `cache_bytes` closed form.
 >
-> (b) Implement `convert_mha_to_gqa` (eq. 3) and the MHA / GQA rows of `cache_bytes`
-> (1 point). **Deliverable:** code passing `-k "convert or kv_cache_bytes"`;
-> `test_convert_mha_to_gqa_mean_pools_groups` checks one group by hand.
+> (b) Implement `convert_mha_to_gqa` (eq. 3) (1 point). **Deliverable:** code passing
+> `-k "convert"`; `test_convert_mha_to_gqa_mean_pools_groups` checks one group by hand and
+> loads the converted state dict into a GQA model strictly.
 >
 > (c) *Written: cache accounting at Llama-3-70B shapes* (2 points). Llama 3 70B has
 > $L = 80$, $H = 64$, $H_{kv} = 8$, $d_h = 128$, and serves 128k ($2^{17}$) token contexts in
 > bf16. Compute the KV-cache bytes per token and the cache for one full-length sequence,
 > for the real GQA model and for a hypothetical MHA version. The weights take 140 GB; on a
 > node with $8 \times 80$ GB, how many full-length sequences fit alongside them in each case?
-> **Deliverable:** a four-row table (bytes/token and bytes/sequence for GQA and MHA) and a
-> one-to-two sentence answer to the capacity question.
+> **Deliverable:** a table with four entries (bytes/token and bytes/sequence, for GQA and for
+> MHA) and a one-to-two sentence answer to the capacity question.
 
 **Notice.** `repeat_interleave`, not `repeat`. Query heads $g r, \dots, g r + r - 1$ must share KV
 head $g$; `repeat` would give head $h$ the KV head $h \bmod H_{kv}$, which is a different (and
@@ -571,8 +574,8 @@ All runs use the base-model recipe: TinyStories, 10k BPE, context 256, batch 64,
 (164M tokens, half the base checkpoint's budget), fp32, one H200. The runs are
 **matched on data, tokens, schedule and every non-mixer parameter**; the mixer's own
 parameter count is whatever the real design gives at $d_\text{model} = 512$ (table), so GQA has 7%
-fewer parameters than MHA, MLA 3.5% fewer, the hybrid 1.8% fewer, and the window and Gated
-DeltaNet are within 0.5%. Validation loss is the mean over a
+fewer parameters than MHA, MLA 3.3% fewer, the hybrid 1.6% fewer, and the window and Gated
+DeltaNet are within 0.3%. Validation loss is the mean over a
 fixed, seeded set of windows holding 1.6M tokens, identical for every run and context length.
 The tokenized TinyStories ids come from `data/dlm/` (`python -m nano_everything.core.prepare_tinystories`).
 
@@ -608,7 +611,7 @@ every 1000 steps to `ckpt.pt` and resume from it if restarted.
 | sliding window $W = 64$ | 22.7M / 4.19M | 1.4776 | 4,096 (bounded) | 1 MiB | 7.2 / 7.1 |
 | Gated DeltaNet | 22.8M / 4.25M | **1.4384** | 2,240 (fixed state) | 0.55 MiB | 6.1 / 6.5 |
 | hybrid 3 GDN : 1 GQA | 22.3M / 3.84M | **1.4383** | 2,704 | 32 MiB | 6.4 / 6.5 |
-| base MHA ckpt (20k steps, batch 256) + 1k steps | 22.7M / 4.19M | 1.2856 (1.2749 before) | 16,384 | 512 MiB | |
+| base MHA ckpt (20k steps, batch 64) + 1k steps | 22.7M / 4.19M | 1.2856 (1.2749 before) | 16,384 | 512 MiB | |
 | base ckpt → GQA-4 by mean pooling + 1k steps | 21.1M / 2.62M | 1.4907 (5.1236 before) | 4,096 | 128 MiB | |
 
 Optional length probe, val loss at context 512 / 1024 for models trained at 256: MHA 2.04 / 3.13,
@@ -792,7 +795,7 @@ Where to read the real code, by section:
 | §2 MLA | DeepSeek-V2 paper §2.1 (eqs. 1-19, absorption in §2.1.2, decoupled RoPE in §2.1.3); `modeling_deepseek_v3.py` (`kv_a_proj_with_mqa`, `kv_a_layernorm`, `kv_b_proj`, `q_a_proj`); DeepSeek-V3 `inference/model.py` (`attn_impl="absorb"`); FlashMLA; DeepSeek-V3.2 tech report (DSA indexer) |
 | §3 SWA | `mistral-inference` `cache.py` (`RotatingBufferCache`); `modeling_gemma2.py` / `modeling_gemma3.py` (`sliding_window` on alternate layers); `transformers` `SlidingWindowCache` |
 | §4 GDN | Gated DeltaNet paper §3.1 (eq. 10, the gated delta rule) and §3.3 with Appendix A (chunkwise WY form; the paper's state is $d_v \times d_k$, the transpose of ours); `fla/ops/gated_delta_rule/{chunk,fused_recurrent}.py`; `modeling_qwen3_next.py` (`Qwen3NextGatedDeltaNet`, `torch_chunk_gated_delta_rule` fallback) |
-| §5 hybrid | `modeling_qwen3_next.py` (`layer_types`, `Qwen3NextDynamicCache` with per-layer conv/recurrent states); Kimi Linear report; vLLM `v1/core/kv_cache_utils.py` (hybrid KV groups) |
+| §5 hybrid | `modeling_qwen3_next.py` (`layer_types`; the cache keeps a conv state and a recurrent state per linear layer: `Qwen3NextDynamicCache` in the release that added the model, the generic `DynamicCache` on current main); Kimi Linear report; vLLM `v1/core/kv_cache_utils.py` (hybrid KV groups) |
 
 ## Appendix B: extensions
 
@@ -875,8 +878,9 @@ the whole decode time.
 
 Each layer lets position $t$ see back to $t - (W - 1)$, so after $L$ layers the output at $t$
 can depend on positions down to $t - L (W - 1)$: for Mistral 7B, $32 \cdot 4095 = 131{,}040$
-tokens back (a receptive field of 131,041 tokens), which is why a 4k window can serve a
-32k context at all. With Gemma 3's layout every sixth layer is global, so the receptive field
+tokens back (a receptive field of 131,041 tokens), which is why a 4k window does not cap
+what a 32k-token sequence can use (Mistral's paper quotes the same $32 \times 4096 \approx 131$k
+span, counting $W$ rather than $W - 1$ per layer). With Gemma 3's layout every sixth layer is global, so the receptive field
 is the whole context after the first global layer; the local layers then only decide how
 *directly* nearby information arrives, and the window's job is memory, not reach.
 
@@ -941,13 +945,13 @@ throughput possible.
 11. I. Schlag, K. Irie, J. Schmidhuber. *Linear Transformers Are Secretly Fast Weight Programmers.* ICML 2021. https://arxiv.org/abs/2102.11174
 12. S. Yang, J. Kautz, A. Hatamizadeh. *Gated Delta Networks: Improving Mamba2 with Delta Rule.* ICLR 2025. https://arxiv.org/abs/2412.06464
 13. T. Dao, A. Gu. *Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality.* ICML 2024. https://arxiv.org/abs/2405.21060
-14. Qwen Team. *Qwen3-Next: Towards Ultimate Training & Inference Efficiency.* Blog post and model card, September 2025. https://qwen.ai/blog?id=qwen3-next
+14. Qwen Team. *Qwen3-Next: Towards Ultimate Training & Inference Efficiency.* Blog post and model card, September 2025. https://qwen.ai/blog?id=qwen3-next (shapes quoted here are from the model config: https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct)
 15. Kimi Team. *Kimi Linear: An Expressive, Efficient Attention Architecture.* arXiv:2510.26692, 2025. https://arxiv.org/abs/2510.26692
 16. Llama Team, Meta. *The Llama 3 Herd of Models.* arXiv:2407.21783, 2024. https://arxiv.org/abs/2407.21783
 17. Kimi Team. *Kimi K2: Open Agentic Intelligence.* arXiv:2507.20534, 2025. https://arxiv.org/abs/2507.20534
 18. DeepSeek-AI. *DeepSeek-V3.2-Exp: Boosting Long-Context Efficiency with DeepSeek Sparse Attention.* Technical report, September 2025. https://github.com/deepseek-ai/DeepSeek-V3.2-Exp
 19. S. Yang, B. Wang, Y. Zhang, Y. Shen, Y. Kim. *Parallelizing Linear Transformers with the Delta Rule over Sequence Length.* NeurIPS 2024. https://arxiv.org/abs/2406.06484
 20. O. Lieber et al. *Jamba: A Hybrid Transformer-Mamba Language Model.* arXiv:2403.19887, 2024. https://arxiv.org/abs/2403.19887
-21. F. Meng, Z. Yao, M. Zhang. *TransMLA: Multi-Head Latent Attention Is All You Need.* arXiv:2502.07864, 2025. https://arxiv.org/abs/2502.07864
+21. F. Meng, P. Tang, X. Tang, Z. Yao, X. Sun, M. Zhang. *TransMLA: Multi-Head Latent Attention Is All You Need.* arXiv:2502.07864, 2025. https://arxiv.org/abs/2502.07864
 22. J. Yuan et al. *Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention.* arXiv:2502.11089, 2025. https://arxiv.org/abs/2502.11089
 23. J. Su, Y. Lu, S. Pan, A. Murtadha, B. Wen, Y. Liu. *RoFormer: Enhanced Transformer with Rotary Position Embedding.* arXiv:2104.09864, 2021. https://arxiv.org/abs/2104.09864
