@@ -799,8 +799,8 @@ class TTSModel(nn.Module):
 
     ``forward(text (B, S), text_lengths (B,), mel_in (B, M, F·r)) -> (mel_pred (B, M, F·r),
     stop_logits (B, M))`` where ``mel_in[:, 0]`` is the all-zero GO frame followed by the
-    teacher-forced ground-truth chunks ``0..M-2``. Loss: L1 on mel + BCE on stop (positive
-    weight 8, the training default, because stop=1 happens once per utterance).
+    teacher-forced ground-truth chunks ``0..M-2``. Loss: L1 on mel + 0.5 × BCE on stop (positive
+    weight 8 and stop coefficient 0.5 are the training defaults; stop=1 happens once per utterance).
     ``generate(text (1, S), max_steps, min_steps) -> mel (1, M·r, F)`` runs it
     autoregressively from the GO frame, feeding each predicted chunk back in, and stops
     after the first step whose ``sigmoid(stop) > 0.5`` once at least ``min_steps`` chunks
