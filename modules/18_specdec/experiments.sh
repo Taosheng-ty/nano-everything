@@ -11,6 +11,8 @@ set -euo pipefail
 PY="${PY:-python}"
 T="$PY -m nano_everything.specdec.train"
 STEPS="${SPECDEC_STEPS:-8000}"
+DSTEPS="${SPECDEC_DFLASH_STEPS:-16000}"   # the block drafter keeps improving past 8k steps (results.md)
+DF="--method dflash --max_steps $DSTEPS --blocks_per_seq 16"
 ROOT="${NANO_DATA:-data}"
 
 [ -f "$ROOT/specdec/target_train_ids.npy" ] || $T gen-data
@@ -27,11 +29,11 @@ run() {  # run <name> <train args...>
 run draft_lm       --method draft_lm --max_steps 3000 --gamma 4
 run medusa         --method medusa   --max_steps "$STEPS"
 run eagle          --method eagle    --max_steps "$STEPS" --gamma 4
-run dflash         --method dflash   --max_steps "$STEPS" --block 16 --gamma_w 7
-run dflash_b8      --method dflash   --max_steps "$STEPS" --block 8  --gamma_w 4
-run dflash_b4      --method dflash   --max_steps "$STEPS" --block 4  --gamma_w 2
-run dflash_tokens  --method dflash   --max_steps "$STEPS" --block 16 --gamma_w 7 --ctx_source tokens
-run dflash_nodecay --method dflash   --max_steps "$STEPS" --block 16 --gamma_w 0
+run dflash         $DF --block 16 --gamma_w 7
+run dflash_b8      $DF --block 8  --gamma_w 4
+run dflash_b4      $DF --block 4  --gamma_w 2
+run dflash_tokens  $DF --block 16 --gamma_w 7 --ctx_source tokens
+run dflash_nodecay $DF --block 16 --gamma_w 0
 
 $T bench --out modules/18_specdec/results/bench_cuda.json
 $T --device cpu bench --n_prompts 8 --n_new 64 --out modules/18_specdec/results/bench_cpu.json

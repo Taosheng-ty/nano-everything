@@ -387,7 +387,7 @@ class Drafter(nn.Module):
 
     def propose(self, ids: torch.Tensor, bank: FeatureBank, temperature: float,
                 generator: torch.Generator | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:  # pragma: no cover
-        raise NotImplementedError
+        raise TypeError(f"{type(self).__name__} must implement propose()")
 
 
 def _draw(logits: torch.Tensor, temperature: float, generator: torch.Generator | None) -> tuple[torch.Tensor, torch.Tensor | None]:
