@@ -2,7 +2,7 @@
 
 Produced by `python -m nano_everything.arimg.train eval-tokenizer ...` and
 `python -m nano_everything.arimg.train eval --ckpt ... --tag ...` (see `modules/14_arimg/README.md`
-§7–§8). The released checkpoints are `$NANO_DATA/arimg/ckpt/tokenizer.pt` (run `tok1024`),
+§7 and Try it). The released checkpoints are `$NANO_DATA/arimg/ckpt/tokenizer.pt` (run `tok1024`),
 `unified.pt` (run `unified`) and `gen_only.pt` (run `gen_only`). Full JSON:
 `samples/tokenizers.json`, `samples/metrics_unified.json`,
 `samples/metrics_gen_only.json`.

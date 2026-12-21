@@ -3,7 +3,8 @@
 *Part of [nano-everything](../../README.md), module 15. Prerequisite: the base
 Transformer in `nano_everything/core/modules.py` (adapted from Stanford CS336 Assignment 1).*
 
-You turn Module 2's vision-language model into a robot policy twice over: once the RT-2 /
+You turn the vision-language model of Module 2 (`modules/02_vlm/README.md`) into a robot
+policy twice over: once the RT-2 /
 OpenVLA way [1, 2], where actions are tokens the language model emits after the instruction,
 and once the π0 way [4], where a separate "action expert" attends into the VLM and generates
 a chunk of actions by flow matching. Both are trained on BFS demonstrations in a rendered
@@ -113,7 +114,8 @@ values and predict a velocity, integrated with 10 Euler steps.*
 
 **The deliverable is a table**, success rates per scene type for both heads and three
 baselines, and a figure of how one capability appears during training. The environment is
-`nano_everything/core/blockworld.py` (Modules 7 and 8), rendered here at 112×112 with one 14-pixel
+`nano_everything/core/blockworld.py` (Module 7, `modules/07_jepa/README.md`, and Module 8,
+`modules/08_decision/README.md`), rendered here at 112×112 with one 14-pixel
 cell per ViT patch, with one or two coloured squares drawn on it.
 
 **Not built here.** Real robots, continuous joint spaces, proprioception, multi-camera input,
@@ -187,8 +189,8 @@ smaller ones.
 | frame | 3 × 112 × 112 uint8 | 8 cells × 14 px |
 | patches per frame | 64 | $(112 / 14)^2$ |
 | image tokens per frame, $n$ | 16 | 2×2 merge, eq. 1 |
-| instruction tokens, $L$ | 5–13 | the 10k BPE tokenizer; "go to the green square" is 5 |
-| LM sequence, $T$ | $3 + 16 + L + 1 + K$ | one frame, eq. 3 |
+| instruction tokens, $L$ | 5–15 | the 10k BPE tokenizer; "go to the green square" is 5 |
+| LM sequence, $T$ | $2 + 16 + L + 1 + K$ | one frame, eq. 3: the vision start and end tokens around the 16 pads, the text, the action boundary token, $K$ slots |
 | vocabulary | 10,009 | 10,000 + 3 vision tokens + `<|action|>` + 5 actions |
 | ViT + merger / LM / expert parameters | 14.0 M / 22.7 M / 4.4 M | counted from `build_vla` |
 
@@ -268,7 +270,8 @@ the held-out filter; quadrant instructions require the squares to sit in differe
 > rows. Give the mean rows per scene and the mean BFS length, the number of rows drawn in
 > 20,000 steps of batch 256 (with replacement), the mean number of times a row is drawn, and
 > the fraction of rows never drawn, using $(1 - 1/N)^n \approx e^{-n/N}$. **Deliverable:** the
-> six numbers with the arithmetic, to two significant figures.
+> three token counts with their ratios and the five data-budget numbers, each with its
+> arithmetic, to two significant figures.
 
 **Notice.** The three instruction kinds are not equally hard, and the difference is the
 subject of §5. "Row 3 column 1" and "top left" are *positions*: the model has to find a square
@@ -390,8 +393,9 @@ smoother behaviour), and it amortises inference (one forward for $K$ steps). It 
 reactivity: an error inside a chunk is not corrected until the chunk ends. Module 8 measured
 this as the open-loop versus closed-loop gap of chunked BC; here the same knob is `execute`:
 decode $K$, execute 1 and re-observe (receding horizon), or execute all $K$ (open loop). π0
-decodes 50 actions and executes 25 before re-planning; OFT executes its whole chunk of 8
-(LIBERO) or 25 (ALOHA). A second knob is how the chunk is *decoded*. Autoregressive decoding
+decodes 50 actions and executes 25 (0.5 s at 50 Hz) before re-planning (Appendix D of [4]);
+OFT executes its whole chunk of 8 (LIBERO) or 25 (ALOHA) before querying the model again.
+Neither uses `execute 1`; it is the default here because the grid makes a decode cheap. A second knob is how the chunk is *decoded*. Autoregressive decoding
 (RT-2, OpenVLA) spends one forward pass per action token. OpenVLA-OFT's parallel decoding
 feeds $K$ empty action embeddings and reads all $K$ predictions from one pass; we implement
 it as `<|action|>` placeholders at the action slots, keeping the LM's causal mask (OFT also
@@ -679,8 +683,8 @@ and the ablation table in `results.md`.
 > $0.9$ and $0.98$, then the standard error of the difference and the number of standard errors
 > between the autoregressive token run and the released token run on the ambiguous-paraphrase
 > set (0.91 against 0.99) and between the released flow and token models on the same set (0.98
-> against 0.99). **Deliverable:** the five numbers and one sentence on which of the two gaps
-> the table resolves.
+> against 0.99). **Deliverable:** the three standard errors, the two gaps in units of their
+> standard error, and one sentence on which of the two gaps the table resolves.
 
 **The table.** Success within the budget on the four sets, 200 scenes each; the strict rate
 (`steps ≤ BFS + 2`), the wrong-square rate and the per-kind breakdown are in
@@ -746,8 +750,9 @@ training. *Report capabilities by kind*, not by aggregate: 0.82 looked like "mos
 convergence*: the plateau here was at 0.03, below what most training logs would flag, and the
 loss had two more orders of magnitude to fall. And *the real systems are not immune*: RT-2 and
 π0.5 co-train with web VQA and captioning data precisely so that word-to-pixel binding is
-*inherited* rather than learned from robot data, and OpenVLA's authors report that fine-tuning
-on robot data alone degrades it; Appendix B says how to add that co-training here.
+*inherited* rather than learned from robot data, and RT-2's ablation (§4.3 of [1]) shows that
+fine-tuning on robot data alone, without the web mixture, loses generalisation to unseen
+objects and backgrounds; Appendix B says how to add that co-training here.
 
 **Notice: the baselines are the table's calibration.** The vision-only model is the same
 network trained with `--no-text`; it is perfect on plain scenes and at chance on ambiguous
@@ -755,7 +760,8 @@ ones, which is what proves the ambiguous sets measure language and not vision. T
 behaviour-cloning policy is Module 8's released checkpoint run unchanged on these scenes with
 the instructed square rendered as its goal image: it is the "instruction already resolved to a
 position" upper bound, and it says that once grounding is done the control problem is solved
-by a 2M-parameter CNN. The random policy at 0.01–0.03 is the floor. Without these three rows the
+by a CNN of 0.64 M parameters (counted from `data/decision/ckpt/bc.pt`). The random policy at
+0.01–0.03 is the floor. Without these three rows the
 VLA rows would be unreadable.
 
 ---
@@ -764,7 +770,8 @@ VLA rows would be unreadable.
 
 `bash scripts/download_checkpoints.sh vla` puts the two released models at
 `data/vla/ckpt/openvla.pt` and `data/vla/ckpt/pi0.pt` (plus `vision_only.pt`, the baseline);
-`play` defaults to them and runs on CPU in about a second per episode. `--layout N` seeds the
+`play` defaults to them and runs on CPU in a few seconds per episode, of which 0.3–0.5 s is
+inference and the rest is loading the model and writing the GIF. `--layout N` seeds the
 scene (start and squares), `--ambiguous` draws two squares, `--instruction` is free text: a
 colour word, "row R column C", or a corner. If the text does not already fit one of the drawn
 squares the script recolours or moves the target so it does, and prints how it resolved the
@@ -911,9 +918,9 @@ here (why).
 | Language model and init (§2, §5) | Module 2's 4-layer d=512 LM, already fine-tuned on captions; `--lm-init base` ablates to the text-only LM | OpenVLA: Llama-2 7B inside the Prismatic VLM; π0: Gemma 2B inside PaliGemma; RT-2: PaLI-X / PaLM-E | SAME: start from the complete VLM |
 | Action vocabulary (§2) | 5 discrete actions as 5 new tokens plus `<|action|>`, appended after the vision tokens | RT-2: 256 bins per dimension written as text (PaLI-X: existing number tokens; PaLM-E: the 256 least frequent tokens overwritten); OpenVLA: the 256 least-used Llama tokens overwritten, 7 tokens per step | SIMPLIFIED: appended rather than overwritten (we own the tokenizer); actions are natively discrete so there is no binning |
 | Action loss (§2) | next-token cross-entropy on the action tokens only | OpenVLA: "evaluating the cross-entropy loss on the predicted action tokens only" (Kim et al. 2024 §3); RT-2 likewise | SAME |
-| Decoding (§2, §3) | greedy, constrained to the action tokens; `K` passes (`ar`) or one pass with placeholders (`parallel`) | RT-2 / OpenVLA: autoregressive greedy, RT-2 constrained to valid action tokens; OpenVLA-OFT: parallel decoding of empty action embeddings with bidirectional attention among them and an L1 regression head (Kim et al. 2025 §3) | SAME (ar); SIMPLIFIED (parallel: causal mask kept, token head instead of L1) |
+| Decoding (§2, §3) | greedy, constrained to the action tokens; `K` passes (`ar`) or one pass with placeholders (`parallel`) | RT-2 / OpenVLA: autoregressive greedy, RT-2 constrained to valid action tokens; OpenVLA-OFT: parallel decoding of empty action embeddings with bidirectional attention among them and an L1 regression head (Kim et al. 2025 §IV-B) | SAME (ar); SIMPLIFIED (parallel: causal mask kept, token head instead of L1) |
 | Chunking and execution (§3) | `K = 4`, execute 1 (receding horizon) or `K` (open loop); 1 or 2 frames | OpenVLA-OFT: K = 8 (LIBERO) / 25 (ALOHA), executed open loop; π0: 50-step chunks at 50 Hz, 25 executed before re-planning; ACT: 100 with temporal ensembling; Diffusion Policy: predict 16, execute 8 | SAME mechanism; chunk lengths are a function of control frequency |
-| Action expert (§4) | 4 layers of width 256, q/k/v projected to the LM's 16×32 attention width, one block per LM layer attending to that layer's prefix keys/values; prefix never sees actions; the prefix ends with the `<|action|>` readout token | π0: a 300M-parameter Gemma-shaped expert of width 1024 beside the 3B VLM; "mixture of experts" attention where action tokens attend to prefix keys/values at each layer with a blockwise mask (Black et al. 2024 §IV, openpi `models/gemma.py`); the prefix is image + language (+ the state token) | SAME; SIMPLIFIED: π0's prefix is bidirectional (PaliGemma) and ours is causal, as Module 2's is; `--no-readout` / `--readout-embed` are the variants of the §4 Notice (no measurable difference) |
+| Action expert (§4) | 4 layers of width 256, q/k/v projected to the LM's 16×32 attention width, one block per LM layer attending to that layer's prefix keys/values; prefix never sees actions; the prefix ends with the `<|action|>` readout token | π0: a 300M-parameter Gemma-shaped expert of width 1024 beside the 3B VLM; "mixture of experts" attention where action tokens attend to prefix keys/values at each layer with a blockwise mask (Black et al. 2024 §IV and Appendix B, "Attention mask"; openpi `models/gemma.py`); the prefix is image + language (+ the state token) | SAME; SIMPLIFIED: π0's prefix is bidirectional (PaliGemma) and ours is causal, as Module 2's is; `--no-readout` / `--readout-embed` are the variants of the §4 Notice (no measurable difference) |
 | Action token inputs (§4) | `action_in(x_t)` concatenated with a sinusoidal time embedding → `Linear → SiLU → Linear`; positions continue the text counter | π0 `embed_suffix`: the same (openpi `models/pi0.py`); RoPE positions continue after the prefix | SAME |
 | Flow matching (§4) | eqs. 6–7 and 9: `x_t = t·ε + (1−t)·x₀`, target `ε − x₀`, `t ~ Beta(1.5, 1)` scaled into `0.001 ≤ t < 1`, 10 Euler steps | π0: identical up to the time convention (the paper's τ is our `1 − t`; Black et al. 2024 §IV and Appendix B; `s = 0.999`, 10 steps) | SAME |
 | Action space of the flow head (§4) | centred one-hot in `{−1, +1}^5` per step, argmax at execution | π0: continuous joint targets normalised to the unit interval, 18 dimensions with zero padding | SIMPLIFIED: the relaxation exists because our actions are discrete (Module 8 §5 explains the cost) |
@@ -926,7 +933,7 @@ Where to read the real code and papers, by section:
 |---|---|
 | §2 | Brohan et al. 2023 (RT-2) [1], §3 on action tokens and co-fine-tuning; Kim et al. 2024 (OpenVLA) [2], §3 on the action tokenizer and the loss |
 | §3 | Kim et al. 2025 (OpenVLA-OFT) [3] on parallel decoding, chunking and the L1 head, Table II for the latencies of §2 (b); Zhao et al. 2023 (ACT) [7] on why chunks; Ross et al. 2011 [15] on compounding error |
-| §4 | Black et al. 2024 (π0) [4] §IV and Appendix B; the openpi code for the attention layout; Physical Intelligence 2025 (π0.5) [5] for co-training and discrete-token pre-training; Ghosh et al. 2024 (Octo) [6] for the readout token; Pertsch et al. 2025 (FAST) [9] for why tokens train faster than flow; Lipman et al. 2022 [14] for flow matching |
+| §4 | Black et al. 2024 (π0) [4] §IV, Appendix B (architecture, the Beta time sampler, the attention mask) and Appendix D (inference: the cached prefix, 25 of 50 actions executed); the openpi code for the attention layout; Physical Intelligence 2025 (π0.5) [5] for co-training and discrete-token pre-training; Ghosh et al. 2024 (Octo) [6] for the readout token; Pertsch et al. 2025 (FAST) [9] for why tokens train faster than flow; Lipman et al. 2022 [14] for flow matching |
 | §5 | Power et al. 2022 (grokking) [10]; Liu et al. 2022 [11] on the mechanics of delayed generalisation; the RT-2 "emergent capabilities" evaluations for what web co-training buys |
 
 ## Appendix B: extensions
@@ -943,14 +950,15 @@ Where to read the real code and papers, by section:
   prefix-LM mask). Each is one config change and one run.
 - **Continuous actions.** Replace the one-hot relaxation by a 2-D displacement per step and
   the token head by 256 bins per dimension, and the π0 head becomes the natural fit; this is
-  where the flow expert's advantage over tokens lives (Black et al. 2024 §V), and where the
+  where the flow expert's advantage over tokens lives (the π0-FAST against π0 comparison in
+  Pertsch et al. 2025 [9]), and where the
   quantisation error of binning (bin width $2/256$, maximum error $1/256$ of the range) starts
   to matter.
 - **OFT's L1 head and bidirectional action attention.** Parallel decoding is here; the
   regression head and lifting the causal mask among the action slots are each a few lines.
 - **Proprioception and multiple cameras.** π0 feeds the joint state as a token and two or
   three images; `history=2` is the two-image path, a state token is one embedding.
-- **Serve it with Module 1.** Autoregressive chunk decoding wants a KV cache; the engine's
+- **Serve it with Module 1 (`modules/01_engine/README.md`).** Autoregressive chunk decoding wants a KV cache; the engine's
   prefill-with-image-embeddings extension from Module 2's Appendix B applies unchanged, and
   §2 (b)'s accounting says what it buys.
 
@@ -1009,8 +1017,8 @@ at 312 TFLOP/s; it is compute-bound once $T > 156$ tokens and bandwidth-bound be
 The measured numbers are 21–23% of the bounds in every row (eager PyTorch, no fused kernels,
 a 600M vision encoder not in $N$), and the *ratios* are what the roofline predicts: parallel
 decoding removes six bandwidth-bound passes for a 4.2× bound (3.8× measured), and the chunk
-divides one compute-bound pass among eight actions for a further 6.8× bound (6.8× measured,
-at 17% more latency per pass). The arithmetic per action barely changes between (i) and
+divides one compute-bound pass among eight actions for a further 6.9× bound ($8 \cdot 295 / 344$;
+6.8× measured, at 17% more latency per pass). The arithmetic per action barely changes between (i) and
 (ii); what changes is six sequential weight reads.
 
 </details>
@@ -1027,8 +1035,9 @@ $0.30 / 7 = 43$ ms on this CPU. The number of decodes is $\lceil 7 / e \rceil$: 
 | autoregressive | 28 passes, 1.2 s | 8 passes, 0.34 s |
 
 π0: 7 chunks in 0.5 s is $71$ ms per chunk, one backbone pass (43 ms) plus ten expert steps
-(about 2.8 ms each on this CPU): the expert is a tenth of the backbone's width and runs over
-four tokens, so ten steps of it cost less than one backbone pass.
+(about 2.8 ms each on this CPU): the expert is half the LM's width (256 against 512), a fifth
+of its parameters (4.4 M against 22.7 M) and runs over four tokens instead of about forty, so
+ten steps of it cost less than one backbone pass.
 
 </details>
 
@@ -1041,8 +1050,10 @@ optimal, so the agent then needs exactly its current distance, at most $d + e$, 
 episode therefore takes at most $(d_{\text{BFS}} - d) + e + (d + e) = d_{\text{BFS}} + 2e$ steps:
 one wrong decision costs at most $2e$ extra steps. The strict criterion allows
 $d_{\text{BFS}} + 2$, so it survives one wrong decision only when $2e \le 2$, i.e. $e = 1$. The
-budget allows $\lceil 2 d_{\text{BFS}} \rceil - d_{\text{BFS}} = d_{\text{BFS}}$ extra steps, so
-$w$ wrong decisions fit when $2 e w \le d_{\text{BFS}}$, i.e. $w \le \lfloor d_{\text{BFS}} / 2e \rfloor$.
+budget allows $\lceil 2 d_{\text{BFS}} \rceil - d_{\text{BFS}} = d_{\text{BFS}}$ extra steps (for
+$d_{\text{BFS}} \ge 2$, where the $\max$ with 4 in eq. 5 is inactive; every held-out layout has
+$d_{\text{BFS}} \ge 2$), so $w$ wrong decisions fit when $2 e w \le d_{\text{BFS}}$, i.e.
+$w \le \lfloor d_{\text{BFS}} / 2e \rfloor$.
 For $d_{\text{BFS}} = 7$: $e = 1$ tolerates $\lfloor 7/2 \rfloor = 3$ wrong decisions within the
 budget (one within strictness); $e = 4$ tolerates $\lfloor 7/8 \rfloor = 0$ (and none within
 strictness). This is the compounding-error argument of Ross et al. [15] in miniature: a
