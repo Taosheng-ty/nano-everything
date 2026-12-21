@@ -276,7 +276,8 @@ machinery is given: `CachedLM` wraps any `TransformerLM` with a static per-layer
 > `test_draft_lm_perfect_drafter_accepts_everything` makes the draft LM the target itself and
 > requires $n = \gamma$ at every step; `test_cache_and_bank_invariant` checks that the
 > `cache_len` and `bank_len` the loop records at the top of every step both equal $S - 1$ (a
-> bank that grows by $n$ instead of $n + 1$ passes every other test), that the per-step
+> bank that grows by $n$ instead of $n + 1$ passes every losslessness test and fails only this
+> assertion and the released-checkpoint $\tau$ tests), that the per-step
 > records add up to the token budget, and that `FeatureBank.append` / `hidden` reproduce a
 > plain forward's hidden states.
 >
@@ -954,8 +955,9 @@ From eq. 4, $(T_\text{draft} + T_\text{verify}) / T_\text{target} = \tau / \text
 $T_\text{draft} = 0.285$ target steps. Five extra layers at the target's shapes are $5 / 36 =
 0.139$ of its parameters, so the drafter costs about twice what its weight bytes alone would
 predict; the remainder is the projection of target features, the block's attention over the
-context, the LM head over 16 positions ($16 \times 4096 \times 151{,}936 \approx 10^{10}$ MACs,
-compute-bound), and Python / launch overhead that the plain step amortises over fewer kernels.
+context, the LM head over 16 positions (a second read of the head's $4096 \times 151{,}936$
+bf16 weights, 1.2 GB, which the plain step reads once), and Python / launch overhead that the
+plain step amortises over fewer kernels.
 For a $6\times$ speedup at the same costs the drafter would need $\tau = 6 \times 1.335 = 8.0$
 tokens per step, i.e. $\alpha \approx 0.90$ in eq. 3 at $\gamma = 15$ against the 0.86 the
 reported $\tau$ implies.
