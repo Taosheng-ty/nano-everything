@@ -132,7 +132,9 @@ def check_code(mod: pathlib.Path, track: str, r: Report) -> None:
     if not r.check(skel.exists() and ref.exists(), "skeleton.py and reference.py exist"):
         return
     ssrc, rsrc = skel.read_text(), ref.read_text()
-    stubs = stripped_functions(ssrc)
+    # a function that raises NotImplementedError in the reference too is an interface, not a stub
+    ref_raising = {q for q, _ in stripped_functions(rsrc)}
+    stubs = [(q, fn) for q, fn in stripped_functions(ssrc) if q not in ref_raising]
     r.check(len(stubs) >= 5, f"≥ 5 stubs in skeleton (found {len(stubs)})")
     slines = ssrc.splitlines()
     no_todo, no_grader, no_steps = [], [], []
