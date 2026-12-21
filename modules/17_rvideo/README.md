@@ -167,7 +167,7 @@ latent tokens of 2×2 patches + 24 text tokens. Data: `(N, 33, 3, 64, 64)` uint8
 ## §1 Data: UCF-101 clips and template captions
 
 **Background.** UCF-101 [1] ([crcv.ucf.edu/data/UCF101.php](https://www.crcv.ucf.edu/data/UCF101.php))
-is 13,320 YouTube clips of 101 human actions at 320×240, 25 fps, 1–30 s, grouped into 25 "groups"
+is 13,320 YouTube clips of 101 human actions at 320×240, 25 fps, 1.06–71 s (mean 7.2 s), grouped into 25 "groups"
 per class that share a source video; it is distributed for research use and is the classic
 small-scale video-generation benchmark (VideoGPT, TATS, StyleGAN-V, PVDM, Latte [8] and MAGVIT [19]
 all report FVD on it). We download the unaltered zip mirror
@@ -276,9 +276,9 @@ which you build here at 4× spatial / 4× temporal compression.
    therefore holds per *chunk* of frames, a detail the Appendix A row records.)
 
 3. **Temporal down/up-sampling with a first-frame special case.** `TemporalDown` passes frame 0
-   through untouched and convolves frames $1 \dots 2k$ with a $(3, 1, 1)$ kernel at stride 2 and no
-   padding, so output $1 + j$ sees frames $2j, 2j+1, 2j+2$: the pair it summarises plus one frame of
-   past context, never the future,
+   through untouched and runs a $(3, 1, 1)$ kernel at stride 2 and no padding over the whole
+   sequence, so output $1 + j$ sees frames $2j, 2j+1, 2j+2$: the pair $2j+1, 2j+2$ it summarises
+   plus one frame of past context (frame 0 itself for $j = 0$), never the future,
 
    $$
    y_0 = x_0, \qquad y_{1+j} = \sum_{i=0}^{2} W_i\, x_{2j+i}, \quad j = 0, \dots, k-1 ;
@@ -419,8 +419,8 @@ motion that L1 tolerates, and is exactly zero for a constant offset.
 
 The baseline every learned codec must beat is the non-learned one at the same compression:
 `bilinear_baseline` keeps frame 0 and every 4th frame, downsamples 4× with an antialiased bilinear
-filter and upsamples back (bilinear in space, nearest in time). On the test clips it scores
-20.0 dB PSNR / 0.566 SSIM.
+filter and upsamples back (bilinear in space, nearest in time). On 256 held-out test clips it
+scores 20.00 dB PSNR / 0.566 SSIM (20.06 dB / 0.563 on the 512 clips of `eval`, `samples.md`).
 
 **Spec.** `kl_divergence(mu, logvar)` (eq. 9, mean over elements), `gradient_difference_loss(x, y)`
 (eq. 10), `vae_loss(video, recon, mu, logvar, lambda_gdl, beta) → {total, l1, gdl, kl}` (eq. 8),
@@ -430,7 +430,7 @@ filter and upsamples back (bilinear in space, nearest in time). On the test clip
 >
 > (a) Implement the four functions (2 points). **Deliverable:** code passing
 > ```bash
-> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
+> RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl"
 > ```
 > GDL must be exactly 0 for identical inputs and for a constant offset, larger for a flat image
 > than for a blurred one; the KL test pins $\text{KL}(\mathcal N(1, 1) \,\|\, \mathcal N(0, 1)) = 0.5$ and
@@ -724,7 +724,7 @@ time" in mind. It is also why the tables report top-5 and the probability of the
 top-1 alone.
 
 **The latent DiT (31M, 40,000 steps × 64 clips, 91 min on a shared H200 ≈ 1.5 GPU-hours).** The
-loss (EMA) in normalised-latent units went 0.93 → 0.58 (6k) → 0.49 (26k) → 0.48 (40k); like every
+loss (EMA) in normalised-latent units went 0.93 (600 steps) → 0.58 (6k) → 0.49 (26k) → 0.48 (40k); like every
 flow-matching loss it says little by itself (§4 of Module 5). The periodic eval, 64 held-out clips at
 16 Euler steps:
 
@@ -737,8 +737,8 @@ flow-matching loss it says little by itself (§4 of Module 5). The periodic eval
 Read the motion row first: at 2k steps the samples flicker (motion 14–19, far above the real 8.8),
 by 10k the statistics match the data, and PSNR-4 barely moves after that. A second run with twice
 the width and depth (`d_model 512`, 12 layers, `d_ff 1368`, 62.8M, 30k steps × 32 clips, 75 min)
-ended at the same place (I2V judge top-1 0.49 vs 0.51, FD 4.5 vs 4.6, motion 7.3 vs 8.6, T2V judge
-0.27 vs 0.34) but it had also seen only 38 % as many clips (30k × 32 against 40k × 64), so by itself
+ended at the same place on the same 512-clip `eval` (I2V judge top-1 0.49 vs 0.51, FD 4.5 vs 4.6,
+motion 7.3 vs 8.6, T2V judge 0.27 vs 0.34) but it had also seen only 38 % as many clips (30k × 32 against 40k × 64), so by itself
 it does not separate capacity from data passes. The scale-up at the end of this section does; the
 31M model stays the released default because `play` runs it on a CPU in seconds.
 
@@ -766,27 +766,27 @@ floor of FD at this $n$ (Problem evaluation, part (b)), and the judge accuracy i
 
 **Read the tables like a researcher.**
 
-- (i) *The judge cannot tell I2V samples from real clips* (0.51 vs 0.52 top-1) and the FD of I2V
+1. *The judge cannot tell I2V samples from real clips* (0.51 vs 0.52 top-1) and the FD of I2V
   sits at the noise floor (4.6 vs 5.6). Before celebrating, look at the repeat-first-frame row: a
   frozen frame already gets 0.30 top-1 and FD 7.7, because half of UCF-101's classes are
   recognisable from one frame. The row that settles it is *another real clip of the class*: same
   first frame, a real future, judge 0.50, motion 9.7. The model matches it on the judge and on
   motion (8.6 vs 9.7 vs real 8.6), which a still copy cannot.
-- (ii) *PSNR-4 loses to the frozen frame* (19.2 vs 22.9 dB) and beats the other-real-clip baseline
+2. *PSNR-4 loses to the frozen frame* (19.2 vs 22.9 dB) and beats the other-real-clip baseline
   by 7 dB. That ordering is the correct one for stochastic video: in half a second a real clip
   barely moves, so the frozen frame is a strong predictor, while any *sampled* future that moves the
   right way but not in the exact pixels pays on PSNR. The 7 dB over the random clip says the first
   frame was used; the 3.7 dB under the frozen frame is the price of generating motion plus the VAE's
   round trip (the reconstruction ceiling is 30.6 dB).
-- (iii) *T2V works but worse*: 0.34 top-1 against chance 0.01, FD 9.4, above the frozen-frame
+3. *T2V works but worse*: 0.34 top-1 against chance 0.01, FD 9.4, above the frozen-frame
   baseline. The caption carries the class; it does not carry the scene, so text-only samples are "a
   plausible UCF-101 clip of roughly that action", which is what the examples in Try it look like.
   This is also the number that moves most with more compute (0.67 for the scaled-up model below).
-- (iv) *Guidance trades distribution for class*: the judge climbs monotonically with the CFG scale
+4. *Guidance trades distribution for class*: the judge climbs monotonically with the CFG scale
   (0.44 → 0.61 top-1), FD is best at 2–3 and PSNR-4 and motion start to degrade at 5 (over-saturated,
   jittery samples, the usual high-CFG failure). The released default is 2; use 3 when you care about
   the action more than the scene.
-- (v) *Class coverage is uneven*: UCF-101's short classes lose clips to the 4.1 s window
+5. *Class coverage is uneven*: UCF-101's short classes lose clips to the 4.1 s window
   (JumpingJack has no test clip at all and 2 train clips; the median class has 165 train / 41 test),
   so per-class numbers for the rare classes are noise.
 
@@ -836,7 +836,7 @@ FD "improvement" from 4.6 to 3.9 is below a floor that itself is 5.6.
 ## Try it
 
 `play` loads `data/rvideo/ckpt/{vae,dit,classifier}.pt` by default
-(`bash scripts/download_checkpoints.sh rvideo`, or `rvideo_train release` after your own runs). Give
+(`bash scripts/download_checkpoints.sh rvideo`, or `python -m nano_everything.rvideo.train release` after your own runs). Give
 it a first frame, either a held-out clip id (`test:<id>`, needs the decoded test clips; the GIF then
 shows the real continuation in grey) or any image file (centre-cropped and resized to 64×64), and a
 caption, or `--text-only`. It samples 32 Euler steps in about 8 s on a CPU, decodes with the VAE,
@@ -986,15 +986,15 @@ is); OMITTED = the real system has a component with no counterpart here (why).
 |---|---|---|---|
 | Data | UCF-101 split 1, 19.9k train clips, 33 frames at 8 fps, 64×64, class-template captions | Wan 2.1: billions of curated videos and images at 480p / 720p, 81 frames at 16 fps; CogVideoX: 35M videos at 480×720, 49 frames at 8 fps; HunyuanVideo: 720p, 129 frames; Latte: UCF-101 / SkyTimelapse / Taichi / FaceForensics at 16 frames, 256² | SIMPLIFIED (13k clips vs millions; 64 px vs 480p+; 4 s vs 5 s) |
 | Video VAE | 3-D causal, 4×4×4 (t·h·w), 8 channels, first frame alone, `ChannelRMSNorm`, one ResBlock per stage, base width 64 | Wan-VAE: 3-D causal, `temperal_downsample [F, T, T]` (4×) and `dim_mult [1, 2, 4, 4]` (8× spatial), `z_dim 16`, `base_dim 96`, 2 res blocks per stage, `RMS_norm`, feature cache for chunked encoding; CogVideoX: `AutoencoderKLCogVideoX`, temporal compression 4, 8× spatial, 16 channels, `norm_num_groups 32`, first frame split off before temporal pooling; HunyuanVideo: 4× / 8×, 16 channels, GroupNorm | SAME design; SIMPLIFIED factors (4× not 8× spatial, 8 not 16 channels, one block per stage); chunked cache OMITTED (our clips fit in one pass) |
-| VAE objective | L1 + gradient-difference + β KL (eq. 8) | Wan: a 2-D image VAE, then the inflated 3-D causal VAE with L1 + KL + LPIPS (weights 3, 3e-6, 3), then a GAN fine-tune (report §4.1.2); CogVideoX, HunyuanVideo: L1 + LPIPS + GAN + KL; Latte: a frozen SD VAE; SVD: the SD VAE with a temporally fine-tuned decoder | SIMPLIFIED (LPIPS and GAN omitted: no external pretrained weights, no discriminator; the GDL term is the stand-in) |
+| VAE objective | L1 + gradient-difference + β KL (eq. 8) | Wan: a 2-D image VAE, then the inflated 3-D causal VAE with L1 + KL + LPIPS (weights 3, 3e-6, 3), then a GAN fine-tune (report §4.1.2); CogVideoX: L1 + LPIPS + KL + a 3-D GAN; HunyuanVideo: L1 + 0.1 LPIPS + 0.05 GAN + 10⁻⁶ KL; Latte: a frozen SD VAE; SVD: the SD VAE with a temporally fine-tuned decoder | SIMPLIFIED (LPIPS and GAN omitted: no external pretrained weights, no discriminator; the GDL term is the stand-in) |
 | Latent normalisation | per-channel mean / std from the training latents (eq. 11) | Wan: `latents_mean` / `latents_std` per channel in the VAE config; CogVideoX-5b: one `scaling_factor 0.7`; HunyuanVideo: `scaling_factor 0.476986`; SD: 0.18215 | SAME (Wan); the one-scalar systems are the special case |
 | DiT | Module 5's `VideoDiT`: 2×2 latent patches, interleaved 3-D RoPE, QK-norm, adaLN-Zero, in-context text; 31M / 112M | Wan 2.1 1.3B: `patch_size [1, 2, 2]`, 30 layers, 12 heads × 128, `ffn_dim 8960`, `qk_norm rms_norm_across_heads`, cross-attention to umT5 (`text_dim 4096`); CogVideoX-5b: `patch_size 2`, 42 layers, 48 heads × 64, 3-D RoPE, in-context T5-XXL text (226 tokens), expert adaLN; HunyuanVideo: 1×2×2, dual- then single-stream blocks | SAME as Module 5 (see its Appendix A for the per-component verdicts); SIMPLIFIED (in-context text with a learned embedding instead of cross-attention to a frozen encoder) |
 | Objective | flow matching, velocity $\epsilon - z_0$, logit-normal $t$, loss on generated latent frames only (eq. 12) | Wan, HunyuanVideo, Open-Sora 2.0: flow matching; CogVideoX: v-prediction DDPM with zero-terminal SNR; SVD: EDM v-prediction | SAME (Wan, HunyuanVideo) |
-| Image-to-video | first *pixel* frame → VAE → latent frame 0 (exactly the image's latent, by causality), given clean through the mask channel | Wan-I2V: first-frame latent zero-padded to all frames + a binary mask + a CLIP image embedding via cross-attention; CogVideoX-I2V: zero-padded first-frame latent concatenated, no mask; SVD: per-frame conditioning latent + CLIP, noise augmentation | SAME mechanism as Wan-I2V minus the CLIP branch (SIMPLIFIED) |
+| Image-to-video | first *pixel* frame → VAE → latent frame 0 (exactly the image's latent, by causality), given clean through the mask channel | Wan-I2V: the first frame followed by 80 black frames, VAE-encoded, plus a 4-channel binary mask that is 1 on latent frame 0 only, both channel-concatenated to the noisy latent, plus a CLIP image embedding via cross-attention (`image2video.py`); CogVideoX-I2V: the noise-augmented image latent, zero-padded in time, channel-concatenated, no mask; SVD: per-frame conditioning latent + CLIP, noise augmentation | SAME mechanism as Wan-I2V minus the CLIP branch (SIMPLIFIED) |
 | Text | class-template captions, learned embedding over the base BPE, in context | dense VLM captions; frozen umT5-XXL (Wan), T5-XXL (CogVideoX), MLLM + CLIP (HunyuanVideo) | SIMPLIFIED (templates vs dense captions; from-scratch embedding vs frozen encoder) |
-| Sampler | Euler / Heun, 32 steps, clean-frame reset, text CFG 2 | Wan: UniPC / Euler, 50 steps, CFG 5; CogVideoX: DDIM 50 steps, CFG 6; HunyuanVideo: flow Euler 50 steps with guidance distillation | SAME in mechanism |
+| Sampler | Euler / Heun, 32 steps, clean-frame reset, text CFG 2 | Wan: UniPC (or DPM++), 50 steps (40 for I2V), CFG 5; CogVideoX: DDIM 50 steps, CFG 6; HunyuanVideo: flow Euler 50 steps with guidance distillation | SAME in mechanism |
 | Evaluation | in-repo 3-D CNN judge (accuracy, FVD-style distance), PSNR / SSIM-4 vs truth, motion magnitude, repeat-first and random-same-class baselines | VBench [18] and human preference (Wan, CogVideoX, HunyuanVideo); FVD with a Kinetics-pretrained I3D [14] (Latte reports 478 on UCF-101 at 256²) | SIMPLIFIED (no pretrained judge: not comparable to published FVD; baselines added instead) |
-| Scale | VAE 20M + judge 8M + DiT 31M (112M), ≈ 3.5 GPU-hours (+ 4.5 h) | Wan 1.3B / 14B, CogVideoX 2B / 5B, HunyuanVideo 13B: thousands of GPU-days | shrunk only |
+| Scale | VAE 20M + judge 8M + DiT 31M (112M), ≈ 3.5 GPU-hours (+ 4.5 h) | Wan 1.3B / 14B, CogVideoX 2B / 5B, HunyuanVideo 13B: thousands of GPU-days | SIMPLIFIED (shrunk only: width, depth, data and steps; nothing structural) |
 
 What is **not** in the table because it is *identical* to Module 5: patchify, `rope_axes`, QK-norm,
 adaLN-Zero, the mask channel, logit-normal $t$, `predict_velocity` (CFG), Heun's midpoint reset,
