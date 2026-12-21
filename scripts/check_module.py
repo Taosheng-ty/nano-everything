@@ -194,8 +194,8 @@ def run_tests(mod: pathlib.Path, track: str, r: Report) -> None:
     env.setdefault("NANO_DATA", str(ROOT / "data"))
     var = f"{track.upper()}_IMPL"
     if track == "engine":
-        cmds = {"reference": [PY, "test_with_impl.py", "reference", "--engine", "reference", "modules/01_engine/test_engine.py", "-q"],
-                "skeleton": [PY, "test_with_impl.py", "reference", "--engine", "skeleton", "modules/01_engine/test_engine.py", "-q"]}
+        cmds = {"reference": [PY, "test_with_impl.py", "reference", "--engine", "reference", "modules/01_engine/test_engine.py"],
+                "skeleton": [PY, "test_with_impl.py", "reference", "--engine", "skeleton", "modules/01_engine/test_engine.py"]}
     else:
         cmds = {"reference": [PY, "-m", "pytest", str(mod), "-q"], "skeleton": [PY, "-m", "pytest", str(mod), "-q"]}
     for impl, cmd in cmds.items():
