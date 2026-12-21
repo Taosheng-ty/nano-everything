@@ -34,8 +34,8 @@ handout's "Try it" episodes).
 | π0-style flow expert, one stage from the VLM, 20k steps | 1.00 / 1.00 / 0.00 | 1.00 / 1.00 / 0.00 | 0.82 / 0.81 / 0.14 | 0.83 / 0.83 / 0.14 |
 | **π0-style flow expert, post-trained on the token backbone (released)** | 1.00 / 1.00 / 0.00 | 1.00 / 1.00 / 0.00 | 1.00 / 1.00 / 0.00 | 0.98 / 0.98 / 0.01 |
 
-Steps ÷ BFS over successful episodes is 1.00–1.01 for every VLA row (1.06 for vision-only, 1.3–1.6 for random):
-when a model reaches the right square it takes the shortest path.
+Steps ÷ BFS over successful episodes is 1.00–1.01 for every VLA row except the one-stage flow run (1.02–1.03), 1.06–1.08 for
+vision-only and 1.3–1.6 for random: when a model reaches the right square it takes the shortest path.
 
 ### Two-square sets by instruction kind (success)
 
@@ -49,7 +49,7 @@ when a model reaches the right square it takes the shortest path.
 | π0, post-trained on the token backbone (released) | 1.00 | 1.00 | 1.00 | 0.96 | 1.00 | 1.00 |
 
 Every VLA is at 1.00 on coordinate and quadrant instructions. The whole spread of the main table is the
-colour column: position-shaped instructions are learned in the first thousand steps, attribute binding is
+colour column: position-shaped instructions are above 0.9 at step 1,000 and at 1.00 by step 3,000–4,000, attribute binding is
 the capability that arrives late (token models) or not at all (one-stage flow), see below.
 
 ## Execution ablation (execute the whole chunk of 4 open loop)
@@ -111,8 +111,8 @@ is fed to it, makes no difference within noise: the three variants on the parall
 
 Left: success by instruction kind on the ambiguous set over training, for the autoregressive token run from
 the VLM (`openvla`), the token run with a random-init ViT (`openvla_scratch`), the one-stage flow run (`pi0`),
-and the released π0 post-training plotted after step 20,000. Coordinates and quadrants are at 1.00 by
-step 2,000 in every run. Colour: the from-scratch token run crosses between 12k and 14k; the VLM-init token
+and the released π0 post-training plotted after step 20,000. Coordinates and quadrants are above 0.9 at the
+first saved checkpoint (step 1,000) and at 1.00 by step 3,000–4,000 in every run. Colour: the from-scratch token run crosses between 12k and 14k; the VLM-init token
 run starts at 16k and ends unfinished at 0.94; the one-stage flow run never leaves 0.36–0.49; the
 post-trained expert is at 0.91 one thousand steps in. Right: the token runs' training loss plateaus near
 0.03 until the transition and then falls two orders of magnitude; the flow loss (an MSE on a different
@@ -127,9 +127,9 @@ One H200 (GPU 4 of a shared node), bf16. Exclusive-equivalent cost at the measur
 |---|---|---|
 | 20k-step token / flow / baseline runs (`openvla`, `openvla_parallel`, `openvla_scratch`, `exp_c_long`, `vision_only`, `pi0`) | 6 | 2.1 |
 | 6k-step diagnostic runs that stayed at chance on colour, VQA probe, smoke tests | 7 | 0.7 |
-| 6k-step π0 post-training runs (3 ablations + released + readout-embedding) | 5 | 0.6 |
+| 6k-step π0 post-training runs (3 ablations + released + readout-embedding) | 5 | 0.5 |
 | closed-loop evaluation, checkpoint curves, showcase | | 0.3 |
-| **total** | | **≈ 3.7** |
+| **total** | | **≈ 3.6** |
 
 Wall-clock was longer: the 20k-step runs were trained four to six at a time on the one GPU (73 minutes each)
 and the post-training runs shared the GPU with another job. The two released models alone cost 26 minutes.
