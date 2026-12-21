@@ -2,7 +2,7 @@
 
 Captions many held-out COCO val2017 images with the released VLM checkpoint (greedy, the exact
 `play` preprocessing), scores every caption against its five human references with the module's
-own metric (per-image BLEU-1..4 from ``vlm_reference.corpus_bleu``), keeps the best ones that are
+own metric (per-image BLEU-1..4 from ``corpus_bleu`` in ``nano_everything/vlm/reference.py``), keeps the best ones that are
 also well-formed sentences, and writes:
 
   modules/02_vlm/samples/showcase_<k>.gif      one image: photo, caption typed out, one human reference
@@ -281,7 +281,7 @@ def main() -> None:
              f"{n} held-out COCO val2017 images (random draw, seed {D['seed']}) captioned greedily with the released "
              f"checkpoint, exactly as `play` preprocesses them (short side {D['size']} px, centre crop {D['crop']}). "
              f"Each caption is scored against its 5 human references with the module's own metric "
-             f"(`vlm_reference.corpus_bleu`, here per image). Corpus BLEU-1 / BLEU-4 over these {n}: "
+             f"(`corpus_bleu` in `nano_everything/vlm/reference.py`, here per image). Corpus BLEU-1 / BLEU-4 over these {n}: "
              f"{corpus['bleu1']:.3f} / {corpus['bleu4']:.3f} (released 5000-image eval: 0.616 / 0.208).", "",
              f"**Selection is by metric, so this gallery shows the model's good side on purpose.** A caption passes if it is "
              f"a well-formed sentence (capitalised, 5-20 words, ends with a period so it was not cut off, no word repeated "
