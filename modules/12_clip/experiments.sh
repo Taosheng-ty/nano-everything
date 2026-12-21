@@ -1,5 +1,5 @@
 #!/bin/bash
-# The reference runs of Module 12 (modules/12_clip/README.md §5) on one GPU: about 1.3 GPU-hours
+# The reference runs of Module 12 (modules/12_clip/README.md §5) on one GPU: about 1.5 GPU-hours
 # on one H200 when the two lanes below run side by side (they share the GPU; the small-batch
 # runs are launch-bound and the large-batch runs are compute-bound, so they overlap well).
 # Pick the GPU with CUDA_VISIBLE_DEVICES. Every run sees the same 32 epochs of COCO pairs
