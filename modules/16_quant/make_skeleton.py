@@ -37,7 +37,7 @@ KEEP = {
 PROBLEMS = [
     Problem("formats", "§1", 3, "formats",
             ["quant_params", "encode", "decode", "pack_4bit", "unpack_4bit", "quantize_tensor", "fake_quant"]),
-    Problem("rtn", "§2", 2, "rtn", ["quantize_linear_rtn"]),
+    Problem("rtn", "§2", 2, "test_rtn", ["quantize_linear_rtn"]),
     Problem("gptq", "§3", 4, "gptq or eval_calibrator", ["Calibrator._hook", "gptq_quantize", "layer_output_error"]),
     Problem("awq", "§4", 3, "awq", ["fold_scales", "awq_search_scale"]),
     Problem("fp8", "§5", 2, "fp8_w8a8", ["quantize_activations_fp8", "FP8Linear.forward"]),

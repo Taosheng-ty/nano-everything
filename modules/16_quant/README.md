@@ -319,9 +319,9 @@ Scales must stay strictly positive.
 >
 > (b) *Written: bits per weight, as stored* (2 points). Using eq. 5, give the bits per weight of
 > the following layouts, with the formula for each: (i) `int4-g128` and (ii) `int4-g32` as this
-> module stores them (fp32 scale, uint8 zero); (iii) per-channel `int8` for a row of $K = 512$;
-> (iv) MXFP4; (v) NVFP4 for a $512 \times 512$ matrix, including its fp32 tensor scale; (vi)
-> `nf4-g64` as stored here (fp32 absmax plus the unused uint8 zero this implementation keeps)
+> module stores them (fp32 scale, uint8 zero); (iii) per-channel `int8` for a row of
+> $K = 512$; (iv) MXFP4; (v) NVFP4 for a $512 \times 512$ matrix, including its fp32 tensor
+> scale; (vi) `nf4-g64` as stored here (fp32 absmax plus the unused uint8 zero this implementation keeps)
 > and as bitsandbytes stores it with double quantization (an 8-bit absmax per block of 64 under
 > one fp32 per 256 blocks); (vii) a GPTQ release checkpoint at `g128` (fp16 scale, zero packed
 > to 4 bits). **Deliverable:** a seven-row table (layout, formula, bits per weight to three
@@ -372,7 +372,7 @@ count what is stored; `weight_bytes_per_token` is eq. 7's $B_{\text{tok}}$.
 >
 > (a) Implement `quantize_linear_rtn` (2 points). **Deliverable:** code passing
 > ```bash
-> QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k rtn
+> QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k test_rtn
 > ```
 > `test_rtn_quant_linear_matches_dequantized_matmul` checks the module against
 > `F.linear(x, dequantize(W))` for int8, int4-g16, fp8 and nf4-g16;

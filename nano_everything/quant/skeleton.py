@@ -533,7 +533,7 @@ def quantize_linear_rtn(lin: nn.Module, fmt: QuantFormat) -> QuantLinear:
     """
     # TODO — Problem (rtn), §2, 2 points. Steps:
     #   1. ``QuantLinear(quantize_tensor(lin.weight.detach(), fmt))``.
-    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "rtn"
+    # Grader: QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k "test_rtn"
     raise NotImplementedError
 
 
