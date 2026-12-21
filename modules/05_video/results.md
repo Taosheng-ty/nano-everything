@@ -13,6 +13,15 @@ Checkpoint `data/video/runs/full/ckpt.pt` (step 40000), 16 frames of 32x32. Each
 | 4 | 16 | 45.51 | 15.44 | 0.981 | 0.535 | 1.00 | 0.125 |
 | 4 | 64 | 44.54 | 15.44 | 0.980 | 0.535 | 1.00 | 0.125 |
 
+Direction accuracy is over the 66 single-digit clips of the 128. The column was recomputed on
+Dec 21 2026 with the corrected metric (`direction_accuracy` with `num_cond` and `target`): it now
+measures the centroid motion from the last given frame to the third generated frame after it
+(frames 0 → 3 for one given frame, 3 → 6 for four) against the ground-truth clip's motion over
+the same window. The earlier metric compared frames 0 and 3 regardless of `num_cond`, so for
+four given frames it scored only conditioning frames (random noise gets 1.00 there; under the
+corrected metric noise scores 0.15). PSNR / SSIM were re-run at the same time and reproduced
+to the last printed digit; the direction values are unchanged at 1.00 in every row.
+
 ## First-frame + text → video (12 held-out clips)
 
 **a 5 moves up slowly and bounces.**  

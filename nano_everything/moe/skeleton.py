@@ -113,7 +113,7 @@ def switch_load_balancing_loss(probs: torch.Tensor, indices: torch.Tensor, num_e
     ``indices``; not differentiable) and ``P_e`` the mean softmax probability of expert ``e``
     over tokens (differentiable). Both uniform gives the minimum value 1; the gradient flows
     only through ``P_e`` and is weighted by ``f_e``, so it pushes probability off busy experts
-    (handout §3, eqs. 6 and 8).
+    (handout §3, eqs. 7 and 8).
 
     Args:
         probs: ``(T, E)`` softmax probabilities from :func:`topk_gating`.
@@ -294,7 +294,7 @@ class MoELayer(nn.Module):
         After each training forward, ``bias_e −= γ · sign(load_e − mean load)``: an overloaded
         expert is made less likely to be *selected* next step, an underloaded one more likely.
         The bias only enters the top-k comparison in :func:`topk_gating`, never the gate
-        weights, so the LM loss and its gradient are untouched (handout §4, eq. 9). A sign-based
+        weights, so the LM loss and its gradient are untouched (handout §4, eq. 10). A sign-based
         integral controller running outside autograd (``no_grad``).
 
         Args:
@@ -440,7 +440,7 @@ def upcycle_from_dense(dense_state_dict: dict[str, torch.Tensor], moe_model: MoE
     Everything except the FFNs is copied verbatim. For each MoE layer:
       * ``mode="copy"``: every expert = the dense FFN (requires ``d_ff_expert == d_ff``). With
         renormalised gates the MoE then computes *exactly* the dense function at step 0
-        (all experts agree and the weights sum to 1; handout eq. 10), so training starts
+        (all experts agree and the weights sum to 1; handout eq. 11), so training starts
         from the dense loss instead of from scratch.
       * ``mode="split"``: expert ``e`` takes rows ``[e·d_ff_expert, (e+1)·d_ff_expert)`` of
         ``w1`` / ``w3`` and the matching columns of ``w2`` (requires ``E · d_ff_expert == d_ff``):
