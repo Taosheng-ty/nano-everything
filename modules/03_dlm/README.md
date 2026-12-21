@@ -118,8 +118,9 @@ modules/03_dlm/samples/            ← figures, GIFs and the showcase table
 
 Data and checkpoints live under `$NANO_DATA/dlm/` (`NANO_DATA` defaults to `./data`; see
 `nano_everything/core/paths.py`): `data/dlm/tinystories_{train,valid}_ids.npy` (tokenized
-text written by `python -m nano_everything.core.prepare_tinystories`, shared with Modules 2
-and 9), `data/dlm/runs/<run>/` (your training runs), `data/dlm/ckpt/final.pt` (the released
+text written by `python -m nano_everything.core.prepare_tinystories`, shared with Module 2
+(`modules/02_vlm/README.md`) and Module 9 (`modules/09_moe/README.md`)), `data/dlm/runs/<run>/`
+(your training runs), `data/dlm/ckpt/final.pt` (the released
 model). The AR base model is `data/base/ckpt/tinystories.pt`. The scripts resolve all of
 these themselves; you only pass paths to override them.
 
@@ -234,7 +235,7 @@ so the optimal denoiser is the conditional distribution of clean data given the 
 tokens and does not depend on $t$ at all (RADD [4], "your absorbing discrete diffusion
 secretly models the conditional distributions of clean data"). The noise level only decides
 *how many* tokens are visible, and the network can see that for itself. LLaDA builds on
-this and omits the time embedding (its Appendix B.1); MDLM keeps an optional adaLN time
+this and omits the time embedding (its Appendix A.1); MDLM keeps an optional adaLN time
 conditioning. The output head covers only the real vocabulary: predicting `[MASK]` is never
 correct, so MDLM simply removes that logit ("zero masking probabilities").
 
@@ -276,9 +277,10 @@ steps on AR weights are spent re-learning attention, not language. There is also
 alignment mismatch: the AR head at position $i$ predicts token $i+1$, the denoiser at
 position $i$ must predict token $i$. Dream-7B [7] (initialised from Qwen2.5-7B) reports that
 keeping the AR convention, a "shift" that reads the prediction for position $i$ from the
-hidden state at $i-1$, matters for making the initialisation pay off, and LLaDA's
-adaptation experiments show AR-initialised diffusion models converge faster than from
-scratch but end at a similar bound. `dlm/train.py --init-from-ar data/base/ckpt/tinystories.pt`
+hidden state at $i-1$, matters for making the initialisation pay off, and DiffuLLaMA [18]
+turned GPT-2 and LLaMA checkpoints up to 7B into masked diffusion models with under 200B
+tokens of adaptation, far less than LLaDA's 2.3T from scratch (LLaDA itself trains from
+scratch and only cites that work). `dlm/train.py --init-from-ar data/base/ckpt/tinystories.pt`
 lets you measure the first effect on this model: watch how many steps the AR-initialised
 run needs to beat the from-scratch run's loss at the same step.
 
@@ -477,8 +479,8 @@ the top $k_s$ per row. A block is a chunk of the *masked* positions in left-to-r
 so prompt tokens never count toward one: with a 3-token prompt and `block_length 4`, the
 first block is positions 3 to 6 (`test_semi_autoregressive_blocks_start_after_prompt`).
 **`steps` is per block here.** LLaDA's `generate.py` takes a *total* `steps` and divides it
-evenly across the blocks (it asserts divisibility), so LLaDA's `gen_length=256,
-block_length=32, steps=256` is 8 steps per block, which in this module is `--block-length 32
+evenly across the blocks (it asserts divisibility), so a LLaDA call with `gen_length=256,
+block_length=32, steps=256` runs 8 steps per block, which in this module is `--block-length 32
 --steps 8`. Keep the unit in mind when you port intuitions about "256 steps" between the
 two; the written part below uses LLaDA's total. `generate(model, prompt, gen_length, steps)`
 appends `gen_length` masks to the `(B, P)` prompt and denoises, returning `(B, P +
@@ -489,7 +491,7 @@ gen_length)`; with `cfg_scale > 0` the prompt positions are the `cfg_keep` set.
 > (a) Implement `predict_x0`, `unmask_schedule`, `denoise` and `generate` (4 points).
 > **Deliverable:** code passing
 > ```bash
-> DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step"
+> DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals"
 > ```
 > `test_one_step_equals_argmax_of_single_forward` is the degenerate case and is exact: one
 > step with greedy decoding is plain BERT-style parallel decoding.
@@ -958,7 +960,8 @@ tokens are still filled in parallel. Both samples are short, complete stories th
 `<|endoftext|>`, and both show the characteristic repetition of greedy-ish remasking ("The
 robot was not sad anymore. The robot was not sad anymore.", "The robot and the robot were
 friends"). The cost is sequential blocks: 4 blocks × 64 steps is 256 forward passes for 256
-tokens, three times the wall time of command 1. LLaDA generates this way by default.
+tokens, three times the wall time of command 1. LLaDA's `generate.py` defaults to 32-token
+blocks; the paper's Base-model benchmarks use a single block (its Appendix B.6).
 
 ```
 $ python -m nano_everything.dlm.play --steps 8 --remasking random --temperature 1.0 --n 1
@@ -990,12 +993,12 @@ system has a component with no counterpart here (why).
 | Data, tokenizer | TinyStories, 10k BPE, 256-token windows cut from EOT-separated documents; released model 8 layers / 35.2M params | LLaDA: 2.3T tokens, LLaMA-style tokenizer (126,464 entries), 4096-token sequences (paper §2.2) | SIMPLIFIED (scale only) |
 | Forward process | absorbing: each token → `[MASK]` independently w.p. $t$ (`forward_mask`, eq. 1) | LLaDA eq. 1 / MDLM §3, identical | SAME |
 | $t$ sampling | low-discrepancy across the batch (`sample_t`, eq. 2) | MDLM's low-discrepancy sampler; LLaDA draws $t$ i.i.d. uniform (eq. 3) | SAME as MDLM (LLaDA: i.i.d.) |
-| Architecture | bidirectional Transformer, RoPE, RMSNorm, SwiGLU, one extra `[MASK]` embedding row, $V$ output logits | LLaDA: LLaMA-style Transformer without the causal mask (Table 1: 32 layers, $d$ 4096, 32 heads, 32 KV heads, FFN 12288); MDLM: DiT backbone | SAME |
-| Time input | none | LLaDA: none, justified by RADD's time-independence result (Appendix B.1); MDLM: optional adaLN conditioning | SAME (LLaDA) |
+| Architecture | bidirectional Transformer, RoPE, RMSNorm, SwiGLU, one extra `[MASK]` embedding row, $V$ output logits | LLaDA: LLaMA-style Transformer without the causal mask (Table 5: 32 layers, $d$ 4096, 32 heads, 32 KV heads, FFN 12288, vocabulary 126,464; 8.02B parameters, 6.98B non-embedding); MDLM: DiT backbone | SAME |
+| Time input | none | LLaDA: none, justified by RADD's time-independence result (Appendix A.1); MDLM: optional adaLN conditioning | SAME (LLaDA) |
 | Objective | $\sum_{\mathcal{M}} \mathrm{CE} / t$, divided by $T$, batch mean (`diffusion_loss`, eq. 4) | LLaDA eq. 3; MDLM ELBO in its continuous-time form | SAME |
 | Variable-length training | none: fixed 256-token windows | LLaDA pretraining cuts 1% of documents to a random length; SFT pads responses with EOS to a fixed length so the model learns to stop | OMITTED (pretraining only; see the Try-it Notice) |
 | Initialisation | from scratch, or `--init-from-ar` with the AR weights loaded unchanged | LLaDA: scratch; Dream-7B: Qwen2.5-7B weights plus a one-position *shift* so the AR head's next-token alignment is reused | SIMPLIFIED (no shift; Appendix B) |
-| Sampler | iterative unmasking, low-confidence or random remasking, semi-AR blocks, `steps` **per block**, temperature + top-p sampling, confidence = probability of the sampled token under the sampled distribution (`denoise`, `predict_x0`, eq. 7) | LLaDA `generate.py` (Algorithm 4): same remasking rules; `steps` is the **total** split across blocks; temperature via Gumbel noise on the logits (equivalent to sampling), confidence from the untempered softmax, no top-p | SIMPLIFIED (steps unit, confidence definition) |
+| Sampler | iterative unmasking, low-confidence or random remasking, semi-AR blocks, `steps` **per block**, temperature + top-p sampling, confidence = probability of the sampled token under the sampled distribution (`denoise`, `predict_x0`, eq. 7) | LLaDA `generate.py` (Algorithm 5): same remasking rules; `steps` is the **total** split across blocks; temperature via Gumbel noise on the logits (equivalent to sampling), confidence from the untempered softmax, no top-p | SIMPLIFIED (steps unit, confidence definition) |
 | Classifier-free guidance | $(1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}$, uncond = prompt replaced by `[MASK]` (eq. 8) | LLaDA `generate.py` / `get_log_likelihood.py`, same formula (`cfg_scale`) | SAME |
 | Likelihood | `estimate_nll_bound(scheme="fixed_count")`: mask exactly $l \sim U\{1..n\}$ tokens, weight $n/l$ (eq. 11, reported); `"bernoulli"` for training logs | LLaDA `get_log_likelihood.py`: exactly the fixed-count estimator, 128 MC samples | SAME |
 | Exact window bound | `window_nll_bound`: enumerate all mask subsets of a ≤ 10-token window with the weights of eq. 6 | not in any real system | n/a (pedagogical) |
@@ -1010,9 +1013,9 @@ Where to read the real code and papers, by section:
 | Section | Paper | Code |
 |---|---|---|
 | §1–§3 | D3PM [1] (absorbing process); MDLM [2] (continuous-time ELBO, low-discrepancy sampler, §3.3 schedule invariance); MD4 [3]; RADD [4] (time independence) | `kuleshov-group/mdlm` (`diffusion.py`) |
-| §2, §4, §5 | LLaDA [5]: Appendix B.1 for the no-time-embedding argument, Algorithm 4 for low-confidence remasking, eq. 3 for the loss | `ML-GSAI/LLaDA` (`generate.py`: `get_num_transfer_tokens`, `cfg_scale`; `get_log_likelihood.py`: the fixed-count estimator) |
-| §2 adaptation | Dream-7B [7] (AR initialisation, the shift) | `HKUNLP/Dream` |
-| §4 cost | LLaDA [5] Table 1 (the shapes); NVIDIA H100 datasheet [17] (the roofline numbers) | |
+| §2, §4, §5 | LLaDA [5]: Appendix A.1 for the no-time-embedding argument, Algorithm 5 for low-confidence remasking (Algorithm 4 is random remasking), eq. 3 for the loss, eq. 6 for the fixed-count likelihood estimator | `ML-GSAI/LLaDA` (`generate.py`: `get_num_transfer_tokens`, `cfg_scale`; `get_log_likelihood.py`: the fixed-count estimator) |
+| §2 adaptation | DiffuLLaMA [18] (adapting AR checkpoints); Dream-7B [7] (AR initialisation, the shift) | `HKUNLP/DiffuLLaMA`, `HKUNLP/Dream` |
+| §4 cost | LLaDA [5] Table 5 (the shapes); NVIDIA H100 datasheet [17] (the roofline numbers) | |
 | §6 scaling | Nie et al. [6] ("Scaling up masked diffusion models on text", the 16× factor) | |
 | §6 caching | Fast-dLLM [9]; dKV-Cache [10]; Block Diffusion [11] | `NVlabs/Fast-dLLM` |
 | products | Gemini Diffusion [16], Mercury [15] | |
@@ -1062,7 +1065,9 @@ rounding (or a correct alternative derivation).
 
 (i) With $t_k = k/N$ and $s = t_k - 1/N$, eq. 5 gives for step $k$ the term
 $\frac{1/N}{t_k}\, \mathbb{E}_{x_{t_k}}\big[\sum_{i \in \mathcal{M}(x_{t_k})} \mathrm{CE}_i\big]$.
-Summing over $k = 2, \dots, N$,
+The $k = 1$ term has $s = 0$ and reveal probability $1$: it is the reconstruction term
+$\mathbb{E}[-\log p_\theta(x_0 \mid x_{1/N})]$, treated below. Summing the other $N - 1$
+terms, $k = 2, \dots, N$,
 
 $$
 \sum_{k=2}^{N} \frac{1}{N} \cdot \frac{1}{t_k}\, g(t_k) \;\xrightarrow{N \to \infty}\; \int_0^1 \frac{1}{t}\, g(t)\, dt,
@@ -1179,9 +1184,10 @@ scheme also masks every count equally often (with $k = 0$ wasting one round in $
 every subset of a given size equally often; the two schemes visit the same subsets with the
 same frequencies. The difference is in the weights: the fixed-count scheme applies the
 deterministic weight $n / k$ to a subset of size $k$, whereas the Bernoulli scheme applies
-$1 / t$ with $t$ drawn independently of the realised count, so for the same subset the
-weight is itself a random variable (a one-token continuation is scored as $0$ or
-$\mathrm{nll} / t$ instead of exactly $\mathrm{nll}$), which is pure added variance.
+$1 / t$, and $t$ is still random given the realised subset (any $t$ can produce any
+subset), so for the same subset the weight is itself a random variable (a one-token
+continuation is scored as $0$ or $\mathrm{nll} / t$ instead of exactly $\mathrm{nll}$),
+which is pure added variance.
 
 </details>
 
@@ -1198,9 +1204,10 @@ $\mathrm{nll} / t$ instead of exactly $\mathrm{nll}$), which is pure added varia
 9. C. Wu, H. Zhang, S. Xue, Z. Liu, S. Diao, L. Zhu, P. Luo, S. Han, E. Xie. *Fast-dLLM: Training-free Acceleration of Diffusion LLM by Enabling KV Cache and Parallel Decoding.* arXiv:2505.22618, 2025. https://arxiv.org/abs/2505.22618
 10. X. Ma, R. Yu, G. Fang, X. Wang. *dKV-Cache: The Cache for Diffusion Language Models.* arXiv:2505.15781, 2025. https://arxiv.org/abs/2505.15781
 11. M. Arriola, A. Gokaslan, J. T. Chiu, Z. Yang, Z. Qi, J. Han, S. S. Sahoo, V. Kuleshov. *Block Diffusion: Interpolating Between Autoregressive and Diffusion Language Models (BD3-LM).* ICLR 2025. https://arxiv.org/abs/2503.09573
-12. G. Wang, Y. Schiff, S. S. Sahoo, V. Kuleshov. *Remasking Discrete Diffusion Models with Inference-Time Scaling (ReMDM).* arXiv:2503.00307, 2025. https://arxiv.org/abs/2503.00307
+12. G. Wang, Y. Schiff, S. S. Sahoo, V. Kuleshov. *Remasking Discrete Diffusion Models with Inference-Time Scaling (ReMDM).* NeurIPS 2025; arXiv:2503.00307. https://arxiv.org/abs/2503.00307
 13. A. Lou, C. Meng, S. Ermon. *Discrete Diffusion Modeling by Estimating the Ratios of the Data Distribution (SEDD).* ICML 2024. https://arxiv.org/abs/2310.16834
 14. J. Devlin, M.-W. Chang, K. Lee, K. Toutanova. *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding.* NAACL 2019. https://arxiv.org/abs/1810.04805
 15. Inception Labs. *Mercury: Ultra-Fast Language Models Based on Diffusion.* arXiv:2506.17298, 2025. https://arxiv.org/abs/2506.17298
 16. Google DeepMind. *Gemini Diffusion.* Model page, 2025. https://deepmind.google/models/gemini-diffusion/
 17. NVIDIA. *NVIDIA H100 Tensor Core GPU datasheet* (3.35 TB/s HBM3, 989 TFLOP/s dense BF16, SXM). 2023. https://www.nvidia.com/en-us/data-center/h100/
+18. S. Gong, S. Agarwal, Y. Zhang, J. Ye, L. Zheng, M. Li, C. An, P. Zhao, W. Bi, J. Han, H. Peng, L. Kong. *Scaling Diffusion Language Models via Adaptation from Autoregressive Models (DiffuLLaMA).* ICLR 2025. https://arxiv.org/abs/2410.17891

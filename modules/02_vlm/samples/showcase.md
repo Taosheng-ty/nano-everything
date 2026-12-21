@@ -1,6 +1,6 @@
 # Module 2 showcase: what was kept and why
 
-200 held-out COCO val2017 images (random draw, seed 0) captioned greedily with the released checkpoint, exactly as `play` preprocesses them (short side 256 px, centre crop 224). Each caption is scored against its 5 human references with the module's own metric (`vlm_reference.corpus_bleu`, here per image). Corpus BLEU-1 / BLEU-4 over these 200: 0.621 / 0.205 (released 5000-image eval: 0.616 / 0.208).
+200 held-out COCO val2017 images (random draw, seed 0) captioned greedily with the released checkpoint, exactly as `play` preprocesses them (short side 256 px, centre crop 224). Each caption is scored against its 5 human references with the module's own metric (`corpus_bleu` in `nano_everything/vlm/reference.py`, here per image). Corpus BLEU-1 / BLEU-4 over these 200: 0.621 / 0.205 (released 5000-image eval: 0.616 / 0.208).
 
 **Selection is by metric, so this gallery shows the model's good side on purpose.** A caption passes if it is a well-formed sentence (capitalised, 5-20 words, ends with a period so it was not cut off, no word repeated back to back, no content word used three times) and its per-image BLEU-1 is at least 0.7. Of the passing captions the 6 with the highest per-image BLEU-2 are kept, skipping any whose content words overlap an already kept caption by half or more, so six different scenes are shown. The unselected draw with the misses left in is `modules/02_vlm/samples.md`.
 
