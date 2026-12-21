@@ -599,12 +599,12 @@ with the cache, feeds the *same* sampled code to both halves.
 > (b) *Written: what one image costs a 7B model to draw* (2 points). Janus-Pro-7B's LLM has 30
 > layers, $d = 4{,}096$, 32 heads of 128 with no KV sharing, about 7B parameters, and draws a
 > 576-token image after a prompt of about 64 tokens, in bf16 (2 bytes per number) on an
-> accelerator with 3.35 TB/s of memory bandwidth and about 1 PFLOP/s of dense bf16 compute. Give:
-> (i) the KV-cache bytes per token and for the full 640-token sequence; (ii) the same with
-> classifier-free guidance (doubled batch); (iii) the number of decode steps per image;
-> (iv) a lower bound on the time per decode step from the weight bytes that must be read, and
-> hence the time per image; (v) the FLOPs per decode step for the doubled batch (2 FLOPs per
-> parameter per token) and the time they would take if compute-bound. Then say in one sentence
+> accelerator with 3.35 TB/s of memory bandwidth and about 1 PFLOP/s of dense bf16 compute. Give (i) the
+> KV-cache bytes per token and for the full 640-token sequence, (ii) the same with classifier-free
+> guidance (doubled batch), (iii) the number of decode steps per image, (iv) a lower bound on the
+> time per decode step from the weight bytes that must be read, and hence the time per image, and (v)
+> the FLOPs per decode step for the doubled batch (2 FLOPs per parameter per token) and the time
+> they would take if compute-bound. Then say in one sentence
 > why guidance roughly doubles the FLOPs but barely changes the time at batch 1. Round to two
 > significant figures. **Deliverable:** the five numbers with the formula used for each, plus the
 > sentence.
