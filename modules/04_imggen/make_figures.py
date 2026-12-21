@@ -60,7 +60,7 @@ def fig_dit_block() -> None:
     ins = [("text_embed(ids)\n+ type 0", 0.85, C_TEXT), ("ref_in(patchify(ref))\n+ type 1", 3.5, C_REF),
            ("tgt_in(patchify(x_t))\n+ type 2", 7.55, C_TGT)]
     for label, x, color in ins:
-        _box(ax, (x - 0.95, 0.55), 1.9, 0.75, label, "white", ec=color, fs=7.5)
+        _box(ax, (x - 1.2, 0.55), 2.4, 0.75, label, "white", ec=color, fs=7.5)
         _arrow(ax, (x, 1.3), (x, 2.3), color=color)
     ax.text(9.9, 0.9, "null_text /\nnull_ref when\ndropped (CFG)", ha="center", va="center", fontsize=7, color=MUTED)
     # key mask and loss
@@ -109,7 +109,7 @@ def fig_dit_block() -> None:
     # dashed wires from the six modulation vectors to the four places they enter
     for yt, x_end in ((1.62, xm - 1.2), (2.85, xm - 0.6), (4.27, xm - 1.2), (5.5, xm - 0.6)):
         ax.plot([2.1, x_end], [yt, yt], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))
-    ax.plot([2.1, 2.1], [1.62, 5.5], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))
+    ax.plot([2.3, 2.3], [1.62, 5.5], color=C_T, linewidth=0.9, linestyle=(0, (3, 2)))   # bus clears the label
     ax.text(xm + 2.2, 0.75, "gates = 0 at init\n⇒ every block is\nthe identity at step 0", fontsize=7, color=C_T, ha="left", va="center")
     fig.savefig(OUT / "fig_dit_block.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -155,11 +155,12 @@ def fig_flow_path() -> None:
             traj.append(traj[-1] + (tb - ta) * vel)
         ax.plot(sched, traj, "-o", color=C_TEXT, markersize=3, linewidth=1.3)
     ax.set_xlim(1.03, -0.03)
-    ax.set_ylim(-2.8, 2.8)
+    ax.set_ylim(-2.8, 3.15)
+    ax.set_yticks([-2, -1, 0, 1, 2])                                     # no tick under the caption text
     ax.set_xlabel("t  (sampling runs right to left: 1 → 0)", fontsize=9)
     ax.set_ylabel("x", fontsize=9)
     ax.set_title("the exact field for Gaussian data, v = (2t − 1) x / ((1−t)² + t²), with 10 Euler steps", fontsize=9, color=INK)
-    ax.text(0.5, 2.55, "field vanishes at t = ½ (x_t has the same marginal as x₀ and ε there)", fontsize=7.5, color=INK, ha="center", va="top")
+    ax.text(0.5, 3.05, "field vanishes at t = ½: x₀ and ε enter x_t with equal weight, so E[x₀ | x_t] = E[ε | x_t]", fontsize=7.5, color=INK, ha="center", va="top")
     ax.tick_params(labelsize=8)
     fig.savefig(OUT / "fig_flow_path.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
