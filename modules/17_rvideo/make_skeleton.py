@@ -35,7 +35,7 @@ PROBLEMS = [
             "causal_conv or rmsnorm or temporal_down or vae_shapes or encoder_is_causal or first_frame or decoder_is_causal or reparameterize_and_kl",
             ["CausalConv3d.forward", "ChannelRMSNorm.forward", "ResBlock3d.forward", "TemporalDown.forward",
              "TemporalUp.forward", "CausalVAE.encode", "CausalVAE.decode", "reparameterize", "latent_frame_of"]),
-    Problem("vae_objective", "§3", 2, "gradient_difference or loss_terms or bilinear or reparameterize_and_kl",
+    Problem("vae_objective", "§3", 2, "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl",
             ["kl_divergence", "gradient_difference_loss", "vae_loss", "bilinear_baseline"]),
     Problem("latent_dit", "§4", 3, "latent_dit_config or latent_stats or latent_flow or sample_latent or generate",
             ["latent_dit_config", "latent_flow_loss", "sample_latent", "LatentVideoModel.encode_first_frame"]),
