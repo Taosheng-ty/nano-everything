@@ -399,7 +399,7 @@ class VectorQuantizer(nn.Module):
 
 
 class ResidualVQ(nn.Module):
-    """``n_q`` quantizers in series (SoundStream §3.3): quantizer ``k`` codes the residual left by
+    """``n_q`` quantizers in series (SoundStream §III-C): quantizer ``k`` codes the residual left by
     quantizers ``< k``; the reconstruction is the sum of all selected entries.
 
     ``forward(z (B, T, D), n_q=None) → (q (B, T, D), codes (B, n_q, T), commit_loss)``:
@@ -577,7 +577,7 @@ class Codec(nn.Module):
       ``T = ceil(N / HOP)``.
     * ``decode(codes) → wav (B, T · HOP)``.
     * ``forward(wav, n_q=None) → (wav_hat, codes, commit_loss)`` for training; ``n_q`` < ``self.n_q``
-      is *quantizer dropout* (SoundStream §3.3): training with a random number of codebooks makes
+      is *quantizer dropout* (SoundStream §III-C): training with a random number of codebooks makes
       the first codebooks carry the most, so one model serves every bitrate from
       ``bitrate_bps(1)`` to ``bitrate_bps(n_q)``.
     """
