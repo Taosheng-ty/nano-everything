@@ -165,6 +165,16 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(len(md.split()) >= 6000, f"≥ 6000 words (found {len(md.split())})")
     pdf = mod / "handout.pdf"
     r.check(pdf.exists() and pdf.stat().st_mtime >= md_path.stat().st_mtime, "handout.pdf exists and is newer than README.md")
+    if pdf.exists():
+        try:
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                import fitz
+            bad = [i + 1 for i, page in enumerate(fitz.open(pdf)) if "\x00" in page.get_text()]
+            r.check(not bad, "handout.pdf has no missing-glyph characters (U+0000; a symbol the font lacks)" + (f" (pages {bad})" if bad else ""))
+        except ImportError:
+            pass
 
 
 def stripped_functions(skel_src: str) -> list[tuple[str, ast.FunctionDef]]:

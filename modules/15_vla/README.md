@@ -90,7 +90,7 @@ is mostly about how hard it is to get.
 | Receding-horizon control [4, 7, 8] | `execute 1` versus `execute K` in §3; the ablation that shows the first action is the only decision that matters on this grid |
 | A flow-matching action expert [4, 14] | the block-masked attention of §4; the exact one-step sampler test; the Beta(1.5, 1) time distribution |
 | Two-stage recipes [5, 9] | the one-stage flow model never learns colour; the same expert on a finished token backbone learns it in a thousand steps |
-| Delayed generalisation [10, 11] | colour sits at chance for 12–16k steps and then switches on in 2–3k; the loss plateau at 0.03 is not convergence |
+| Delayed generalisation [10, 11] | colour sits at chance for 12–16k steps and then switches on over 2–4k; the loss plateau at 0.03 is not convergence |
 
 For someone doing RL on LLM agents, the mapping is direct. An agent's tool call is an
 action token sequence emitted after an observation and an instruction; the VLA is that
@@ -337,9 +337,10 @@ or `<|action|>` placeholders (`decode="parallel"`, §3), right-padded with `eos`
 position ids)`: embed, scatter the merged image tokens into the pad slots, M-RoPE from one
 template row, the per-layer loop keeping the rotated keys and values. `VLA.token_loss` is
 `VLM.loss` on `build_batch`'s labels (eq. 4). `VLA.decode_actions` is greedy: $K$ forward
-passes, each taking the argmax over the **action tokens only** (RT-2 and OpenVLA decode in
-the full vocabulary; the model never emits anything else, and constraining removes a failure
-mode that is not what you are measuring), or one pass in parallel mode.
+passes, each taking the argmax over the **action tokens only** (RT-2 restricts the output
+vocabulary to the action tokens whenever it is prompted for an action [1]; OpenVLA reports no
+constraint; our model never emits anything else, and constraining removes a failure mode that
+is not what you are measuring), or one pass in parallel mode.
 
 > **Problem (action_tokens): Actions as tokens (4 + 2 points)**
 >
@@ -623,7 +624,8 @@ What is left is the gradient path. The token head puts the action loss directly 
 hidden state at the action position; the flow head reaches the LM only through the keys and
 values of the prefix, with an MSE on noised action chunks that is dominated, at the high
 noise levels eq. 7 favours, by predicting the noise. Position-shaped instructions survive this
-because they are learned in the first thousand steps regardless; the slow, plateau-then-switch
+because they are learned in the first few thousand steps regardless (above 0.9 at step 1,000,
+1.00 by 3,000–4,000, in every run of Figure 4); the slow, plateau-then-switch
 acquisition of attribute binding does not happen in 20,000 steps under the weaker signal,
 though reading a binding the backbone already has takes a few hundred. That is also a fair
 description of why π0.5 and FAST [9] exist: Physical Intelligence reports that discrete-token
@@ -728,9 +730,10 @@ instead of 6,000, and colour went from chance at step 10,000 to 0.99 at step 15,
 ![Figure 4](results/grokking.png)
 
 *Figure 4. Success by instruction kind on the ambiguous set over the saved checkpoints of
-four runs (left) and their training loss (right). Positions are learned within the first
-thousand steps in every run. Colour sits at chance for between twelve and sixteen thousand
-steps and then switches on over two to three thousand: the ViT-from-scratch token run crossed
+four runs (left) and their training loss (right). Positions are above 0.9 at the first saved
+checkpoint (step 1,000) and at 1.00 by step 3,000–4,000 in every run. Colour sits at chance for
+between twelve and sixteen thousand steps and then switches on over two to four thousand: the
+ViT-from-scratch token run crossed
 between steps 12k and 14k, the released-recipe autoregressive run started at 16k and was at
 0.94 when its schedule ended at 20k (the 0.98 / 0.91 row of the table: a run caught
 mid-transition), and the one-stage flow model never crossed; the post-trained expert, plotted
@@ -755,7 +758,8 @@ fine-tuning on robot data alone, without the web mixture, loses generalisation t
 objects and backgrounds; Appendix B says how to add that co-training here.
 
 **Notice: the baselines are the table's calibration.** The vision-only model is the same
-network trained with `--no-text`; it is perfect on plain scenes and at chance on ambiguous
+token network trained with `--no-text` (autoregressive decoding, as the ablation table in
+`results.md` records); it is perfect on plain scenes and at chance on ambiguous
 ones, which is what proves the ambiguous sets measure language and not vision. The Module 8
 behaviour-cloning policy is Module 8's released checkpoint run unchanged on these scenes with
 the instructed square rendered as its goal image: it is the "instruction already resolved to a
@@ -814,8 +818,10 @@ instr ids  : [6203, 266, 263, 1064, 2839]
 actions    : right right right up up up right
 path       : (7, 3) -> (7, 4) -> (7, 5) -> (7, 6) -> (6, 6) -> (5, 6) -> (4, 6) -> (4, 7)
 result     : SUCCESS in 7 steps (1.00 x BFS); 0.3s of inference
-gif        : modules/15_vla/results/openvla_L7a_go_to_the_green_square.gif
+gif        : data/vla/play/openvla_L7a_go_to_the_green_square.gif
 ```
+
+The GIFs below are copies of what `play` writes under `data/vla/play/`:
 
 ![](results/openvla_L7a_go_to_the_green_square.gif)
 
@@ -853,7 +859,7 @@ instr ids  : [6203, 266, 263, 1064, 2839]
 actions    : right right right up up up right
 path       : (7, 3) -> (7, 4) -> (7, 5) -> (7, 6) -> (6, 6) -> (5, 6) -> (4, 6) -> (4, 7)
 result     : SUCCESS in 7 steps (1.00 x BFS); 0.5s of inference
-gif        : modules/15_vla/results/pi0_L7a_go_to_the_green_square.gif
+gif        : data/vla/play/pi0_L7a_go_to_the_green_square.gif
 ```
 
 A template the models never saw in training ("step onto the … block" is held out), on a
@@ -882,7 +888,7 @@ instr ids  : [6843, 2453, 263, 1760, 1262]
 actions    : down down left left left down
 path       : (1, 7) -> (2, 7) -> (3, 7) -> (3, 6) -> (3, 5) -> (3, 4) -> (4, 4)
 result     : SUCCESS in 6 steps (1.00 x BFS); 0.5s of inference
-gif        : modules/15_vla/results/pi0_L12a_step_onto_the_orange_block.gif
+gif        : data/vla/play/pi0_L12a_step_onto_the_orange_block.gif
 ```
 
 One scene is an anecdote. `modules/15_vla/make_showcase.py` plays both released models on 128
@@ -1061,7 +1067,8 @@ policy that acts for $e$ steps without observing lets a single mistake grow line
 before it can be corrected, and the receding horizon ($e = 1$) is the cheapest way to keep
 every mistake's cost at its minimum of two steps; the §3 ablation shows `execute 4` within
 noise of `execute 1` because on this grid the released models' first decision is almost never wrong
-(steps ÷ BFS over successes is 1.00–1.01 for every VLA row of `results.md`).
+(steps ÷ BFS over successes is 1.00 for both released models and at most 1.03 for every VLA
+row of `results.md`).
 
 </details>
 

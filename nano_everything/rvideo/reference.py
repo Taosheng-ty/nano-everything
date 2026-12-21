@@ -215,7 +215,7 @@ def to_float(video_u8: torch.Tensor) -> torch.Tensor:
 
 
 class ClipDataset:
-    """Memory-mapped uint8 clips ``(N, T, 3, S, S)`` + class ids, as written by ``rvideo_prepare``.
+    """Memory-mapped uint8 clips ``(N, T, 3, S, S)`` + class ids, as written by ``nano_everything.rvideo.prepare``.
 
     ``batch(idx, device)`` → ``(video float (n, T, 3, S, S) in [0, 1], labels (n,))``;
     ``sample(n, generator, device)`` draws indices uniformly; captions via :func:`caption` with a
@@ -582,9 +582,11 @@ def reparameterize(mu: torch.Tensor, logvar: torch.Tensor, generator: torch.Gene
         1. ``eps = torch.randn(mu.shape, generator=generator, device=<generator's device or mu's>, dtype=mu.dtype).to(mu.device)``.
         2. Return ``mu + exp(0.5 · logvar) · eps``.
     Pitfalls:
-        ``exp(0.5 · logvar)`` is the standard deviation; ``exp(logvar)`` is the variance and
+        ``exp(0.5 · logvar)`` is the standard deviation; ``exp(logvar)`` is the variance.
         ``test_reparameterize_and_kl`` (``logvar = −40`` must reproduce ``mu`` to 1e-6, ``logvar = 0`` with
-        the same seed must be reproducible) does not distinguish them, but the KL term does.
+        the same seed must be reproducible) cannot tell them apart (both give 1 at 0 and ≈ 0 at −40), but a
+        trained VAE can: with the variance the decoder sees samples of the wrong spread while the KL term
+        (eq. 9) regularises a posterior that is never actually sampled.
     """
     eps = torch.randn(mu.shape, generator=generator, device=generator.device if generator is not None else mu.device,
                       dtype=mu.dtype).to(mu.device)

@@ -662,8 +662,8 @@ class OmniModel(nn.Module):
     the LM's rotary table to ``cfg.max_positions`` rows and wraps it in Module 2's :class:`MRotaryEmbedding`
     (``cfg.mrope_section``; ``None`` = Module 2's default split of the rotary pairs). The LM's own
     ``forward`` is never called: :meth:`forward` runs the LM's blocks itself so that it can scatter
-    audio and image features into the embeddings and rotate with TMRoPE tables, exactly as
-    Qwen2.5-Omni's ``Thinker`` subclasses the text model. See :meth:`forward` for the spec.
+    audio and image features into the embeddings and rotate with TMRoPE tables, as Qwen2.5-Omni's
+    ``Qwen2_5OmniThinkerModel`` does with its ``language_model`` sub-module. See :meth:`forward` for the spec.
     """
 
     def __init__(self, lm: TransformerLM, cfg: OmniConfig) -> None:

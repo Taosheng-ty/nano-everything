@@ -214,7 +214,7 @@ def to_float(video_u8: torch.Tensor) -> torch.Tensor:
 
 
 class ClipDataset:
-    """Memory-mapped uint8 clips ``(N, T, 3, S, S)`` + class ids, as written by ``rvideo_prepare``.
+    """Memory-mapped uint8 clips ``(N, T, 3, S, S)`` + class ids, as written by ``nano_everything.rvideo.prepare``.
 
     ``batch(idx, device)`` → ``(video float (n, T, 3, S, S) in [0, 1], labels (n,))``;
     ``sample(n, generator, device)`` draws indices uniformly; captions via :func:`caption` with a
@@ -571,9 +571,11 @@ def reparameterize(mu: torch.Tensor, logvar: torch.Tensor, generator: torch.Gene
     Returns:
         ``(…)`` one sample, same shape and dtype as ``mu``.
     Pitfalls:
-        ``exp(0.5 · logvar)`` is the standard deviation; ``exp(logvar)`` is the variance and
+        ``exp(0.5 · logvar)`` is the standard deviation; ``exp(logvar)`` is the variance.
         ``test_reparameterize_and_kl`` (``logvar = −40`` must reproduce ``mu`` to 1e-6, ``logvar = 0`` with
-        the same seed must be reproducible) does not distinguish them, but the KL term does.
+        the same seed must be reproducible) cannot tell them apart (both give 1 at 0 and ≈ 0 at −40), but a
+        trained VAE can: with the variance the decoder sees samples of the wrong spread while the KL term
+        (eq. 9) regularises a posterior that is never actually sampled.
     """
     # TODO — Problem (causal_vae), §2, 4 points. Steps:
     #   1. ``eps = torch.randn(mu.shape, generator=generator, device=<generator's device or mu's>, dtype=mu.dtype).to(mu.device)``.
@@ -624,7 +626,7 @@ def kl_divergence(mu: torch.Tensor, logvar: torch.Tensor) -> torch.Tensor:
     # TODO — Problem (vae_objective), §3, 2 points. Steps:
     #   1. ``0.5 · (mu² + exp(logvar) − 1 − logvar)``.
     #   2. ``.mean()`` over every element.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -650,7 +652,7 @@ def gradient_difference_loss(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     #   1. For ``dim in (−1, −2, 1)`` (w, h, t): ``gx = |x.narrow(dim, 1, n − 1) − x.narrow(dim, 0, n − 1)|`` and the same ``gy``.
     #   2. Append ``(gx − gy).abs().mean()``.
     #   3. Return ``stack(terms).mean()``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -674,7 +676,7 @@ def vae_loss(video: torch.Tensor, recon: torch.Tensor, mu: torch.Tensor, logvar:
     #   1. ``l1 = (recon − video).abs().mean()``.
     #   2. ``gdl = gradient_difference_loss(recon, video)``; ``kl = kl_divergence(mu, logvar)``.
     #   3. Return the dict with ``total`` as the weighted sum.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl"
     raise NotImplementedError
 
 
@@ -700,7 +702,7 @@ def bilinear_baseline(video: torch.Tensor) -> torch.Tensor:
     #   2. ``small = F.interpolate(video[:, keep].reshape(−1, C, H, W), scale_factor=0.25, mode="bilinear", antialias=True, align_corners=False)``.
     #   3. ``big = F.interpolate(small, size=(H, W), mode="bilinear", align_corners=False).reshape(B, len(keep), C, H, W)``.
     #   4. ``idx = [latent_frame_of(t) for t in range(T)]``; return ``big[:, idx].clamp(0, 1)``.
-    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear or reparameterize_and_kl"
+    # Grader: RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "gradient_difference or loss_terms or bilinear_baseline or reparameterize_and_kl"
     raise NotImplementedError
 
 

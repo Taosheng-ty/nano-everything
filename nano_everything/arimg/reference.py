@@ -74,7 +74,8 @@ class VectorQuantizer(nn.Module):
     """One codebook ``(size, dim)`` of **unit vectors**, trained by exponential moving averages.
 
     ViT-VQGAN (Yu et al. 2022) and LlamaGen (Sun et al. 2024) made two changes to the VQGAN codebook
-    that together push usage from ~30% to ~100%: a *low* code dimension (8 instead of 256) and
+    that together push usage of a 16,384 codebook from 0.29% to 97% (LlamaGen Table 2a): a *low*
+    code dimension (8 instead of 256) and
     *l2-normalisation* of both the encoder output and the codebook, so the lookup is a cosine
     similarity. Both are here. The codebook is updated by EMA (van den Oord 2017, App. A.1; EnCodec;
     Module 11) rather than by gradient; LlamaGen uses the gradient codebook loss instead (Appendix A).
@@ -1267,8 +1268,9 @@ def colour_check(images: torch.Tensor, colour: str, tol: float = 35.0, min_frac:
 
 def sharpness(images: torch.Tensor) -> torch.Tensor:
     """Per-image mean absolute Laplacian of the luma (in [0, 1] units) — a cheap proxy for how much
-    high-frequency detail an image has. Real 64x64 COCO photos score about 0.05; a VQ reconstruction
-    scores lower; blurry samples lower still. It says nothing about whether the detail is *right*."""
+    high-frequency detail an image has. Real 64x64 COCO val photos score about 0.13; their VQ round
+    trips about 0.08; the guided samples of the reference runs about 0.08 (§7). It says nothing about
+    whether the detail is *right*: random-init samples score 0.18 because they are noise."""
     x = (images.float().clamp(-1, 1) + 1) / 2
     luma = 0.299 * x[:, 0] + 0.587 * x[:, 1] + 0.114 * x[:, 2]
     k = torch.tensor([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]], device=x.device).view(1, 1, 3, 3)

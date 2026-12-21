@@ -141,6 +141,10 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | A `-k` term that is a prefix of another test's name (`denoise` ⊂ `denoiser`, `key_mask` ⊂ `layout_and_key_mask`) | The filter silently grades another Problem's tests; check every filter with `--collect-only -q` and use longer terms; the gate fails on leaks between Problems (a test named by the same term in both filters is a deliberate share and passes) |
 | An Appendix A verdict other than SAME / SIMPLIFIED / OMITTED (`DIVERGENT`) | Use SIMPLIFIED or OMITTED and state the divergence in words in the cell; the gate fails on the word DIVERGENT |
 | `π0` / `π` in prose | Leave it; `build_pdfs.py` moves prose Greek into math mode because DejaVu Serif's π prints like Cyrillic п |
+| A `\|` inside a code span in a table cell | Keep it (GitHub needs it); `build_pdfs.py` drops the escape for pandoc, which splits cells correctly on a bare `|` in backticks |
+| A wrapped inline-math line that starts with `- \cos …` | Markdown makes it a list item; reflow so no line starts with `- \cmd` (the gate fails on it outside `$$` blocks) |
+| A null glyph (�) in the PDF: `π0.5`, `\setminus`, `≪`, `≫` | `build_pdfs.py` handles these four; the gate fails on any U+0000 in handout.pdf and names the page — find the symbol there and add a rule to `build_pdfs.py`, not a workaround in the handout |
+| A Try-it episode from a sampler (flow, CEM, diffusion) quoted without a device | CPU and CUDA generator streams differ even with the same seed; argmax policies match, samplers do not — name the device, or paste both |
 | A real-system fact remembered from a paper ("Table 1", "Algorithm 4", "max_ep_len 4096", "ViT ≈ 600M") | Reviewers found one wrong pointer or constant per module; open the paper section / repo file with WebFetch and quote the number it actually gives |
 
 ## Parallel curation (several modules at once)

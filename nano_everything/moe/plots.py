@@ -4,7 +4,10 @@
 
 Produces: loss-vs-steps and loss-vs-time curves, expert-utilization-over-training
 heatmaps (aux loss vs none vs aux-free bias), final utilization bars, a token-routing
-specialization probe on the active-matched MoE, and a results table.
+specialization probe on the active-matched MoE, and a results table. Run it from the repo
+root (``OUT`` and ``MD`` are repo-relative). The "Throughput microbenchmark" and "Caveats"
+sections of results.md were measured and written by hand; re-running this script rewrites
+the file without them, so paste them back.
 """
 
 from __future__ import annotations
@@ -178,14 +181,14 @@ def main():
           "All runs: TinyStories, 10k BPE, context 256, batch 64, cosine LR 1e-3 → 1e-4 (continued runs 3e-4 → 3e-5), "
           "AdamW wd 0.01, seed 42, one H200 **shared with two other training jobs**, so wall-clock and tok/s are "
           "indicative only. Final validation loss uses 100 fixed seeded batches (6.4M tokens), identical for every run. "
-          "The dense 20k-step assignment checkpoint scores 1.3477 on the same protocol.", "",
+          "The dense 20k-step base-model checkpoint scores 1.3477 on the same protocol.", "",
           "## Results table", "", *rows, "",
           "## Curves", "",
-          "![](moe_results/val_loss_vs_steps.png)", "", "![](moe_results/val_loss_vs_time.png)", "",
+          "![](results/val_loss_vs_steps.png)", "", "![](results/val_loss_vs_time.png)", "",
           "## Load balancing", "",
-          "![](moe_results/balance_val_loss.png)", "", "![](moe_results/utilization_over_training.png)", "",
-          "![](moe_results/final_utilization.png)", "",
-          "## Upcycling", "", "![](moe_results/upcycling.png)", "",
+          "![](results/balance_val_loss.png)", "", "![](results/utilization_over_training.png)", "",
+          "![](results/final_utilization.png)", "",
+          "## Upcycling", "", "![](results/upcycling.png)", "",
           "## Specialization probe", "", *specialization_probe(), ""]
     open(MD, "w").write("\n".join(md))
     print("wrote", MD)
