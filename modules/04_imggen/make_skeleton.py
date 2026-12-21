@@ -35,7 +35,7 @@ PROBLEMS = [
             ["sample_timesteps", "interpolate", "velocity_target", "x0_from_velocity", "eps_from_velocity",
              "score_from_velocity", "flow_matching_loss", "optimal_gaussian_velocity", "euler_sample", "heun_sample"]),
     Problem("dit_blocks", "§2", 4,
-            "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder",
+            "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder",
             ["patchify", "unpatchify", "grid_positions", "TimestepEmbedder.features", "TimestepEmbedder.forward",
              "MultiAxisRoPE.forward", "Attention.forward", "modulate", "DiTBlock.forward", "FinalLayer.forward"]),
     Problem("in_context", "§3", 4,

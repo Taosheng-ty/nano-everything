@@ -534,7 +534,7 @@ is given; what the tests check is that *your* mixers compose.
 > (a) Make every variant decode through its cache exactly as it trains (2 points).
 > **Deliverable:** all of
 > ```bash
-> ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "hybrid or cached_decode or cache_bytes_ordering or generate"
+> ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "hybrid or cached_decode_matches_full or cache_bytes_ordering or generate"
 > ```
 > `test_cached_decode_matches_full_forward` is parametrised over all six variants: prefill 10
 > tokens, decode 14 through the caches, compare with the uncached forward to 1e-4, and compare
