@@ -54,7 +54,7 @@ def require_mnist(root: str) -> str:
 
 
 def prepare(args):
-    """Download the two raw MNIST IDX files (~10 MB) into ``data/video/``."""
+    """Download the two raw MNIST IDX files (10 MB gzipped, 45 MB on disk) into ``data/video/``."""
     import gzip
     import urllib.request
     root = mnist_dir(args)
