@@ -34,4 +34,4 @@ for f in "$tmp"/*__*; do
   echo "  $ROOT/$track/ckpt/$name"
 done
 rm -rf "$tmp"
-echo "done. Try:  python -m nano_everything.jepa_play --start 7,0 --goal 4,2"
+echo "done. Try:  python -m nano_everything.jepa.play --start 7,0 --goal 4,2"

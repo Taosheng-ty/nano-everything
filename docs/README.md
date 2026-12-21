@@ -3,28 +3,29 @@
 The project README (one level up) explains what nano-everything is and how to get started.
 ![one clip per module](showreel.gif)
 
-This directory holds the handouts, the style guide they follow, and the samples and
-results each reference solution produced.
+Each module lives in `modules/NN_<track>/`: the handout (`README.md`), its grader
+(`test_<track>.py`), and the samples and results the reference solution produced. This
+directory holds the style guide, the hero images and this index.
 
 | Module | Handout | Samples / results |
 |---|---|---|
-| 1 | [Build an LLM Serving Engine](engine_tutorial.md) | "Try it" section in the handout |
-| 2 | [Teach Your Language Model to See](vlm_tutorial.md) | [vlm_samples.md](vlm_samples.md) |
-| 3 | [Diffusion as a Language Model](dlm_tutorial.md) | [dlm_samples.md](dlm_samples.md) |
-| 4 | [Text + Image → Image with a Flow-Matching DiT](imggen_tutorial.md) | [imggen_samples.md](imggen_samples.md) |
-| 5 | [Text + Image → Video with a Diffusion Transformer](video_tutorial.md) | [video_results.md](video_results.md) |
-| 6 | [Speech: ASR with CTC, and TTS as its Mirror](speech_tutorial.md) | [speech_samples.md](speech_samples.md) |
-| 7 | [JEPA World Models](jepa_tutorial.md) | [jepa_results.md](jepa_results.md) |
-| 8 | [Decision Models](decision_tutorial.md) | [decision_results.md](decision_results.md) |
-| 9 | [Mixture of Experts](moe_tutorial.md) | [moe_results.md](moe_results.md) |
-| 10 | [Hear and See: an Omni-Modal LM](omni_tutorial.md) | [omni_samples.md](omni_samples.md) |
-| 11 | [Speech In, Speech Out: Neural Codecs and Audio Language Models](audio_tutorial.md) | [audio_samples.md](audio_samples.md) |
-| 12 | [Contrastive Vision-Language Pretraining — CLIP and SigLIP](clip_tutorial.md) | [clip_samples.md](clip_samples.md) |
-| 13 | [Attention Variants — GQA, MLA, Sliding Window, and State-Space Layers](attn_tutorial.md) | [attn_results.md](attn_results.md) |
-| 14 | [Autoregressive Image Generation — a VQ Tokenizer and a Janus-Style Unified Model](arimg_tutorial.md) | [arimg_samples.md](arimg_samples.md) |
-| 15 | [Vision-Language-Action — from Pixels and Instructions to Actions](vla_tutorial.md) | [vla_results.md](vla_results.md) |
-| 16 | [Quantization — Serving the Base Model in 8 and 4 Bits](quant_tutorial.md) | [quant_results.md](quant_results.md) |
-| 17 | [Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE](rvideo_tutorial.md) | [rvideo_samples.md](rvideo_samples.md) |
+| 1 | [Build an LLM Serving Engine](../modules/01_engine/README.md) | "Try it" section in the handout |
+| 2 | [Teach Your Language Model to See](../modules/02_vlm/README.md) | [../modules/02_vlm/samples.md](../modules/02_vlm/samples.md) |
+| 3 | [Diffusion as a Language Model](../modules/03_dlm/README.md) | [../modules/03_dlm/samples.md](../modules/03_dlm/samples.md) |
+| 4 | [Text + Image → Image with a Flow-Matching DiT](../modules/04_imggen/README.md) | [../modules/04_imggen/samples.md](../modules/04_imggen/samples.md) |
+| 5 | [Text + Image → Video with a Diffusion Transformer](../modules/05_video/README.md) | [../modules/05_video/results.md](../modules/05_video/results.md) |
+| 6 | [Speech: ASR with CTC, and TTS as its Mirror](../modules/06_speech/README.md) | [../modules/06_speech/samples.md](../modules/06_speech/samples.md) |
+| 7 | [JEPA World Models](../modules/07_jepa/README.md) | [../modules/07_jepa/results.md](../modules/07_jepa/results.md) |
+| 8 | [Decision Models](../modules/08_decision/README.md) | [../modules/08_decision/results.md](../modules/08_decision/results.md) |
+| 9 | [Mixture of Experts](../modules/09_moe/README.md) | [../modules/09_moe/results.md](../modules/09_moe/results.md) |
+| 10 | [Hear and See: an Omni-Modal LM](../modules/10_omni/README.md) | [../modules/10_omni/samples.md](../modules/10_omni/samples.md) |
+| 11 | [Speech In, Speech Out: Neural Codecs and Audio Language Models](../modules/11_audio/README.md) | [../modules/11_audio/samples.md](../modules/11_audio/samples.md) |
+| 12 | [Contrastive Vision-Language Pretraining — CLIP and SigLIP](../modules/12_clip/README.md) | [../modules/12_clip/samples.md](../modules/12_clip/samples.md) |
+| 13 | [Attention Variants — GQA, MLA, Sliding Window, and State-Space Layers](../modules/13_attn/README.md) | [../modules/13_attn/results.md](../modules/13_attn/results.md) |
+| 14 | [Autoregressive Image Generation — a VQ Tokenizer and a Janus-Style Unified Model](../modules/14_arimg/README.md) | [../modules/14_arimg/samples.md](../modules/14_arimg/samples.md) |
+| 15 | [Vision-Language-Action — from Pixels and Instructions to Actions](../modules/15_vla/README.md) | [../modules/15_vla/results.md](../modules/15_vla/results.md) |
+| 16 | [Quantization — Serving the Base Model in 8 and 4 Bits](../modules/16_quant/README.md) | [../modules/16_quant/results.md](../modules/16_quant/results.md) |
+| 17 | [Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE](../modules/17_rvideo/README.md) | [../modules/17_rvideo/samples.md](../modules/17_rvideo/samples.md) |
 
 Every handout follows [STYLE.md](STYLE.md): numbered sections, a problem box per section
 with a `-k` test filter, a "Notice" paragraph with the researcher's takeaway, a training
@@ -35,11 +36,11 @@ Selecting which implementation the tests grade:
 
 ```bash
 # Module 1 uses the shared harness
-python test_with_impl.py mine --engine skeleton tests/test_engine.py -k static_cache
+python test_with_impl.py mine --engine skeleton modules/01_engine/test_engine.py -k static_cache
 
 # every other module uses an environment variable; the default is "reference"
-VLM_IMPL=skeleton python -m pytest tests/test_vlm.py -k patchify
-DLM_IMPL=skeleton python -m pytest tests/test_dlm.py -k forward_process
+VLM_IMPL=skeleton python -m pytest modules/02_vlm/test_vlm.py -k patchify
+DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k forward_process
 ```
 
 The variable is the upper-cased track name plus `_IMPL`; tracks are `engine`, `vlm`, `dlm`,

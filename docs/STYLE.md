@@ -7,7 +7,7 @@ per handout, at the first mention, and nowhere else.
 
 ## Naming
 
-| Module | Track | Handout title (line 1 of `docs/<track>_tutorial.md`) |
+| Module | Track | Handout title (line 1 of `modules/NN_<track>/README.md`) |
 |---|---|---|
 | 1 | engine   | `# Module 1: Build an LLM Serving Engine` |
 | 2 | vlm      | `# Module 2: Teach Your Language Model to See` |
@@ -29,8 +29,8 @@ per handout, at the first mention, and nowhere else.
 
 Line 3 of every handout is the same italic banner (fill N; no total, the series grows):
 
-    *Part of [nano-everything](../README.md), module N. Prerequisite: the base
-    Transformer in `nano_everything/modules.py` (adapted from Stanford CS336 Assignment 1).*
+    *Part of [nano-everything](../../README.md), module N. Prerequisite: the base
+    Transformer in `nano_everything/core/modules.py` (adapted from Stanford CS336 Assignment 1).*
 
 Then the handout's own one-paragraph pitch.
 
@@ -38,14 +38,14 @@ Wording rules:
 - Never write "Assignment 1¾", "CS336 Assignment 1" (except in the banner), "companion to
   Assignment 1", "your Assignment 1 code". Say "the base model", "the base Transformer",
   "`modules.py`", or "Module 1 (the engine)" etc. when cross-referencing another module.
-- Cross-reference other tracks as "Module N (`docs/<track>_tutorial.md`)".
+- Cross-reference other tracks as "Module N (`modules/NN_<track>/README.md`)".
 - Keep the CS336 *style*: numbered sections, `**Problem (name): …**` boxes with points and
   a `-k` filter line, "Notice" paragraphs aimed at a researcher, a "Try it" section with
   real output pasted in, a scoring appendix.
 
 ## Paths (code AND handouts)
 
-- All data/run/checkpoint locations go through `nano_everything/paths.py`:
+- All data/run/checkpoint locations go through `nano_everything/core/paths.py`:
   `data_dir(track)`, `run_dir(track, run)`, `ckpt_path(track, name)`, `TOKENIZER_VOCAB`,
   `TOKENIZER_MERGES`. No literal `/mnt/nvme/...` or other host-specific path or username anywhere in the repo.
 - Handouts show relative paths: `data/<track>/...`. The README explains `NANO_DATA` once.
@@ -65,7 +65,7 @@ Wording rules:
 4. "How to work" (tests + `<TRACK>_IMPL=skeleton|reference` + the `-k` convention).
 5. Numbered sections §1…§n, each: short theory, Problem box, Notice paragraph.
 6. "Training" (commands, GPU-hours, what the curve should look like).
-7. "Try it" (play commands, pasted real output, images/GIFs under `docs/<track>_*/`).
+7. "Try it" (play commands, pasted real output, images/GIFs under `modules/NN_<track>/samples/` or `results/`).
 8. Appendices, in this order: A "How this maps to the real system": a table with one row per
    component (data, encoder/tokenizer, architecture pieces, objective, recipe, inference,
    evaluation) classified SAME / SIMPLIFIED (what the real one is) / OMITTED (why), naming the
@@ -91,24 +91,25 @@ may silently differ from the real design.
   `<track>_train.py`; must run on CPU for a quick demo when feasible and must print
   something a human can judge.
 
-## Planned layout (approved Dec 20 2026, do after modules 12–17 land)
-
-The flat layout (`nano_everything/<track>_*.py`, `docs/<track>_tutorial.md`) is replaced by one
-folder per module, CS336-assignment style, in the published repo. nano-everything becomes the
-primary development repo after this; the export script is retired.
+## Layout (one folder per module, since Dec 21 2026)
 
 ```
 nano_everything/
-  core/            modules.py (CS336 A1), paths.py, media_labels.py, blockworld.py, train.py
+  core/            modules.py (CS336 A1), modules_reference.py, paths.py, media_labels.py,
+                   blockworld.py, train.py, prepare_tinystories.py
   <track>/         reference.py, skeleton.py, train.py, play.py (one package per module)
 modules/
-  NN_<track>/      README.md (the handout), samples.md, samples/ (GIFs, PNGs, JSON),
-                   test_<track>.py, make_skeleton.py, make_showcase.py
-docs/              STYLE.md, hero.gif, share/, README index
+  00_core/         test_kv_cache.py, test_blockworld.py
+  NN_<track>/      README.md (the handout), samples.md or results.md, samples/ or results/
+                   (GIFs, PNGs, JSON), test_<track>.py, make_skeleton.py, make_showcase.py,
+                   experiments.sh when the module has one
+docs/              README.md index, STYLE.md, hero.gif, hero.png, share/, showreel.gif
 scripts/           repo-level only: export_checkpoints.py, download_checkpoints.sh, make_hero.py
+conftest.py        test fixtures (repo root); `pytest modules` runs every grader
 ```
 
-Rules carried over: `<TRACK>_IMPL=reference|skeleton` selects the implementation; commands
-become `python -m nano_everything.<track>.train play ...`; tests run as
+`<TRACK>_IMPL=reference|skeleton` selects the implementation; commands are
+`python -m nano_everything.<track>.train play ...`; one module's tests run as
 `pytest modules/NN_<track>`. Numbering `NN` follows the modules table (01 engine … 17 rvideo).
-All relative links in handouts must be re-checked after the move.
+Showcase and skeleton scripts anchor on `Path(__file__).resolve().parents[2]` (the repo root),
+never on the working directory. Re-run the link check after moving anything.
