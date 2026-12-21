@@ -2,7 +2,7 @@
 
 Produced by `python -m nano_everything.arimg.train eval-tokenizer ...` and
 `python -m nano_everything.arimg.train eval --ckpt ... --tag ...` (see `modules/14_arimg/README.md`
-§7–§8). The released checkpoints are `$NANO_DATA/arimg/ckpt/tokenizer.pt` (run `tok1024`),
+§7 and Try it). The released checkpoints are `$NANO_DATA/arimg/ckpt/tokenizer.pt` (run `tok1024`),
 `unified.pt` (run `unified`) and `gen_only.pt` (run `gen_only`). Full JSON:
 `samples/tokenizers.json`, `samples/metrics_unified.json`,
 `samples/metrics_gen_only.json`.
@@ -18,7 +18,7 @@ EMA codebook (γ 0.99) with dead-code reset, `L1 + L2 + 0.25·commit`. 5 000 val
 | `tok1024` (released as `tokenizer.pt`) | 1024 x 8 | 26.04 | 0.853 | 1.000 | 968 |
 | `tok4096` | 4096 x 8 | 26.80 | 0.875 | 1.000 | 3785 |
 
-Every codebook is fully used with a perplexity at 94–96% of its size. Each 4x doubling of
+Every codebook is fully used with a perplexity at 92–96% of its size. Each 4x enlargement of
 the codebook buys about 0.8–1.0 dB. Eight val round trips of the released tokenizer:
 
 ![VQ round trips, tok1024 at 30k steps](samples/tokenizer_recon_1024.png)
@@ -73,7 +73,7 @@ columns: bus, car, train, truck, umbrella, kite, boat, fire hydrant):
 
 ![colour templates](samples/eval_templates.png)
 
-Twelve understanding-path captions (reference in brackets) from `metrics_unified.json`:
+Eight of the twelve understanding-path captions (reference in brackets) in `metrics_unified.json`:
 
 - A living room with a couch, chair, and a fireplace. [A woman stands in the dining area at the table.]
 - A herd of sheep standing on top of a lush green field. [A big burly grizzly bear is show with grass in the background.]

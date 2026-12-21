@@ -1,12 +1,11 @@
-# ruff: noqa: F401
 """Text + image → image generation with a flow-matching DiT, built on the base Transformer blocks.
 
-SKELETON for ``modules/04_imggen/README.md`` — fill in every ``raise NotImplementedError``.
-The docstrings are the spec; ``modules/04_imggen/test_imggen.py`` is the grader:
+SKELETON for ``modules/04_imggen/README.md``.
 
-    IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k <section>
-
-Solution: ``imggen/reference.py`` (resist peeking until a section passes). Everything here is lifted from the
+Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,
+shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and
+the grader that scores it; ``IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py``
+runs everything. Solution: ``imggen/reference.py`` (resist peeking until a section passes). Everything here is lifted from the
 current generation of image models and shrunk to 64x64 pixel space so the ideas stay
 visible:
 
@@ -27,14 +26,14 @@ clean data and ``t = 1`` is pure noise; the model predicts the velocity ``v = ε
 from __future__ import annotations
 
 import copy
-import math
+import math  # noqa: F401
 from dataclasses import dataclass
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
+import torch.nn.functional as F  # noqa: F401
 
-from nano_everything.core.modules import (
+from nano_everything.core.modules import (  # noqa: F401
     Embedding,
     Linear,
     RMSNorm,
@@ -50,18 +49,35 @@ from nano_everything.core.modules import (
 
 def sample_timesteps(n: int, method: str = "uniform", generator: torch.Generator | None = None,
                      device=None, mean: float = 0.0, std: float = 1.0, eps: float = 1e-3) -> torch.Tensor:
-    """``(n,)`` timesteps in ``[eps, 1 - eps]``.
+    """Draw ``n`` training timesteps in ``[eps, 1 - eps]``, uniformly or logit-normally (SD3).
 
-    Spec:
-      * ``"uniform"``: ``U(eps, 1 - eps)``.
-      * ``"logit_normal"`` (SD3): ``sigmoid(N(mean, std))``, clamped to ``[eps, 1 - eps]`` —
-        concentrates training on intermediate noise levels. At ``t ≈ 0`` the network sees
-        ``x_0`` and must predict ``ε``, at ``t ≈ 1`` it sees ``ε`` and must predict ``x_0``;
-        either way the target is independent of the input, the irreducible MSE is maximal
-        and the gradient carries no information about the data. Uniform ``t`` spends a
-        large share of the batch there.
+    ``"uniform"`` is ``U(eps, 1 - eps)``. ``"logit_normal"`` is ``sigmoid(N(mean, std))``
+    clamped to ``[eps, 1 - eps]`` (Esser et al. 2024, §3.1): it concentrates training on
+    intermediate noise levels. At ``t ≈ 0`` the network sees ``x_0`` and must predict ``ε``,
+    at ``t ≈ 1`` it sees ``ε`` and must predict ``x_0``; either way the target is independent
+    of the input, so the irreducible MSE is maximal there and the gradient carries no
+    information about the data. Uniform ``t`` spends a large share of every batch there.
+
+    Args:
+        n: number of timesteps to draw.
+        method: ``"uniform"`` or ``"logit_normal"``.
+        generator: optional ``torch.Generator`` for reproducible draws.
+        device: device of the returned tensor.
+        mean, std: parameters of the normal in logit space (``mean > 0`` shifts mass toward noise).
+        eps: ``t`` is kept at least ``eps`` away from both ends (``score_from_velocity`` divides by ``t``).
+    Returns:
+        ``(n,)`` float tensor of timesteps in ``[eps, 1 - eps]``.
+    Pitfalls:
+        Pass ``generator`` to every random call or the tests' seeded draws differ.
+        ``test_timestep_samplers`` requires fewer than half as many logit-normal samples as
+        uniform ones in the tails ``t < 0.05`` or ``t > 0.95``, and ``mean = 1`` to push the
+        mean above 0.6.
     """
-    # TODO
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. ``"uniform"``: ``t = rand(n)`` then map to ``eps + (1 - 2 eps) t``.
+    #   2. ``"logit_normal"``: ``z = randn(n) * std + mean``, ``t = sigmoid(z).clamp(eps, 1 - eps)``.
+    #   3. Any other ``method`` raises ``ValueError``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
@@ -71,77 +87,213 @@ def _bcast(t: torch.Tensor, like: torch.Tensor) -> torch.Tensor:
 
 
 def interpolate(x0: torch.Tensor, eps: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """Rectified-flow path ``x_t = (1 - t) x_0 + t ε`` (straight line from data to noise)."""
-    # TODO
+    """The rectified-flow path ``x_t = (1 - t) x_0 + t ε``: a straight line from data to noise.
+
+    ``t = 0`` is clean data, ``t = 1`` is pure noise (eq. 1 of the handout).
+
+    Args:
+        x0: ``(B, C, H, W)`` clean images in ``[-1, 1]`` (any trailing shape works).
+        eps: ``(B, C, H, W)`` standard normal noise, same shape as ``x0``.
+        t: ``(B,)`` timesteps in ``[0, 1]``.
+    Returns:
+        ``(B, C, H, W)`` the point ``x_t`` on the straight path.
+    """
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Reshape ``t`` to ``(B, 1, 1, 1)`` with :func:`_bcast` so it broadcasts over ``x0``.
+    #   2. Return ``(1 - t) x_0 + t ε``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def velocity_target(x0: torch.Tensor, eps: torch.Tensor) -> torch.Tensor:
-    """``v = dx_t/dt = ε - x_0``: constant along the path, the regression target."""
-    # TODO
+    """The regression target ``v = dx_t/dt = ε - x_0``, constant along the straight path.
+
+    Differentiating ``x_t = (1 - t) x_0 + t ε`` in ``t`` gives ``ε - x_0`` with no ``t`` in it,
+    which is why one network output serves every ``t`` and why Euler is exact for a single
+    pair (eq. 2).
+
+    Args:
+        x0: ``(B, C, H, W)`` clean images.
+        eps: ``(B, C, H, W)`` the noise paired with them.
+    Returns:
+        ``(B, C, H, W)`` the velocity ``ε - x_0``.
+    """
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Return ``eps - x0``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def x0_from_velocity(x_t: torch.Tensor, v: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """Invert the path: ``x_0 = x_t - t v``."""
-    # TODO
+    """Read the clean image off a velocity prediction: ``x_0 = x_t - t v``.
+
+    Since ``x_t = x_0 + t v`` along the path, one Euler step of length ``t`` toward ``t = 0``
+    lands on ``x_0`` exactly when ``v`` is exact (eq. 4).
+
+    Args:
+        x_t: ``(B, C, H, W)`` noisy images at time ``t``.
+        v: ``(B, C, H, W)`` velocity (predicted or exact).
+        t: ``(B,)`` timesteps.
+    Returns:
+        ``(B, C, H, W)`` the implied ``x_0``.
+    """
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Broadcast ``t`` with :func:`_bcast` and return ``x_t - t v``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def eps_from_velocity(x_t: torch.Tensor, v: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """``ε = x_t + (1 - t) v``."""
-    # TODO
+    """Read the noise off a velocity prediction: ``ε = x_t + (1 - t) v``.
+
+    The other end of the path: stepping forward by ``1 - t`` along ``v`` reaches ``x_1 = ε`` (eq. 4).
+
+    Args:
+        x_t: ``(B, C, H, W)`` noisy images at time ``t``.
+        v: ``(B, C, H, W)`` velocity.
+        t: ``(B,)`` timesteps.
+    Returns:
+        ``(B, C, H, W)`` the implied ``ε``.
+    """
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Broadcast ``t`` with :func:`_bcast` and return ``x_t + (1 - t) v``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def score_from_velocity(x_t: torch.Tensor, v: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """Score ``∇ log p_t(x_t) = -ε / t`` for ``p_t(x_t | x_0) = N((1-t) x_0, t² I)``.
+    """The conditional score ``∇ log p_t(x_t | x_0) = -ε / t`` from a velocity prediction.
 
-    This is the bridge to DDPM / score matching: predicting ``v``, ``ε``, ``x_0`` or the
-    score are reparameterisations of one another, differing only in loss weighting.
+    ``p_t(x_t | x_0) = N((1 - t) x_0, t² I)``, so its score at ``x_t`` is ``-(x_t - (1 - t) x_0) / t²
+    = -ε / t``. This is the bridge to DDPM and score matching: predicting ``v``, ``ε``, ``x_0``
+    or the score are reparameterisations of one another that differ only in loss weighting
+    (eq. 4).
+
+    Args:
+        x_t: ``(B, C, H, W)`` noisy images at time ``t``.
+        v: ``(B, C, H, W)`` velocity.
+        t: ``(B,)`` timesteps, strictly positive.
+    Returns:
+        ``(B, C, H, W)`` the score ``-ε / t``.
+    Pitfalls:
+        ``t = 0`` divides by zero; :func:`sample_timesteps` keeps ``t ≥ eps`` for this reason.
     """
-    # TODO
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Recover ``ε`` with :func:`eps_from_velocity`.
+    #   2. Return ``-ε / t`` with ``t`` broadcast by :func:`_bcast`.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def flow_matching_loss(v_pred: torch.Tensor, x0: torch.Tensor, eps: torch.Tensor,
                        mask: torch.Tensor | None = None) -> torch.Tensor:
-    """Mean squared error between the predicted velocity and ``ε - x_0``.
+    """Mean squared error between the predicted velocity and ``ε - x_0``, optionally masked.
 
-    ``mask`` (broadcastable to ``v_pred``, 1 = count) restricts the loss, e.g. to the
-    target image's tokens — the in-context model's text and reference positions are
-    conditioning, not prediction.
+    The conditional flow-matching objective (eq. 5). ``mask`` restricts the average to the
+    positions that count, for example a sub-region of the image; the in-context model's text
+    and reference positions never enter because :meth:`InContextDiT.forward` returns a
+    velocity for the target image only.
+
+    Args:
+        v_pred: ``(B, C, H, W)`` predicted velocity.
+        x0: ``(B, C, H, W)`` clean images.
+        eps: ``(B, C, H, W)`` the noise that produced ``x_t``.
+        mask: ``None`` or a tensor broadcastable to ``v_pred`` with 1 where the loss counts.
+    Returns:
+        a scalar tensor, the (masked) mean of the squared error.
+    Pitfalls:
+        Divide by the number of *counted* elements after expansion, not by the mask's own
+        ``numel``; ``test_loss_and_mask`` passes a ``(B, 1, H, W)`` mask that broadcasts over
+        channels.
     """
-    # TODO
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. ``err = (v_pred - velocity_target(x0, eps)) ** 2``.
+    #   2. Without a mask return ``err.mean()``.
+    #   3. With a mask, cast it to ``err``'s dtype, ``expand_as(err)``, and return ``(err * mask).sum() / mask.sum().clamp_min(1)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def optimal_gaussian_velocity(x_t: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """Closed-form ``E[v | x_t]`` when ``x_0 ~ N(0, I)``: ``(2t - 1) / ((1-t)² + t²) · x_t``.
+    """The exact velocity field ``E[v | x_t]`` when the data are ``x_0 ~ N(0, I)``.
 
-    Derivation: ``x_t = (1-t) x_0 + t ε`` is Gaussian with variance ``(1-t)² + t²``;
-    ``E[x_0 | x_t] = (1-t) x_t / var`` and ``E[ε | x_t] = t x_t / var``. Used by the tests
-    as an oracle the learned regressor must approach.
+    ``x_t = (1 - t) x_0 + t ε`` is Gaussian with variance ``σ_t² = (1 - t)² + t²``, and by the
+    Gaussian conditioning formula ``E[x_0 | x_t] = (1 - t) x_t / σ_t²`` and
+    ``E[ε | x_t] = t x_t / σ_t²``, so ``E[v | x_t] = E[ε | x_t] - E[x_0 | x_t] = (2t - 1) x_t / σ_t²``
+    (eq. 6). The tests use it as the oracle a least-squares regressor must approach and as a
+    velocity field whose ODE the samplers must integrate to a unit-variance Gaussian.
+
+    Args:
+        x_t: any shape, points at which to evaluate the field.
+        t: ``(B,)`` timesteps (broadcast over the remaining axes of ``x_t``).
+    Returns:
+        a tensor shaped like ``x_t``: the optimal velocity at ``(x_t, t)``.
+    Pitfalls:
+        ``test_gaussian_oracle_and_samplers`` regresses ``v`` on ``x_t`` over 200k samples at
+        ``t ∈ {0.2, 0.5, 0.8}`` and wants the slope within 0.02 of this formula; at ``t = 0.5``
+        the field is identically zero.
     """
-    # TODO
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Broadcast ``t`` with :func:`_bcast`.
+    #   2. Return ``(2t - 1) / ((1 - t)² + t²) · x_t``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def euler_sample(v_fn, x1: torch.Tensor, steps: int, t_schedule: torch.Tensor | None = None) -> torch.Tensor:
-    """Integrate ``dx/dt = v`` from ``t = 1`` (noise ``x1``) to ``t = 0`` with ``steps`` Euler steps.
+    """Integrate ``dx/dt = v`` from ``t = 1`` (noise ``x1``) down to ``t = 0`` with ``steps`` Euler steps.
 
-    ``v_fn(x_t, t)`` with ``t`` of shape ``(B,)``. ``t_schedule`` (``steps + 1`` values from
-    1 down to 0) defaults to uniform spacing. Update: ``x_{t'} = x_t + (t' - t) v``.
+    The rectified-flow ODE (eq. 3) runs backwards in ``t``: each update is ``x ← x + (t' - t) v``
+    with ``t' < t``. One model call per step. With an exact, ``x``-independent velocity a
+    single step lands on ``x_0`` (``test_samplers_are_exact_for_linear_velocity``).
+
+    Args:
+        v_fn: callable ``v_fn(x_t, t) -> v`` with ``x_t`` shaped like ``x1`` and ``t`` of shape ``(B,)``.
+        x1: ``(B, ...)`` the starting noise.
+        steps: number of Euler steps.
+        t_schedule: ``(steps + 1,)`` decreasing times from 1 to 0; ``None`` means ``linspace(1, 0, steps + 1)``.
+    Returns:
+        ``(B, ...)`` the sample at ``t = 0``.
+    Pitfalls:
+        ``t`` must be passed as a ``(B,)`` tensor, not a Python float: the model's
+        :class:`TimestepEmbedder` and the oracle both index it per sample.
     """
-    # TODO
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Default ``t_schedule`` to ``torch.linspace(1.0, 0.0, steps + 1)`` on ``x1``'s device.
+    #   2. For ``i`` in ``range(steps)``: ``t, t_next = t_schedule[i], t_schedule[i + 1]``.
+    #   3. ``v = v_fn(x, t.expand(B))``; ``x = x + (t_next - t) * v``.
+    #   4. Return ``x``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
 def heun_sample(v_fn, x1: torch.Tensor, steps: int, t_schedule: torch.Tensor | None = None) -> torch.Tensor:
-    """Second-order Heun integrator: predictor step, re-evaluate ``v`` at the predicted point,
-    average the two slopes. Two model calls per step; the last step is plain Euler (no
-    point evaluating the model at t = 0)."""
-    # TODO
+    """Second-order Heun integrator of the same ODE: predict with Euler, correct with the mean slope.
+
+    Each step evaluates ``v`` twice (eq. 8): once at ``(x, t)``, once at the Euler-predicted
+    point ``(x + dt v_1, t')``, and moves by ``dt (v_1 + v_2) / 2``. The last step is plain
+    Euler: there is no point evaluating the model at ``t = 0``. At equal model-call budget it
+    is much closer to the ODE solution than Euler (``test_gaussian_oracle_and_samplers``
+    requires Heun-10 to beat Euler-20 against a 2000-step reference).
+
+    Args:
+        v_fn: callable ``v_fn(x_t, t) -> v`` with ``t`` of shape ``(B,)``.
+        x1: ``(B, ...)`` the starting noise.
+        steps: number of Heun steps (``2 · steps - 1`` model calls).
+        t_schedule: ``(steps + 1,)`` decreasing times from 1 to 0; ``None`` means uniform spacing.
+    Returns:
+        ``(B, ...)`` the sample at ``t = 0``.
+    Pitfalls:
+        For a velocity constant in ``x`` and ``t`` the corrector equals the predictor, so the
+        result must still be exact (``test_samplers_are_exact_for_linear_velocity``).
+    """
+    # TODO — Problem (flow_matching), §1, 3 points. Steps:
+    #   1. Default ``t_schedule`` to ``linspace(1, 0, steps + 1)``.
+    #   2. For each step: ``dt = t_next - t``; ``v1 = v_fn(x, t)``; ``x_pred = x + dt * v1``.
+    #   3. On the last step set ``x = x_pred`` and stop.
+    #   4. Otherwise ``v2 = v_fn(x_pred, t_next)`` and ``x = x + dt * 0.5 * (v1 + v2)``.
+    #   5. Return ``x``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity"
     raise NotImplementedError
 
 
@@ -151,24 +303,62 @@ def heun_sample(v_fn, x1: torch.Tensor, steps: int, t_schedule: torch.Tensor | N
 
 
 def patchify(img: torch.Tensor, p: int) -> torch.Tensor:
-    """``(B, C, H, W)`` → ``(B, (H/p)(W/p), p·p·C)`` in row-major patch order.
+    """Cut an image into non-overlapping ``p × p`` patches and flatten each into a token.
 
-    Token ``n = r * (W/p) + c`` holds patch ``(r, c)`` flattened channel-last-within-patch:
-    ``img[:, :, r*p:(r+1)*p, c*p:(c+1)*p]`` reshaped to ``(p, p, C)`` then flattened.
+    Token ``n = r · (W/p) + c`` holds patch ``(r, c)`` (row-major), flattened with the channel
+    moving fastest: ``img[:, :, r p:(r+1) p, c p:(c+1) p]`` reshaped to ``(p, p, C)`` then to
+    ``p·p·C`` (eq. 9). This is the DiT / SD3 "patch embed" without the linear layer.
+
+    Args:
+        img: ``(B, C, H, W)`` with ``H`` and ``W`` multiples of ``p``.
+        p: patch side.
+    Returns:
+        ``(B, (H/p)(W/p), p·p·C)`` patch tokens in row-major order.
+    Pitfalls:
+        ``test_patchify_roundtrip_and_order`` checks element ``[0, 1, 1]`` is ``img[0, 1, 0, 4]``:
+        channel is the fastest axis inside a patch, then patch column, then patch row.
     """
-    # TODO
+    # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+    #   1. ``reshape`` to ``(B, C, H/p, p, W/p, p)``.
+    #   2. ``permute`` to ``(B, H/p, W/p, p, p, C)``.
+    #   3. ``reshape`` to ``(B, (H/p)(W/p), p·p·C)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
 def unpatchify(tokens: torch.Tensor, p: int, c: int, h: int, w: int) -> torch.Tensor:
-    """Inverse of :func:`patchify`."""
-    # TODO
+    """Reassemble patch tokens into an image; the exact inverse of :func:`patchify`.
+
+    Args:
+        tokens: ``(B, (H/p)(W/p), p·p·C)`` patch tokens in row-major order.
+        p: patch side.
+        c: number of channels ``C``.
+        h, w: image height and width.
+    Returns:
+        ``(B, C, H, W)`` the image.
+    """
+    # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+    #   1. ``reshape`` to ``(B, H/p, W/p, p, p, C)``.
+    #   2. ``permute`` to ``(B, C, H/p, p, W/p, p)``.
+    #   3. ``reshape`` to ``(B, C, H, W)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
 def grid_positions(gh: int, gw: int, device=None) -> torch.Tensor:
-    """``(gh·gw, 2)`` of ``(row, col)`` for row-major patch tokens."""
-    # TODO
+    """The ``(row, col)`` grid coordinate of every patch token, in the same row-major order as :func:`patchify`.
+
+    Args:
+        gh, gw: grid height and width in patches.
+        device: device of the result.
+    Returns:
+        ``(gh · gw, 2)`` long tensor; row ``n`` is ``(n // gw, n % gw)``.
+    """
+    # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+    #   1. ``rows = arange(gh).repeat_interleave(gw)``.
+    #   2. ``cols = arange(gw).repeat(gh)``.
+    #   3. ``stack([rows, cols], -1)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -191,12 +381,39 @@ class TimestepEmbedder(nn.Module):
         self.mlp2 = Linear(d_cond, d_cond, device=device, dtype=dtype)
 
     def features(self, t: torch.Tensor) -> torch.Tensor:
-        """``(B,)`` → ``(B, freq_dim)`` sinusoidal features of ``1000·t`` (see the class spec)."""
-        # TODO
+        """Sinusoidal features of ``1000 · t``, cos block first (eq. 10).
+
+        With ``half = freq_dim // 2`` and ``freqs[i] = 10000^(-i / half)`` for ``i = 0 … half-1``,
+        the features are ``[cos(1000 t · freqs) | sin(1000 t · freqs)]``. The factor 1000 is
+        DiT's convention so that ``t ∈ [0, 1]`` spans the same range as DDPM's integer steps.
+
+        Args:
+            t: ``(B,)`` timesteps in ``[0, 1]``.
+        Returns:
+            ``(B, freq_dim)`` float32 features; ``features(0)`` is ``half`` ones then ``half`` zeros.
+        Pitfalls:
+            Cos first, then sin (``test_timestep_embedder_features_known_values`` checks
+            ``features(0.001)[0] = cos(1)`` and ``features(0.5)[half] = sin(500)``).
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. ``freqs = exp(-log(10000) · arange(half) / half)`` on ``t``'s device, float32.
+        #   2. ``args = (1000 · t.float())[:, None] · freqs[None]``.
+        #   3. Return ``cat([cos(args), sin(args)], -1)``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """The conditioning vector ``c = mlp2(silu(mlp1(features(t))))``.
+
+        Args:
+            t: ``(B,)`` timesteps in ``[0, 1]``.
+        Returns:
+            ``(B, d_cond)`` the timestep embedding fed to every adaLN.
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. ``emb = self.features(t)`` cast to ``mlp1.weight.dtype``.
+        #   2. Return ``self.mlp2(silu(self.mlp1(emb)))``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -250,7 +467,31 @@ class MultiAxisRoPE(nn.Module):
         self.register_buffer("axis", axis, persistent=False)
 
     def forward(self, x: torch.Tensor, pos_ids: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """Rotate every pair ``k`` of ``x`` by ``pos[axis(k)] · inv_freq[k]`` (eq. 11).
+
+        ``self.axis[k]`` names the position axis (0 = t, 1 = h, 2 = w) that drives pair ``k``
+        and ``self.inv_freq[k]`` its frequency; both are built in ``__init__`` for the three
+        layouts (interleaved, contiguous, per-axis). Pairs are the interleaved
+        ``(x[..., 0::2], x[..., 1::2])`` of ``modules.RotaryPositionalEmbedding``, so a token
+        whose three ids are equal receives exactly 1-D RoPE under either shared-ladder layout.
+
+        Args:
+            x: ``(..., N, d_head)`` queries or keys, typically ``(B, h, N, d_head)``.
+            pos_ids: ``(..., N, 3)`` integer positions per axis, broadcastable to ``x`` without
+                its last dim (``Attention`` passes ``(B, 1, N, 3)`` so it broadcasts over heads).
+        Returns:
+            ``(..., N, d_head)`` rotated ``x`` in ``x``'s dtype.
+        Pitfalls:
+            Interleaved pairs, not half-split: ``test_multi_axis_rope_reduces_to_1d_for_text``
+            compares against the base model's RoPE to 1e-5 on text positions.
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. ``pos = pos_ids.float()[..., self.axis]`` → ``(..., N, d_head/2)``, the position driving each pair.
+        #   2. ``angles = pos * self.inv_freq``; ``cos, sin = angles.cos(), angles.sin()``.
+        #   3. While ``cos.dim() < x.dim()`` insert a heads axis with ``unsqueeze(-3)``.
+        #   4. Split ``x1, x2 = x[..., 0::2], x[..., 1::2]`` in float32.
+        #   5. ``stack((x1 cos - x2 sin, x1 sin + x2 cos), -1).flatten(-2)`` and cast back to ``x.dtype``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -276,13 +517,49 @@ class Attention(nn.Module):
         self.rope = rope
 
     def forward(self, x: torch.Tensor, pos_ids: torch.Tensor, key_mask: torch.Tensor | None = None) -> torch.Tensor:
-        # TODO
+        """Bidirectional self-attention with multi-axis RoPE on q and k and a key-padding mask.
+
+        No causal mask: a diffusion transformer denoises every token with full context.
+        Padded or dropped text slots are removed from the key side only, so they still
+        receive an output (which nothing reads) but influence nobody.
+
+        Args:
+            x: ``(B, N, d_model)`` the full ``[text | reference | target]`` sequence.
+            pos_ids: ``(B, N, 3)`` integer position ids per axis.
+            key_mask: ``(B, N)`` bool, True = may be attended, or ``None`` for no masking.
+        Returns:
+            ``(B, N, d_model)`` after ``o_proj``.
+        Pitfalls:
+            The mask is a *key* mask broadcast over queries, True = attend
+            (``test_attention_key_mask_blocks_padded_keys`` changes masked keys and expects
+            unchanged outputs at the unmasked positions). Both paths must agree to 1e-4
+            (``test_fused_attention_matches_assignment_sdpa``).
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. Project ``q, k, v`` and reshape each to ``(B, h, N, d_head)`` (``view`` then ``transpose(1, 2)``).
+        #   2. Rotate ``q`` and ``k`` with ``self.rope(·, pos_ids[:, None])`` (the extra axis broadcasts over heads).
+        #   3. If ``key_mask`` is given and not all True, build ``mask = key_mask[:, None, None, :].expand(B, 1, N, N)``; else ``mask = None``.
+        #   4. ``fused=True``: ``F.scaled_dot_product_attention(q, k, v, attn_mask=mask)``; else ``modules.scaled_dot_product_attention(q, k, v, mask)``.
+        #   5. ``transpose(1, 2).reshape(B, N, d_model)`` and apply ``o_proj``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
 def modulate(x: torch.Tensor, shift: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
-    """``x · (1 + scale) + shift`` with per-sample ``(B, d)`` shift/scale broadcast over tokens."""
-    # TODO
+    """The adaLN affine ``x · (1 + scale) + shift`` with per-sample shift and scale broadcast over tokens.
+
+    The ``1 +`` is what makes a zero-initialised adaLN the identity (eq. 12).
+
+    Args:
+        x: ``(B, N, d)`` normalised activations.
+        shift: ``(B, d)`` per-sample shift.
+        scale: ``(B, d)`` per-sample scale.
+    Returns:
+        ``(B, N, d)`` modulated activations.
+    """
+    # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+    #   1. Return ``x * (1 + scale[:, None]) + shift[:, None]``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -311,12 +588,35 @@ class DiTBlock(nn.Module):
 
     def forward(self, x: torch.Tensor, c: torch.Tensor, pos_ids: torch.Tensor,
                 key_mask: torch.Tensor | None = None) -> torch.Tensor:
-        # TODO
+        """One adaLN-Zero block: gated attention and gated FFN, both modulated by the timestep (eq. 12).
+
+        ``adaLN(silu(c))`` yields six ``(B, d)`` vectors: shift, scale and gate for the attention
+        branch, then shift, scale and gate for the FFN branch. With the zero-initialised
+        ``adaLN`` every gate is 0 and the block returns ``x`` unchanged.
+
+        Args:
+            x: ``(B, N, d_model)`` residual stream.
+            c: ``(B, d_cond)`` timestep embedding from :class:`TimestepEmbedder`.
+            pos_ids: ``(B, N, 3)`` position ids for RoPE.
+            key_mask: ``(B, N)`` bool key mask or ``None``.
+        Returns:
+            ``(B, N, d_model)`` the updated residual stream.
+        Pitfalls:
+            Keep the chunk order of eq. 12 (shift, scale, gate for attention, then for the FFN);
+            :class:`MMDiTBlock` must read the same six slots. ``test_adaln_zero_blocks_are_identity_at_init``
+            requires exact identity at init and a change once ``adaLN.weight`` is perturbed.
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. ``sa, ca, ga, sf, cf, gf = self.adaLN(silu(c)).chunk(6, -1)``.
+        #   2. ``x = x + ga[:, None] * self.attn(modulate(self.norm1(x), sa, ca), pos_ids, key_mask)``.
+        #   3. ``x = x + gf[:, None] * self.ffn(modulate(self.norm2(x), sf, cf))``.
+        #   4. Return ``x``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
 class MMDiTBlock(nn.Module):
-    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §2.3).
+    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §4).
 
     Spec: two DiTBlock-sized weight sets, ``txt`` for the first ``n_text`` tokens and ``img``
     for the rest (reference + target). Each stream has its own ``norm1, norm2, ffn, adaLN``
@@ -342,7 +642,35 @@ class MMDiTBlock(nn.Module):
 
     def forward(self, x: torch.Tensor, c: torch.Tensor, pos_ids: torch.Tensor,
                 key_mask: torch.Tensor | None = None, n_text: int = 0) -> torch.Tensor:
-        # TODO
+        """Dual-stream block: per-stream adaLN, norms, projections and FFN; one joint attention.
+
+        The text stream is ``x[:, :n_text]`` with the ``txt`` weights, the image stream is the
+        rest with the ``img`` weights. Each stream computes its own ``q, k, v`` from its own
+        modulated input; the two sets are concatenated along the sequence, rotated, attended
+        jointly with the key mask, split back, and each stream applies its own ``o_proj``,
+        gate, and FFN branch. With both streams holding the same weights this equals
+        :class:`DiTBlock` exactly.
+
+        Args:
+            x: ``(B, N, d_model)`` the full sequence, text first.
+            c: ``(B, d_cond)`` timestep embedding.
+            pos_ids: ``(B, N, 3)`` position ids.
+            key_mask: ``(B, N)`` bool or ``None``.
+            n_text: number of leading text tokens that belong to the ``txt`` stream.
+        Returns:
+            ``(B, N, d_model)``.
+        Pitfalls:
+            RoPE must be applied to the *concatenated* q and k with the full ``pos_ids`` (the
+            per-stream slices have different positions). ``test_mmdit_dual_stream_block`` ties
+            both streams to one perturbed :class:`DiTBlock` and demands agreement to 1e-5.
+        """
+        # TODO — Problem (mmdit), §3b, 2 points. Steps:
+        #   1. For ``(blk, sl)`` in ``((self.txt, slice(0, n_text)), (self.img, slice(n_text, N)))``: chunk ``blk.adaLN(silu(c))`` into six, ``u = modulate(blk.norm1(x[:, sl]), shift_a, scale_a)``, and project ``q, k, v`` with ``blk.attn.{q,k,v}_proj`` to ``(B, h, n_s, d_head)``.
+        #   2. Concatenate the two streams' ``q``, ``k``, ``v`` along the token axis; rotate ``q`` and ``k`` with ``self.rope(·, pos_ids[:, None])``.
+        #   3. Build the key mask as in :meth:`Attention.forward` and run ``F.scaled_dot_product_attention``; reshape to ``(B, N, d_model)``.
+        #   4. Split the output back at ``n_text``; for each stream ``y = x_s + gate_a · blk.attn.o_proj(out_s)`` then ``y = y + gate_f · blk.ffn(modulate(blk.norm2(y), shift_f, scale_f))``.
+        #   5. ``cat`` the two streams along the token axis in the original order.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "mmdit"
         raise NotImplementedError
 
 
@@ -360,7 +688,22 @@ class FinalLayer(nn.Module):
         nn.init.zeros_(self.out.weight)
 
     def forward(self, x: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
-        # TODO
+        """``RMSNorm → modulate → Linear`` to the patch output; all zeros at initialisation.
+
+        Args:
+            x: ``(B, N, d_model)`` the target tokens' final hidden states.
+            c: ``(B, d_cond)`` timestep embedding.
+        Returns:
+            ``(B, N, out_dim)`` the predicted velocity per patch, ``out_dim = p·p·C``.
+        Pitfalls:
+            ``test_adaln_zero_blocks_are_identity_at_init`` uses ``torch.equal`` against zeros:
+            both ``adaLN.weight`` and ``out.weight`` are zero at init, so the output must be
+            exactly zero, not merely small.
+        """
+        # TODO — Problem (dit_blocks), §2, 4 points. Steps:
+        #   1. ``shift, scale = self.adaLN(silu(c)).chunk(2, -1)``.
+        #   2. Return ``self.out(modulate(self.norm(x), shift, scale))``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -373,6 +716,12 @@ TYPE_TEXT, TYPE_REF, TYPE_TARGET = 0, 1, 2
 
 @dataclass
 class ImgGenConfig:
+    """Shapes of the in-context DiT: image / patch / channel sizes, text length and vocab,
+    width, depth, heads, ``d_ff``, timestep-embedding width, RoPE layout and the optional
+    dual-stream switch. ``grid`` is ``image_size / patch`` and ``sections()`` splits the
+    ``d_head / 2`` rotation pairs as roughly ``(1/4, 3/8, 3/8)`` over ``(t, h, w)``.
+    """
+
     image_size: int = 64
     patch: int = 4
     in_channels: int = 3          # target image
@@ -407,19 +756,34 @@ class ImgGenConfig:
 
 
 def build_position_ids(text_len: int, grid: int, batch: int, device=None) -> torch.Tensor:
-    """M-RoPE position ids ``(B, L + G² + G², 3)`` for ``[text | reference | target]``.
+    """Multi-axis position ids for the ``[text | reference | target]`` sequence (eq. 13).
 
-    Spec:
-      * Text token ``i`` → ``(i, i, i)``.
-      * Reference patch ``(r, c)`` → ``(L, L + r, L + c)``: the image occupies ONE temporal
-        slot right after the text and spreads over the two spatial axes.
-      * Target patch ``(r, c)`` → ``(L + G, L + G + r, L + G + c)``: offset by ``G = grid``
-        on every axis so no target position coincides with a reference position — the
-        reference and the target share spatial coordinates relative to their own origins
-        (pixel (r, c) of each image has the same (h, w) offset), which is what lets
-        attention line the two images up spatially.
+    Text token ``i`` gets ``(i, i, i)`` (so RoPE reduces to 1-D on text). Reference patch
+    ``(r, c)`` gets ``(L, L + r, L + c)``: the image occupies one temporal slot right after the
+    text and spreads over the two spatial axes. Target patch ``(r, c)`` gets
+    ``(L + G, L + G + r, L + G + c)``: offset by ``G`` on every axis so no target id coincides
+    with a reference id, while pixel ``(r, c)`` of both images has the same ``(h, w)`` offset
+    from its own origin, which is what lets attention line the two images up spatially.
+    This is the Qwen2-VL layout for a text-then-image sequence and FLUX.1 Kontext's
+    offset-on-a-virtual-axis trick for the reference.
+
+    Args:
+        text_len: ``L``, number of text slots.
+        grid: ``G``, patches per side.
+        batch: ``B``.
+        device: device of the result.
+    Returns:
+        ``(B, L + 2 G², 3)`` long tensor of ``(t, h, w)`` ids, identical across the batch.
+    Pitfalls:
+        ``test_position_ids_layout`` requires every triple to be unique and the reference and
+        target spatial ids to differ by exactly ``G``.
     """
-    # TODO
+    # TODO — Problem (in_context), §3, 4 points. Steps:
+    #   1. ``text = arange(L)[:, None].expand(L, 3)``.
+    #   2. ``g = grid_positions(G, G)``; ``ref = stack([full(L), L + g[:, 0], L + g[:, 1]], -1)``.
+    #   3. ``off = L + G``; ``tgt = stack([full(off), off + g[:, 0], off + g[:, 1]], -1)``.
+    #   4. ``cat([text, ref, tgt])`` and ``expand`` a leading batch axis.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "position_ids or build_sequence or model_shapes or loss_only_depends or training_step"
     raise NotImplementedError
 
 
@@ -471,14 +835,69 @@ class InContextDiT(nn.Module):
     def build_sequence(self, x_t: torch.Tensor, text_ids: torch.Tensor, text_mask: torch.Tensor, ref: torch.Tensor,
                        drop_text: torch.Tensor | None = None, drop_ref: torch.Tensor | None = None
                        ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Assemble ``[text | reference | target]`` → ``(h, key_mask, pos)``; see the class spec."""
-        # TODO
+        """Embed and concatenate ``[text | reference | target]`` with its key mask and position ids.
+
+        Dropped text (``drop_text[b]``) is replaced by the learned ``null_text`` vector at
+        every slot and only slot 0 stays a key; dropped references (``drop_ref[b]``) become
+        ``null_ref`` at every patch and stay keys. A type embedding (0 text, 1 reference,
+        2 target) is added to every token so the model can tell the segments apart.
+
+        Args:
+            x_t: ``(B, C, H, W)`` noisy target image.
+            text_ids: ``(B, L)`` caption token ids, padded.
+            text_mask: ``(B, L)`` bool, True on real caption tokens.
+            ref: ``(B, ref_channels, H, W)`` reference image (RGB + mask channel).
+            drop_text: ``(B,)`` bool or ``None`` (= no drops).
+            drop_ref: ``(B,)`` bool or ``None``.
+        Returns:
+            ``(h, key_mask, pos)``: ``h`` ``(B, L + 2 G², d_model)``, ``key_mask`` ``(B, L + 2 G²)`` bool,
+            ``pos`` ``(B, L + 2 G², 3)`` from :func:`build_position_ids`.
+        Pitfalls:
+            ``test_build_sequence_layout_and_key_mask`` pins each segment's content as
+            ``embedding + type_embed`` to 1e-5, the key mask of a dropped caption to exactly
+            ``[True, False, …]``, and the images' keys to all True. Cast ``null_text`` /
+            ``null_ref`` to the embedding dtype before ``where`` so bf16 training works.
+        """
+        # TODO — Problem (in_context), §3, 4 points. Steps:
+        #   1. Default ``drop_text`` / ``drop_ref`` to all-False ``(B,)`` bool tensors.
+        #   2. Text: ``txt = text_embed(text_ids)``; ``torch.where(drop_text[:, None, None], null_text, txt)``; ``text_keys = where(drop_text[:, None], keep_first, text_mask)`` with ``keep_first`` True only at slot 0.
+        #   3. Reference: ``r = ref_in(patchify(ref, p))``; ``where(drop_ref[:, None, None], null_ref, r)``.
+        #   4. Target: ``x = tgt_in(patchify(x_t, p))``.
+        #   5. ``h = cat([txt, r, x], 1) + type_embed([0]*L + [1]*G² + [2]*G²)[None]``.
+        #   6. ``key_mask = cat([text_keys, ones(B, 2 G²)], 1)``; ``pos = build_position_ids(L, G, B)``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "position_ids or build_sequence or model_shapes or loss_only_depends or training_step"
         raise NotImplementedError
 
     def forward(self, x_t: torch.Tensor, t: torch.Tensor, text_ids: torch.Tensor, text_mask: torch.Tensor,
                 ref: torch.Tensor, drop_text: torch.Tensor | None = None,
                 drop_ref: torch.Tensor | None = None) -> torch.Tensor:
-        # TODO
+        """Predict the velocity of the target image given the caption, the reference and ``t``.
+
+        The whole sequence goes through every block under the timestep embedding; only the
+        last ``G²`` tokens (the target) pass through :class:`FinalLayer` and are unpatchified.
+        Text and reference tokens are clean context: no noise, no loss.
+
+        Args:
+            x_t: ``(B, C, H, W)`` noisy target image at time ``t``.
+            t: ``(B,)`` timesteps.
+            text_ids: ``(B, L)`` caption ids.
+            text_mask: ``(B, L)`` bool caption mask.
+            ref: ``(B, ref_channels, H, W)`` reference image.
+            drop_text: ``(B,)`` bool or ``None``.
+            drop_ref: ``(B,)`` bool or ``None``.
+        Returns:
+            ``(B, C, H, W)`` the predicted velocity ``v``.
+        Pitfalls:
+            ``test_model_shapes_and_zero_init`` requires exactly zero output at init;
+            ``test_loss_only_depends_on_target_and_conditioning_flows`` requires padded caption
+            slots to have no effect (that is the key mask, not a zeroed embedding).
+        """
+        # TODO — Problem (in_context), §3, 4 points. Steps:
+        #   1. ``h, key_mask, pos = self.build_sequence(...)``; ``c = self.t_embed(t)``.
+        #   2. For each block: ``h = blk(h, c, pos, key_mask, L)`` when ``cfg.dual_stream`` else ``blk(h, c, pos, key_mask)``.
+        #   3. ``out = self.final(h[:, -G²:], c)`` on the target tokens only.
+        #   4. ``unpatchify(out, p, C, H, W)``.
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "position_ids or build_sequence or model_shapes or loss_only_depends or training_step"
         raise NotImplementedError
 
 
@@ -489,24 +908,60 @@ class InContextDiT(nn.Module):
 
 def drop_conditions(batch: int, p_text: float, p_ref: float, generator: torch.Generator | None = None,
                     device=None) -> tuple[torch.Tensor, torch.Tensor]:
-    """Independent Bernoulli drop masks for the text and the reference (training-time CFG).
-    Dropping each independently also teaches the model text-only and reference-only
-    conditionals, which is what makes T2I and unconditional guidance available later."""
-    # TODO
+    """Independent Bernoulli drop masks for the caption and the reference (training-time CFG).
+
+    Dropping each condition independently teaches one network four conditionals (both,
+    text only, reference only, none), which is what makes text-to-image sampling and both
+    guidance variants available later from the same weights.
+
+    Args:
+        batch: ``B``.
+        p_text: probability of dropping the caption of a row.
+        p_ref: probability of dropping the reference of a row.
+        generator: optional ``torch.Generator``.
+        device: device of the masks.
+    Returns:
+        ``(drop_text, drop_ref)``, two ``(B,)`` bool tensors, True = dropped.
+    """
+    # TODO — Problem (cfg), §4, 2 points. Steps:
+    #   1. ``drop_text = rand(B) < p_text``.
+    #   2. ``drop_ref = rand(B) < p_ref`` with a fresh draw (independent of the first).
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "cfg_scale"
     raise NotImplementedError
 
 
 def cfg_velocity(model: InContextDiT, x_t: torch.Tensor, t: torch.Tensor, text_ids: torch.Tensor,
                  text_mask: torch.Tensor, ref: torch.Tensor, scale: float,
                  drop_ref_uncond: bool = True, drop_ref_cond: torch.Tensor | None = None) -> torch.Tensor:
-    """``v = v_uncond + scale · (v_cond - v_uncond)``.
+    """Classifier-free guidance: ``v = v_uncond + scale · (v_cond - v_uncond)`` (eq. 14).
 
-    ``v_cond`` uses the given text and reference (``drop_ref_cond`` lets a T2I sample keep
-    the reference dropped in the conditional branch too). ``v_uncond`` drops the text and,
-    if ``drop_ref_uncond``, the reference. ``scale == 1`` MUST return ``v_cond`` exactly
-    (no second forward, no floating-point round trip) — tested.
+    ``v_cond`` uses the given caption and reference; ``drop_ref_cond`` marks rows (T2I) whose
+    reference is absent in the conditional branch too. ``v_uncond`` always drops the caption
+    and, when ``drop_ref_uncond``, the reference as well. ``scale == 1`` returns ``v_cond``
+    itself with no second forward pass.
+
+    Args:
+        model: an :class:`InContextDiT`.
+        x_t: ``(B, C, H, W)`` current sample.
+        t: ``(B,)`` timesteps.
+        text_ids: ``(B, L)`` caption ids; text_mask: ``(B, L)`` bool.
+        ref: ``(B, ref_channels, H, W)`` reference.
+        scale: guidance scale ``s`` (1 = no guidance, 0 = unconditional).
+        drop_ref_uncond: whether the unconditional branch also drops the reference.
+        drop_ref_cond: ``(B,)`` bool or ``None``; rows whose reference is dropped in both branches.
+    Returns:
+        ``(B, C, H, W)`` the guided velocity.
+    Pitfalls:
+        ``test_cfg_scale_one_is_exactly_conditional_and_drop_masks`` uses ``torch.equal`` at
+        ``scale = 1``: do not compute ``v_u + 1.0 · (v_c - v_u)``, which differs in the last bit.
     """
-    # TODO
+    # TODO — Problem (cfg), §4, 2 points. Steps:
+    #   1. ``dr_c = drop_ref_cond`` or an all-False ``(B,)`` bool tensor.
+    #   2. ``v_c = model(x_t, t, text_ids, text_mask, ref, drop_text=None, drop_ref=dr_c)``.
+    #   3. If ``scale == 1.0`` return ``v_c`` unchanged.
+    #   4. ``v_u = model(..., drop_text=ones, drop_ref=ones if drop_ref_uncond else dr_c)``.
+    #   5. Return ``v_u + scale * (v_c - v_u)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "cfg_scale"
     raise NotImplementedError
 
 
@@ -514,12 +969,33 @@ def cfg_velocity(model: InContextDiT, x_t: torch.Tensor, t: torch.Tensor, text_i
 def sample(model: InContextDiT, text_ids: torch.Tensor, text_mask: torch.Tensor, ref: torch.Tensor,
            steps: int = 50, scale: float = 1.0, method: str = "euler", generator: torch.Generator | None = None,
            drop_ref: torch.Tensor | None = None, x1: torch.Tensor | None = None) -> torch.Tensor:
-    """Generate target images in ``[-1, 1]`` from noise given text and a reference.
+    """Generate target images from noise given a caption and a reference, with guidance.
 
-    ``drop_ref`` (``(B,)`` bool) marks T2I rows whose reference is absent. Output is
-    clamped to ``[-1, 1]``.
+    Wraps :func:`cfg_velocity` into a velocity function and integrates it from ``t = 1`` to
+    ``t = 0`` with :func:`euler_sample` or :func:`heun_sample`, then clamps to ``[-1, 1]``.
+
+    Args:
+        model: an :class:`InContextDiT` (use the EMA weights for sampling).
+        text_ids: ``(B, L)`` caption ids; text_mask: ``(B, L)`` bool.
+        ref: ``(B, ref_channels, H, W)`` reference from :func:`make_reference`.
+        steps: number of integrator steps.
+        scale: guidance scale.
+        method: ``"euler"`` or ``"heun"``.
+        generator: optional ``torch.Generator`` for the initial noise.
+        drop_ref: ``(B,)`` bool or ``None``; True on text-to-image rows (passed as ``drop_ref_cond``).
+        x1: ``(B, C, H, W)`` initial noise, or ``None`` to draw it.
+    Returns:
+        ``(B, C, H, W)`` images in ``[-1, 1]``.
+    Pitfalls:
+        The test draws ``x1`` with the same seed and integrates the bare model by hand; with
+        ``scale = 1`` your result must match it exactly, so draw the noise before anything else.
     """
-    # TODO
+    # TODO — Problem (cfg), §4, 2 points. Steps:
+    #   1. Draw ``x1 = randn(B, C, H, W)`` with ``generator`` unless given.
+    #   2. Define ``v_fn(x, t) = cfg_velocity(model, x, t, text_ids, text_mask, ref, scale, drop_ref_cond=drop_ref)``.
+    #   3. Pick the integrator by ``method`` and run it for ``steps`` from ``x1``.
+    #   4. ``clamp(-1, 1)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "cfg_scale"
     raise NotImplementedError
 
 
@@ -538,32 +1014,81 @@ def to_gray(img: torch.Tensor) -> torch.Tensor:
 
 def random_hole_mask(b: int, h: int, w: int, generator: torch.Generator | None = None, device=None,
                      min_frac: float = 0.3, max_frac: float = 0.6) -> torch.Tensor:
-    """``(B, 1, H, W)`` float mask, 1 inside one random axis-aligned rectangle whose side lengths
-    are each a uniform fraction in ``[min_frac, max_frac]`` of the image side."""
-    # TODO
+    """One random axis-aligned rectangular hole per image, as a float mask.
+
+    Each side of the rectangle is an independent uniform fraction in ``[min_frac, max_frac]``
+    of the image side; its top-left corner is uniform over the positions where it fits.
+
+    Args:
+        b: ``B``; h, w: image height and width.
+        generator: optional ``torch.Generator``.
+        device: device of the mask.
+        min_frac, max_frac: range of the side fractions (default 30% to 60%).
+    Returns:
+        ``(B, 1, H, W)`` float mask, 1 inside the hole, 0 outside.
+    Pitfalls:
+        ``test_make_reference_and_baselines`` checks the hole area is between ``0.3²`` and
+        ``0.6²`` of the image on a seeded draw, so keep the draw order above (one ``rand(B, 2)``
+        for the two fractions, then ``randint`` for top and left per image) and floor the side
+        lengths: your holes are then the reference's holes.
+    """
+    # TODO — Problem (tasks), §5, 1 point. Steps:
+    #   1. ``fr = min_frac + (max_frac - min_frac) · rand(B, 2)``; ``hh = (fr[:, 0] h).long().clamp(1, h)``, same for ``ww``.
+    #   2. For each image draw ``top ∈ [0, h - hh]`` and ``left ∈ [0, w - ww]`` with ``randint``.
+    #   3. Set ``mask[i, :, top:top + hh, left:left + ww] = 1``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "make_reference"
     raise NotImplementedError
 
 
 def make_reference(images: torch.Tensor, task: str, generator: torch.Generator | None = None,
                    mask: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """Build the 4-channel reference ``(RGB, mask)`` and the ``drop_ref`` flags for a task.
+    """Build the 4-channel reference ``[RGB | mask]`` and the ``drop_ref`` flags for a task.
 
-      * ``colorize``: RGB = grayscale of the image, mask = 0.
-      * ``inpaint``:  RGB = image with the hole zeroed (mid-gray in [-1, 1]), mask = 1 in the hole.
-      * ``t2i``:      RGB = 0, mask = 0, ``drop_ref = True`` (the model sees ``null_ref``).
-    The caption is supplied separately; the task is implied by the reference's content.
+    ``colorize``: RGB is the grayscale of the image, mask is 0. ``inpaint``: RGB is the image
+    with the hole zeroed (mid-gray in ``[-1, 1]``), mask is 1 inside the hole. ``t2i``: RGB and
+    mask are 0 and ``drop_ref`` is True, so the model sees ``null_ref``. Nothing names the
+    task to the model: it is implied by the reference's content.
+
+    Args:
+        images: ``(B, 3, H, W)`` ground-truth images in ``[-1, 1]``.
+        task: ``"colorize"``, ``"inpaint"`` or ``"t2i"``.
+        generator: optional ``torch.Generator`` for the random hole.
+        mask: ``(B, 1, H, W)`` hole mask to use instead of a random one (inpaint only).
+    Returns:
+        ``(ref, drop_ref)``: ``ref`` ``(B, 4, H, W)``, ``drop_ref`` ``(B,)`` bool.
+    Pitfalls:
+        Match ``images``' dtype for ``m`` and the zeros, or bf16 training concatenates mixed dtypes.
     """
-    # TODO
+    # TODO — Problem (tasks), §5, 1 point. Steps:
+    #   1. ``colorize``: ``rgb = to_gray(images)``, ``m = zeros(B, 1, H, W)``, ``drop = zeros(B, bool)``.
+    #   2. ``inpaint``: ``m = mask`` or ``random_hole_mask(B, H, W, generator)``; ``rgb = images · (1 - m)``; ``drop = zeros``.
+    #   3. ``t2i``: ``rgb = zeros_like(images)``, ``m = zeros``, ``drop = ones(B, bool)``.
+    #   4. Any other task raises ``ValueError``; return ``cat([rgb, m], 1), drop``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "make_reference"
     raise NotImplementedError
 
 
 def copy_baseline(ref: torch.Tensor, task: str) -> torch.Tensor:
-    """The prediction you get for free from the reference alone — what the model must beat.
+    """The prediction you get for free from the reference alone; what the model must beat.
 
-      * ``colorize``: the grayscale image itself (as RGB).
-      * ``inpaint``: the reference with the hole filled by the mean colour of the visible pixels.
+    ``colorize``: the grayscale image itself as RGB (zero chroma). ``inpaint``: the visible
+    pixels copied and the hole filled with the per-channel mean of the visible pixels.
+
+    Args:
+        ref: ``(B, 4, H, W)`` reference from :func:`make_reference`.
+        task: ``"colorize"`` or ``"inpaint"`` (``"t2i"`` has no baseline).
+    Returns:
+        ``(B, 3, H, W)`` the baseline prediction in ``[-1, 1]``.
+    Pitfalls:
+        The hole must be *filled*, not left at zero: ``test_make_reference_and_baselines``
+        compares the hole to the per-channel mean of the visible pixels.
     """
-    # TODO
+    # TODO — Problem (tasks), §5, 1 point. Steps:
+    #   1. Split ``rgb = ref[:, :3]`` and ``m = ref[:, 3:4]``.
+    #   2. ``colorize``: return ``rgb``.
+    #   3. ``inpaint``: ``vis = 1 - m``; ``mean = (rgb · vis).sum((2, 3), keepdim) / vis.sum((2, 3), keepdim).clamp_min(1)``; return ``rgb · vis + mean · m``.
+    #   4. Otherwise raise ``ValueError``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "make_reference"
     raise NotImplementedError
 
 
@@ -573,14 +1098,29 @@ def copy_baseline(ref: torch.Tensor, task: str) -> torch.Tensor:
 
 
 def psnr(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Per-image PSNR in dB for images in ``[-1, 1]``, computed on the ``[0, 1]`` scale:
-    ``10 log10(1 / MSE)``. A constant offset of 0.2 in ``[-1, 1]`` units is 0.1 in ``[0, 1]``,
-    so ``psnr(a, a + 0.2) == 20``."""
-    # TODO
+    """Per-image peak signal-to-noise ratio in dB, computed on the ``[0, 1]`` scale.
+
+    ``PSNR = 10 log10(1 / MSE)`` with both images mapped from ``[-1, 1]`` to ``[0, 1]`` first. A
+    constant offset of 0.2 in ``[-1, 1]`` units is 0.1 in ``[0, 1]``, so ``psnr(a, a + 0.2) = 20``.
+
+    Args:
+        a, b: ``(B, C, H, W)`` images in ``[-1, 1]``.
+    Returns:
+        ``(B,)`` PSNR per image in dB.
+    Pitfalls:
+        ``test_psnr_exact_value`` wants exactly 20 and 40 dB for offsets 0.2 and 0.02, so
+        the scale must be ``[0, 1]`` and the peak 1.
+    """
+    # TODO — Problem (evaluation), §6, 2 points. Steps:
+    #   1. Map both to ``[0, 1]`` with ``(x + 1) / 2``.
+    #   2. ``mse = ((a - b) ** 2).flatten(1).mean(1)``.
+    #   3. Return ``10 · log10(1 / mse.clamp_min(1e-10))``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "metrics or psnr_exact or frechet or sample_sheet or ema_warmup"
     raise NotImplementedError
 
 
 def _gaussian_window(size: int, sigma: float, device, dtype) -> torch.Tensor:
+    """Normalised separable ``size × size`` Gaussian filter as a ``(1, 1, k, k)`` conv kernel."""
     x = torch.arange(size, device=device, dtype=dtype) - (size - 1) / 2
     g = torch.exp(-(x ** 2) / (2 * sigma ** 2))
     g = g / g.sum()
@@ -588,14 +1128,30 @@ def _gaussian_window(size: int, sigma: float, device, dtype) -> torch.Tensor:
 
 
 def ssim(a: torch.Tensor, b: torch.Tensor, window: int = 7, sigma: float = 1.5) -> torch.Tensor:
-    """Per-image mean SSIM for images in ``[-1, 1]``.
+    """Per-image mean structural similarity (Wang et al. 2004) for images in ``[-1, 1]``.
 
-    Spec: map both to ``[0, 1]``; local means/variances/covariance by a ``window×window``
-    Gaussian filter (``sigma``) applied per channel with no padding (valid convolution);
-    ``c1 = 0.01², c2 = 0.03²`` (dynamic range 1); SSIM map
-    ``(2 μ_a μ_b + c1)(2 cov + c2) / ((μ_a² + μ_b² + c1)(var_a + var_b + c2))`` averaged over
-    channels and positions. ``ssim(a, a) == 1``."""
-    # TODO
+    Local means, variances and covariance come from a ``window × window`` Gaussian filter of
+    width ``sigma`` applied per channel with no padding (valid convolution); the SSIM map is
+    ``(2 μ_a μ_b + c1)(2 cov + c2) / ((μ_a² + μ_b² + c1)(σ_a² + σ_b² + c2))`` with
+    ``c1 = 0.01²``, ``c2 = 0.03²`` for dynamic range 1 (eq. 15), averaged over channels and
+    positions.
+
+    Args:
+        a, b: ``(B, C, H, W)`` images in ``[-1, 1]``.
+        window: filter side (7).
+        sigma: Gaussian width (1.5).
+    Returns:
+        ``(B,)`` mean SSIM per image; ``ssim(a, a) = 1``.
+    Pitfalls:
+        ``groups=C`` (per-channel filtering) and no padding; ``test_metrics`` requires
+        ``ssim(a, a) = 1`` to 1e-4 and ``ssim(noisy, a) > ssim(-a, a)``.
+    """
+    # TODO — Problem (evaluation), §6, 2 points. Steps:
+    #   1. Map both to ``[0, 1]``; build ``w = _gaussian_window(window, sigma)`` expanded to ``(C, 1, k, k)``.
+    #   2. ``mu_a, mu_b = conv2d(a, w, groups=C), conv2d(b, w, groups=C)``.
+    #   3. ``var_a = conv2d(a·a, w) - mu_a²``, ``var_b`` likewise, ``cov = conv2d(a·b, w) - mu_a mu_b``.
+    #   4. Form the SSIM map with ``c1 = 0.01²``, ``c2 = 0.03²`` and return ``s.flatten(1).mean(1)``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "metrics or psnr_exact or frechet or sample_sheet or ema_warmup"
     raise NotImplementedError
 
 
@@ -606,10 +1162,29 @@ def pixel_features(images: torch.Tensor, pool: int = 8) -> torch.Tensor:
 
 
 def frechet_distance(feats_a: torch.Tensor, feats_b: torch.Tensor) -> float:
-    """Fréchet distance between Gaussians fitted to two feature sets:
-    ``|μ_a - μ_b|² + Tr(Σ_a + Σ_b - 2 (Σ_a Σ_b)^{1/2})``. The matrix square root is computed
-    through the eigendecomposition of the symmetric product ``Σ_a^{1/2} Σ_b Σ_a^{1/2}``."""
-    # TODO
+    """Fréchet distance between Gaussians fitted to two feature sets (the FID formula, eq. 16).
+
+    ``d² = |μ_a - μ_b|² + Tr(Σ_a + Σ_b - 2 (Σ_a Σ_b)^{1/2})``. The matrix square root of the
+    non-symmetric product is computed as the square root of the symmetric, PSD matrix
+    ``Σ_a^{1/2} Σ_b Σ_a^{1/2}``, which has the same trace, through its eigendecomposition.
+
+    Args:
+        feats_a: ``(N_a, D)`` features of set A (here :func:`pixel_features`, ``D = 192``).
+        feats_b: ``(N_b, D)`` features of set B.
+    Returns:
+        a Python float, the squared Fréchet distance.
+    Pitfalls:
+        Clamp eigenvalues at 0 before the square root (round-off makes tiny negatives).
+        ``test_frechet_distance_sees_covariance`` has equal means and diagonal covariances,
+        where the answer is exactly ``Σ_i (σ_{a,i} - σ_{b,i})²``; ``test_metrics`` wants ``< 1e-6``
+        for a set against itself.
+    """
+    # TODO — Problem (evaluation), §6, 2 points. Steps:
+    #   1. Cast both to float64; ``mu = mean(0)``; ``Σ = torch.cov(feats.T)``.
+    #   2. ``sqrtm(M) = V diag(clamp(λ, 0)^{1/2}) Vᵀ`` from ``torch.linalg.eigh(M)``.
+    #   3. ``sa = sqrtm(Σ_a)``; ``inner = sqrtm(sa Σ_b sa)``.
+    #   4. Return ``float(|mu_a - mu_b|² + trace(Σ_a + Σ_b - 2 inner))``.
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "metrics or psnr_exact or frechet or sample_sheet or ema_warmup"
     raise NotImplementedError
 
 

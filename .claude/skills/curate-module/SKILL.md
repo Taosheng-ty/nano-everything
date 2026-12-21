@@ -57,7 +57,8 @@ Do the steps in this order; each later step depends on the earlier one being fin
    `modules/NN_<track>/handout.pdf`. Render two pages (a Problem page, the Appendix A table)
    with pymupdf and look at them.
 7. **Gate**: `python scripts/check_module.py NN_<track> --tests` must exit 0. Then read your
-   own written-problem answers once more with a calculator.
+   own written-problem answers once more with a calculator, and fetch every reference's
+   arXiv page to confirm it is the paper you meant.
 8. **Commit** on the module's branch with a message listing what changed and the gate output.
 
 ## The handout recipe (what README.md IS, in order)
@@ -129,6 +130,22 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | Host paths (`/mnt/nvme`, `/home/…`) in prose or code | `data/<track>/…` and `$NANO_DATA` only |
 | Changing a test to make the skeleton "fail better" | Tests are the grader; they do not change in a curation pass |
 | Problem title without points or with points only in the body | `**Problem (name): Title (N + M points)**` on the first line |
+| Appendix A verdict "DIVERGENT" or any word other than SAME / SIMPLIFIED / OMITTED | Classify as SIMPLIFIED or OMITTED and state the divergence in words inside the cell |
+| Reference list written from memory | For every entry fetch `arxiv.org/abs/<id>` (WebFetch) during curation and fix title / first author / year; entries without an arXiv id point at a real public page |
+| Real-system constants (layers, d_model, context, FLOP/s) quoted from memory | Verify against the paper or public config with WebFetch; state every constant inside the Problem box as a given either way |
+| A parameter count or other "fact" inherited from the old handout | Recompute from the checkpoint or `train.py` defaults before repeating it (Module 5's "15M" was 25.6M) |
+| A wrapped formula whose continuation line starts with `- x` | Markdown reads it as a list item and the math breaks in the PDF; rewrap so no line starts with `- ` unless it is a bullet |
+| A bracketed integer list in prose (`[16, 24, 24]`) | Put it in backticks; the gate counts bracketed numbers outside code as `[n]` citations |
+| Interface methods that `raise NotImplementedError` in the reference | Leave them; the gate treats them as interfaces, not stubs (or use `abc.abstractmethod`) |
+| A blockquote line that starts with `(i)`, `(ii)`, `(iii)` | pandoc makes it a roman-numeral list item and relabels the lettered parts in the PDF; reflow so the line starts with a word (the gate fails on `^> *(i…)`) |
+| A `-k` term that is a prefix of another test's name (`denoise` ⊂ `denoiser`, `key_mask` ⊂ `layout_and_key_mask`) | The filter silently grades another Problem's tests; check every filter with `--collect-only -q` and use longer terms; the gate fails on leaks between Problems (a test named by the same term in both filters is a deliberate share and passes) |
+| An Appendix A verdict other than SAME / SIMPLIFIED / OMITTED (`DIVERGENT`) | Use SIMPLIFIED or OMITTED and state the divergence in words in the cell; the gate fails on the word DIVERGENT |
+| `π0` / `π` in prose | Leave it; `build_pdfs.py` moves prose Greek into math mode because DejaVu Serif's π prints like Cyrillic п |
+| A `\|` inside a code span in a table cell | Keep it (GitHub needs it); `build_pdfs.py` drops the escape for pandoc, which splits cells correctly on a bare `|` in backticks |
+| A wrapped inline-math line that starts with `- \cos …` | Markdown makes it a list item; reflow so no line starts with `- \cmd` (the gate fails on it outside `$$` blocks) |
+| A null glyph (�) in the PDF: `π0.5`, `\setminus`, `≪`, `≫` | `build_pdfs.py` handles these four; the gate fails on any U+0000 in handout.pdf and names the page — find the symbol there and add a rule to `build_pdfs.py`, not a workaround in the handout |
+| A Try-it episode from a sampler (flow, CEM, diffusion) quoted without a device | CPU and CUDA generator streams differ even with the same seed; argmax policies match, samplers do not — name the device, or paste both |
+| A real-system fact remembered from a paper ("Table 1", "Algorithm 4", "max_ep_len 4096", "ViT ≈ 600M") | Reviewers found one wrong pointer or constant per module; open the paper section / repo file with WebFetch and quote the number it actually gives |
 
 ## Parallel curation (several modules at once)
 

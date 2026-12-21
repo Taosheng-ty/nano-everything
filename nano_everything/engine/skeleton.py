@@ -1,13 +1,13 @@
 """A minimal LLM inference engine built on top of the base ``TransformerLM`` (``nano_everything/core/modules.py``).
 
-SKELETON for ``modules/01_engine/README.md`` — fill in every ``raise NotImplementedError``.
-The docstrings are the spec; ``modules/01_engine/test_engine.py`` is the grader:
-
-    python test_with_impl.py mine --engine skeleton modules/01_engine/test_engine.py
-
+SKELETON for ``modules/01_engine/README.md``: fill in every ``raise NotImplementedError``.
+Each stub's docstring is the spec (arguments, shapes, return value, pitfalls) and its
+``# TODO`` block lists the steps the reference takes and the grader that scores it;
+``python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py`` runs
+everything (``mine`` instead of ``reference`` swaps in your own ``modules.py`` as the model).
 Solution: ``engine/reference.py`` (resist peeking until a section passes).
 
-Sections: Every idea here is lifted from
+Every idea here is lifted from
 vLLM / SGLang, simplified to pure PyTorch (plus one optional Triton kernel) so the
 *algorithms* stay visible:
 
@@ -34,12 +34,15 @@ The engine never calls ``TransformerLM.forward``. It re-implements the forward o
 
 from __future__ import annotations
 
+import copy  # noqa: F401
+import heapq  # noqa: F401
 import math
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from enum import Enum
 
 import torch
+from einops import rearrange  # noqa: F401
 
 # --------------------------------------------------------------------------- #
 # §1  Static (pre-allocated) KV cache
@@ -67,15 +70,54 @@ class StaticLayerKVCache:
         self.seq_len = 0
 
     def update(self, k: torch.Tensor, v: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # TODO
+        """Write ``T_new`` new positions at the cursor and return views of the valid prefix.
+
+        The buffer is allocated once in ``__init__``; ``update`` never allocates or copies the
+        old prefix (unlike ``torch.cat``), which is what gives every decode step the same
+        addresses (§10 relies on it).
+
+        Args:
+            k: ``(B, H, T_new, d_head)`` keys of the new positions (RoPE already applied).
+            v: ``(B, H, T_new, d_head)`` values of the new positions.
+        Returns:
+            ``(k_view, v_view)``, each ``(B, H, seq_len, d_head)`` and a *view* of ``self.k`` /
+            ``self.v`` (same ``data_ptr``), covering positions ``[0, seq_len)`` after the write.
+        Pitfalls:
+            Return slices, not clones: ``test_static_cache_cursor_rollback_and_overflow`` compares
+            ``data_ptr``. Check the overflow *before* writing anything.
+        """
+        # TODO — Problem (static_cache), §1, 2 points. Steps:
+        #   1. ``t_new = k.shape[-2]``; raise ``ValueError`` if ``seq_len + t_new > max_len``.
+        #   2. Copy ``k`` and ``v`` into ``self.k[:, :, seq_len:seq_len + t_new]`` and the same slice of ``self.v``.
+        #   3. Advance ``self.seq_len`` by ``t_new``.
+        #   4. Return ``self.k[:, :, :seq_len], self.v[:, :, :seq_len]``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "static_cache"
         raise NotImplementedError
 
     def rollback(self, n: int) -> None:
-        # TODO
+        """Move the cursor back ``n`` positions (speculative rollback, §7); the data stays in place.
+
+        Args:
+            n: number of trailing positions to forget (``n > seq_len`` clamps to 0).
+        Returns:
+            ``None``; ``self.seq_len`` is decremented.
+        """
+        # TODO — Problem (static_cache), §1, 2 points. Steps:
+        #   1. ``self.seq_len = max(0, self.seq_len - n)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "static_cache"
         raise NotImplementedError
 
     def reset(self) -> None:
-        # TODO
+        """Forget everything: cursor to 0, buffers untouched (they are reused by the next request).
+
+        Args:
+            none.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (static_cache), §1, 2 points. Steps:
+        #   1. ``self.seq_len = 0``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "static_cache"
         raise NotImplementedError
 
 
@@ -98,11 +140,29 @@ class StaticKVCache:
         return self.layers[0].seq_len
 
     def reset(self) -> None:
-        # TODO
+        """Reset every layer's cursor to 0.
+
+        Args:
+            none.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (static_cache), §1, 2 points. Steps:
+        #   1. Call ``reset()`` on each entry of ``self.layers``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "static_cache"
         raise NotImplementedError
 
     def rollback(self, n: int) -> None:
-        # TODO
+        """Roll every layer back by ``n`` positions (all layers share one cursor value).
+
+        Args:
+            n: positions to forget.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (static_cache), §1, 2 points. Steps:
+        #   1. Call ``rollback(n)`` on each entry of ``self.layers``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "static_cache"
         raise NotImplementedError
 
 
@@ -159,16 +219,67 @@ class KVPool:
             self.v[layer].view(self.num_slots, self.num_heads, self.d_head)
 
     def _quantize(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # x: (T, H, d) → per (t, h) scale; keep the scale strictly positive.
-        # TODO
+        """Per-(token, head) dynamic FP8 quantisation: ``x ≈ fp8(x / s) * s`` with ``s = amax / 448`` (§11).
+
+        Args:
+            x: ``(T, H, d_head)`` fp32 keys or values of the tokens being written.
+        Returns:
+            ``(x_q, scale)``: ``x_q`` is ``(T, H, d_head)`` in ``torch.float8_e4m3fn``, ``scale`` is
+            ``(T, H)`` fp32 with ``x ≈ x_q.float() * scale[..., None]``.
+        Pitfalls:
+            One scale per (token, head), not per tensor: ``test_fp8_pool_roundtrip_and_memory``
+            asks for a mean relative error under 8 % on rows scaled by 3.
+        """
+        # TODO — Problem (fp8_kv), §11, 2 points. Steps:
+        #   1. ``amax = x.abs().amax(dim=-1).clamp_min(1e-12)`` so an all-zero row does not divide by 0.
+        #   2. ``scale = amax / FP8_MAX`` (``FP8_MAX = 448``, the largest finite e4m3 value).
+        #   3. Return ``(x / scale[..., None]).to(torch.float8_e4m3fn), scale``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "fp8"
         raise NotImplementedError
 
     def write(self, layer: int, k: torch.Tensor, v: torch.Tensor, slots: torch.Tensor) -> None:
-        # TODO
+        """Scatter the new tokens' K/V into the pool at the given slots (one row per token).
+
+        Args:
+            layer: layer index into the first axis of ``self.k`` / ``self.v``.
+            k: ``(T, H, d_head)`` keys (RoPE applied) of the ``T`` scheduled tokens.
+            v: ``(T, H, d_head)`` values.
+            slots: ``(T,)`` long, ``slot = block_id * block_size + offset`` (the ``slot_mapping`` of §3).
+        Returns:
+            ``None``; rows of ``layer_flat(layer)`` at ``slots`` are overwritten.
+        Pitfalls:
+            Index the flat ``(num_slots, …)`` view, not the ``(blocks, block_size, …)`` tensor:
+            ``test_pool_write_gather_roundtrip`` writes through a permuted block table.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``kf, vf = self.layer_flat(layer)`` (``(num_slots, H, d)`` views of the pool).
+        #   2. If ``self.is_fp8``: ``_quantize`` ``k.float()`` and ``v.float()``, store the fp8 rows in ``kf[slots]`` / ``vf[slots]`` and the scales in ``self.k_scale[layer][slots]`` / ``self.v_scale[layer][slots]``.
+        #   3. Otherwise ``kf[slots] = k.to(self.kv_dtype)`` and the same for ``v``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def gather(self, layer: int, block_table: list[int], context_len: int) -> tuple[torch.Tensor, torch.Tensor]:
-        # TODO
+        """Read back the first ``context_len`` positions of one sequence as contiguous tensors.
+
+        The naive attention of §3 calls this once per layer per sequence; the fused kernels of
+        §9 / §13 never do (they read the blocks in place).
+
+        Args:
+            layer: layer index.
+            block_table: list of physical block ids for logical blocks ``0, 1, 2, …`` of the sequence.
+            context_len: number of leading positions to return.
+        Returns:
+            ``(k, v)``, each ``(context_len, H, d_head)`` in ``self.dtype`` (dequantised when fp8).
+        Pitfalls:
+            Only index the blocks the context needs; a table longer than ``nblk`` is normal after
+            ``append_slots`` has reserved room for drafts.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``nblk = ceil(context_len / block_size)``; ``idx`` = the first ``nblk`` table entries as a long tensor on ``self.device``.
+        #   2. ``k = self.k[layer][idx].reshape(-1, H, d)[:context_len]`` and the same for ``v``.
+        #   3. If ``self.is_fp8``: rebuild the slot ids ``(idx[:, None] * block_size + arange(block_size)).reshape(-1)[:context_len]``, multiply ``k.float()`` / ``v.float()`` by the matching ``k_scale`` / ``v_scale`` rows (broadcast over ``d``), cast to ``self.dtype``.
+        #   4. Return ``(k, v)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def bytes_per_token(self) -> int:
@@ -189,12 +300,25 @@ class Block:
 
 
 def compute_block_hash(parent_hash: int | None, token_ids: list[int], salt: int = 0) -> int:
-    """Chained content hash: identifies the whole prefix ending at this block, not just its tokens.
+    """Chained content hash of one full block: identifies the whole prefix ending at this block (§6).
 
-    vLLM folds extra context into the hash (LoRA id, multimodal hashes, a per-process salt)
-    because anything that changes K/V must change the key; ``salt`` stands in for that.
+    ``h_b = hash(h_{b-1}, tokens_b, salt)`` with ``h_{-1} = None``. The parent hash is what
+    makes the same 16 tokens after two different prefixes two different keys (their K/V differ);
+    ``salt`` stands in for everything else vLLM folds in (LoRA id, multimodal hashes, a process salt).
+
+    Args:
+        parent_hash: hash of the previous block of the same sequence, or ``None`` for block 0.
+        token_ids: the ``block_size`` token ids stored in this block.
+        salt: an integer mixed into every hash of this block manager.
+    Returns:
+        an ``int`` usable as a ``dict`` key.
+    Pitfalls:
+        Lists are unhashable: convert to a tuple. ``test_chained_hash_distinguishes_same_block_after_different_prefixes``
+        checks that the parent and the salt both change the value and that equal inputs agree.
     """
-    # TODO
+    # TODO — Problem (prefix_cache), §6, 4 points. Steps:
+    #   1. Return ``hash((parent_hash, tuple(token_ids), salt))``.
+    # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "shared_prefix or identical_prompt or decode_outputs or chained_hash or same_block or lru_eviction or caching_disabled"
     raise NotImplementedError
 
 
@@ -262,54 +386,200 @@ class BlockManager:
         return math.ceil(num_tokens / self.block_size)
 
     def can_allocate(self, seq: Sequence) -> bool:
-        # TODO
+        """Can a fresh (table-less) sequence get blocks for *all* of its tokens right now?
+
+        Args:
+            seq: a WAITING sequence; ``seq.num_tokens`` counts prompt plus any generated tokens
+                (a preempted sequence re-prefills its outputs too).
+        Returns:
+            ``True`` iff ``blocks_needed(seq.num_tokens) <= num_free``.
+        Pitfalls:
+            Conservative on purpose: prefix hits are not deducted, so admission never depends on
+            the cache contents (``test_block_manager_allocate_and_free`` rejects a 7-block prompt in a 6-block pool).
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. Compare ``self.blocks_needed(seq.num_tokens)`` with ``self.num_free``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     # -- low level ------------------------------------------------------- #
     def _alloc_block(self) -> Block:
-        # TODO
+        """Take the least-recently-freed block out of the free queue, evicting its cached hash if any.
+
+        Args:
+            none.
+        Returns:
+            the :class:`Block` with ``ref_count = 1``, ``hash = None``, ``token_ids = []``.
+        Pitfalls:
+            Only delete the ``cached`` entry when it still points at this block (a newer copy of
+            the same prefix may own the key). ``test_lru_eviction_order_and_refcount_protection``
+            counts ``num_evictions`` exactly and expects the error when the pool is exhausted.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. If ``free_queue`` is empty raise ``RuntimeError("out of KV blocks")``.
+        #   2. ``bid, _ = self.free_queue.popitem(last=False)`` (front = oldest freed = LRU).
+        #   3. If ``blk.hash is not None`` and ``self.cached.get(blk.hash) == bid``: delete the ``cached`` entry and ``self.num_evictions += 1``; either way clear ``blk.hash``.
+        #   4. Clear ``blk.token_ids``, set ``blk.ref_count = 1`` and return ``blk``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def _free_block(self, blk: Block) -> None:
-        # TODO
+        """Drop one reference; a block that reaches zero goes to the *back* of the free queue, still cached.
+
+        Args:
+            blk: a block currently referenced by a sequence.
+        Returns:
+            ``None``.
+        Pitfalls:
+            Do not clear the hash here: an idle block must still be found by ``allocate``
+            (``test_lru_eviction_order_and_refcount_protection`` replays a freed prompt and expects hits).
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``blk.ref_count -= 1`` (assert it stays ≥ 0).
+        #   2. If it is now 0, ``self.free_queue[blk.block_id] = None`` (most recently freed = last to be evicted); keep ``hash`` and ``token_ids``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def _touch(self, blk: Block) -> None:
-        """Take a cached-but-idle block back into use."""
-        # TODO
+        """Take a cached block back into use: out of the free queue if idle, one more reference (§6).
+
+        Args:
+            blk: a block found through ``self.cached``.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (prefix_cache), §6, 4 points. Steps:
+        #   1. If ``blk.ref_count == 0``: ``del self.free_queue[blk.block_id]``.
+        #   2. ``blk.ref_count += 1``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "shared_prefix or identical_prompt or decode_outputs or chained_hash or same_block or lru_eviction or caching_disabled"
         raise NotImplementedError
 
     # -- prefill --------------------------------------------------------- #
     def allocate(self, seq: Sequence) -> int:
-        # TODO
+        """Give a fresh sequence its block table, reusing cached full blocks of its prefix when enabled.
+
+        Args:
+            seq: a WAITING sequence with an empty ``block_table``.
+        Returns:
+            the number of prompt tokens served from the cache (a multiple of ``block_size``);
+            also stored in ``seq.num_cached_tokens`` and ``seq.num_computed_tokens``.
+        Pitfalls:
+            Hits are taken before fresh blocks are allocated, so the popped last block can be handed
+            straight back by ``_alloc_block`` (``test_lru_eviction_order_and_refcount_protection``
+            expects the replayed prompt to get its own old blocks). ``test_shared_prefix_hits_full_blocks_only``:
+            a partial block never hits.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``n_full = seq.num_tokens // block_size``; ``hits = []``; ``parent = None``.
+        #   2. §6, if ``enable_prefix_caching``: for each full block ``b`` compute ``h = compute_block_hash(parent, tokens_b, self.salt)``; look it up in ``self.cached``; stop at the first miss or when the stored ``token_ids`` differ; otherwise append the block to ``hits`` and set ``parent = h``.
+        #   3. If every token hit (``len(hits) * block_size == seq.num_tokens``) pop the last hit so at least one token is computed (its logits are needed); do not touch it, it stays idle in the free queue.
+        #   4. ``_touch`` each hit and append its id to ``seq.block_table``.
+        #   5. Allocate ``blocks_needed(seq.num_tokens) - len(hits)`` fresh blocks with ``_alloc_block`` and append them.
+        #   6. Set ``seq.num_cached_tokens = seq.num_computed_tokens = len(hits) * block_size`` and return it.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     # -- decode ---------------------------------------------------------- #
     def blocks_needed_for(self, seq: Sequence, num_new_tokens: int) -> int:
-        """Extra blocks needed so the table covers positions up to ``num_computed + num_new - 1``."""
-        # TODO
+        """How many *extra* blocks the table needs so positions up to ``num_computed + n - 1`` exist.
+
+        Args:
+            seq: a RUNNING sequence.
+            num_new_tokens: tokens about to be computed this step (1 in decode, more for a chunk or drafts).
+        Returns:
+            ``max(0, blocks_needed(num_computed_tokens + num_new_tokens) - len(block_table))``.
+        Pitfalls:
+            Count from ``num_computed_tokens``, not ``num_tokens``: in decode the newest token is
+            known but not yet placed (``test_block_manager_allocate_and_free`` pins the boundary cases).
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``need = self.blocks_needed(seq.num_computed_tokens + num_new_tokens)``.
+        #   2. Return ``max(0, need - len(seq.block_table))``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def can_append_slots(self, seq: Sequence, num_new_tokens: int) -> bool:
-        # TODO
+        """Whether the extra blocks ``blocks_needed_for(seq, n)`` are free right now.
+
+        Args:
+            seq: a RUNNING sequence.
+            num_new_tokens: tokens to be scheduled for it.
+        Returns:
+            ``True`` iff ``blocks_needed_for(seq, num_new_tokens) <= num_free``.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. Compare ``self.blocks_needed_for(seq, num_new_tokens)`` with ``self.num_free``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def append_slots(self, seq: Sequence, num_new_tokens: int) -> None:
-        # TODO
+        """Grow the block table so the next ``n`` positions have a home.
+
+        Args:
+            seq: a RUNNING sequence.
+            num_new_tokens: tokens about to be computed.
+        Returns:
+            ``None``; ``seq.block_table`` gains ``blocks_needed_for(seq, num_new_tokens)`` fresh ids.
+        Pitfalls:
+            Call ``can_append_slots`` first (the scheduler does); ``_alloc_block`` raises on an empty pool.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. For each of ``self.blocks_needed_for(seq, num_new_tokens)`` blocks: ``seq.block_table.append(self._alloc_block().block_id)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def cache_full_blocks(self, seq: Sequence) -> None:
-        # TODO
+        """Register every newly completed block of ``seq`` in the prefix cache, prompt and decode output alike (§6).
+
+        Args:
+            seq: a sequence whose ``num_computed_tokens`` was just advanced.
+        Returns:
+            ``None``; ``blocks[b].hash / token_ids`` and ``self.cached`` are updated for full, unhashed blocks.
+        Pitfalls:
+            Partial blocks are never hashed (``test_shared_prefix_hits_full_blocks_only``); a block that
+            hit during ``allocate`` already has its hash and must keep it. Decode output counts:
+            ``test_decode_outputs_become_cacheable`` replays prompt + answer and expects 3 full-block hits.
+        """
+        # TODO — Problem (prefix_cache), §6, 4 points. Steps:
+        #   1. Return immediately when ``enable_prefix_caching`` is off.
+        #   2. ``n_full = seq.num_computed_tokens // block_size``; ``parent = None``.
+        #   3. For ``b`` in ``range(n_full)``: ``blk = blocks[block_table[b]]``; if ``blk.hash is None`` store ``blk.token_ids = token_ids[b*bs:(b+1)*bs]``, ``blk.hash = compute_block_hash(parent, blk.token_ids, salt)`` and ``self.cached[blk.hash] = blk.block_id``.
+        #   4. ``parent = blk.hash`` (chain through already-hashed blocks too).
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "shared_prefix or identical_prompt or decode_outputs or chained_hash or same_block or lru_eviction or caching_disabled"
         raise NotImplementedError
 
     def free(self, seq: Sequence) -> None:
-        # TODO
+        """Release every block of a finished or preempted sequence, tail first.
+
+        Args:
+            seq: the sequence giving up its blocks.
+        Returns:
+            ``None``; ``seq.block_table`` becomes ``[]``.
+        Pitfalls:
+            Reverse order is graded: ``test_lru_eviction_order_and_refcount_protection`` expects the
+            tail block of the least-recently-freed sequence to be evicted first.
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``_free_block`` each block of ``reversed(seq.block_table)`` (the deepest block becomes the oldest idle one, so it is evicted before its prefix).
+        #   2. ``seq.block_table = []``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
     def trim(self, seq: Sequence) -> None:
-        """Drop trailing blocks past ``blocks_needed(seq.num_tokens)``, tail first, via ``_free_block``
-        (speculative rollback, §7). A no-op when the table already fits."""
-        # TODO
+        """Drop trailing blocks the (shortened) sequence no longer covers: the block-table half of rollback (§7).
+
+        Args:
+            seq: a sequence whose ``token_ids`` was just cut back after draft verification.
+        Returns:
+            ``None``; the table shrinks to ``blocks_needed(seq.num_tokens)`` entries.
+        Pitfalls:
+            Idempotent and a no-op when the table already fits; pop from the tail so the free-queue
+            order matches ``free`` (``test_block_manager_trim_releases_uncovered_blocks``).
+        """
+        # TODO — Problem (paged_kv), §2, 3 points. Steps:
+        #   1. ``keep = self.blocks_needed(seq.num_tokens)``.
+        #   2. While ``len(seq.block_table) > keep``: ``self._free_block(self.blocks[seq.block_table.pop()])``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "pool_write or block_manager_allocate or block_manager_trim"
         raise NotImplementedError
 
 
@@ -432,7 +702,22 @@ class NgramProposer:
         self.n, self.k = n, k
 
     def propose(self, token_ids: list[int]) -> list[int]:
-        # TODO
+        """Draft up to ``k`` tokens by n-gram lookup: find the latest earlier occurrence of the last ``n`` tokens and copy what followed.
+
+        Args:
+            token_ids: the sequence so far (prompt plus generated), length ``T``.
+        Returns:
+            a list of 0 to ``k`` token ids (``[]`` when ``T <= n`` or there is no earlier match).
+        Pitfalls:
+            The most recent match wins and the returned run may be shorter than ``k`` when it
+            reaches the end of the sequence (``test_ngram_proposer``).
+        """
+        # TODO — Problem (speculative), §7, 3 points. Steps:
+        #   1. Return ``[]`` if ``len(token_ids) <= self.n``.
+        #   2. ``tail = token_ids[-n:]``; scan ``start`` from ``len(token_ids) - n - 1`` down to 0.
+        #   3. At the first ``start`` with ``token_ids[start:start + n] == tail`` return ``token_ids[start + n : start + n + k]``.
+        #   4. Return ``[]`` if nothing matched.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "ngram or speculative"
         raise NotImplementedError
 
     def propose_with_probs(self, token_ids: list[int], params: SamplingParams,
@@ -462,28 +747,59 @@ class DraftModelProposer:
     @torch.no_grad()
     def propose_with_probs(self, token_ids: list[int], params: SamplingParams,
                            generator: torch.Generator | None = None) -> tuple[list[int], torch.Tensor | None]:
-        # TODO
+        """Run the draft ``TransformerLM`` ``k`` times autoregressively and return its tokens and distributions (§14).
+
+        Args:
+            token_ids: the target sequence so far.
+            params: the request's :class:`SamplingParams` (its ``temperature`` is used; top-p is not).
+            generator: ``torch.Generator`` for the draft's samples, or ``None``.
+        Returns:
+            ``(tokens, probs)``: ``k`` token ids and a ``(k, V)`` tensor of the draft distributions
+            they were sampled from, or ``None`` for ``probs`` when ``temperature <= 0`` (greedy drafts).
+        Pitfalls:
+            No top-p on the draft: any proposal distribution is valid as long as verification sees
+            the same one (``test_draft_model_proposer`` checks that ``probs`` rows sum to 1 and give the
+            sampled token positive mass).
+        """
+        # TODO — Problem (rejection_sampling), §14, 3 points. Steps:
+        #   1. ``ids = list(token_ids)``; for each of ``k`` rounds run the draft on ``ids[-context_length:]`` (under ``no_grad``) and take the last logits row.
+        #   2. If ``params.temperature <= 0``: ``t = argmax``.
+        #   3. Else ``q = softmax(logits.float() / temperature)``, ``t = multinomial(q, 1, generator)``, keep ``q``.
+        #   4. Append ``t`` to both ``tokens`` and ``ids``.
+        #   5. Return ``(tokens, stack(qs))`` or ``(tokens, None)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "rejection or draft_model or sampled_speculation"
         raise NotImplementedError
 
 
 def rejection_sample_verify(target_probs: torch.Tensor, draft_tokens: list[int],
                             draft_probs: torch.Tensor | None,
                             generator: torch.Generator | None = None) -> list[int]:
-    """§14 Speculative sampling (Leviathan et al. 2023, Alg. 1; Chen et al. 2023).
+    """Speculative sampling (Leviathan et al. 2023, Alg. 1): accept drafts so the output is distributed exactly as the target (§14).
 
-    ``target_probs: (k+1, V)`` — the target model's *sampling* distribution at each draft
-    position (temperature and top-p already applied) plus the bonus position.
-    ``draft_tokens``: the ``k`` proposed ids. ``draft_probs: (k, V)`` or ``None`` (point mass).
+    For draft position ``j`` with token ``x``, target ``p = target_probs[j]`` and draft ``q``:
+    accept with probability ``min(1, p[x] / q[x])``; on rejection sample from the residual
+    ``(p − q)⁺ / Σ(p − q)⁺`` and stop. If all ``k`` drafts are accepted, sample the bonus token
+    from ``target_probs[k]``. A deterministic draft (``draft_probs is None``) is a point mass at ``x``.
 
-    For j = 0..k-1 with x = draft_tokens[j], p = target_probs[j], q = draft_probs[j]:
-      * accept x with probability ``min(1, p[x] / q[x])`` (draw ``r ~ U[0,1)`` from
-        ``generator``; accept iff ``r * q[x] < p[x]``);
-      * on rejection, sample from the residual ``norm(max(p - q, 0))`` and STOP.
-    If every draft is accepted, sample the bonus token from ``target_probs[k]``.
-    Returns the new tokens (accepted drafts + one freshly sampled). The output sequence is
-    distributed exactly as if sampled token-by-token from the target.
+    Args:
+        target_probs: ``(k + 1, V)`` the target's *sampling* distributions (temperature and top-p applied) at the ``k`` draft positions plus the bonus position.
+        draft_tokens: the ``k`` proposed token ids.
+        draft_probs: ``(k, V)`` draft distributions, or ``None`` for a point-mass draft.
+        generator: ``torch.Generator`` for the uniform draws and the residual samples.
+    Returns:
+        a list of 1 to ``k + 1`` token ids: the accepted drafts followed by one freshly sampled token.
+    Pitfalls:
+        Compare ``r * q_x < p[x]`` rather than dividing (``q_x`` can be 0 for a token the draft
+        could not have produced); ``test_rejection_sampling_preserves_target_distribution`` measures
+        the total-variation distance of the first two output positions over 12,000 trials.
     """
-    # TODO
+    # TODO — Problem (rejection_sampling), §14, 3 points. Steps:
+    #   1. For ``j, x`` in ``enumerate(draft_tokens)``: ``p = target_probs[j]``; ``q_x = draft_probs[j][x]`` or ``1.0`` for a point mass.
+    #   2. Draw ``r ~ U[0, 1)`` from ``generator``; if ``r * q_x < p[x]`` accept: append ``x`` and continue.
+    #   3. Otherwise build the residual: ``q`` = the draft row, or a one-hot at ``x`` for a point mass; ``residual = (p - q).clamp_min(0)``; normalise it (fall back to ``p`` if it sums to 0).
+    #   4. Append ``multinomial(residual, 1, generator)`` and return.
+    #   5. All accepted: append ``multinomial(target_probs[k], 1, generator)`` and return.
+    # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "rejection or draft_model or sampled_speculation"
     raise NotImplementedError
 
 
@@ -513,16 +829,20 @@ class Scheduler:
          same as vLLM).
       Return a :class:`ScheduledBatch`; may be empty.
 
-    ``postprocess(batch, logits)`` spec: ``logits[i]`` is ``(num_scheduled[i], V)``.
-      * ``num_computed_tokens += num_scheduled``; ``cache_full_blocks``.
-      * A sequence still in prefill (``num_computed < num_prompt``) gets no token.
+    ``postprocess(batch, logits, generator)`` spec: ``logits[i]`` is ``(num_scheduled[i], V)``.
+      * ``num_computed_tokens += num_scheduled``.
+      * A sequence whose known tokens are not all computed yet (``num_computed < num_tokens``:
+        a pending prefill chunk, or a preempted sequence re-prefilling its outputs) gets no
+        token; ``cache_full_blocks`` and move on.
       * Otherwise sample from the last row. With drafts, verify first: §7 greedy — accept
         the longest prefix of drafts matching the argmax of the preceding row, then the
         bonus token is the argmax at the first mismatch; §14 sampled —
         :func:`rejection_sample_verify` on the target's sampling distributions. Either
         way: roll ``token_ids`` back to the accepted prefix, fix ``num_computed_tokens``,
         ``num_accepted_drafts += accepted``, ``trim`` the block table, append the fresh
-        token. An accepted draft equal to ``eos_id`` ends the sequence there.
+        token, and only then ``cache_full_blocks`` (a block hashed while it still held
+        rejected drafts would be served to a later request under the wrong tokens). An
+        accepted draft equal to ``eos_id`` ends the sequence there.
       * ``_finish(seq, reason)`` with ``finish_reason`` ``"eos"`` (the new token is
         ``eos_id``), ``"length"`` (``len(output_ids) >= max_new_tokens``) or
         ``"max_model_len"`` (``num_tokens`` reached the RoPE table); it frees the blocks
@@ -552,42 +872,112 @@ class Scheduler:
 
     # -- §5 ---------------------------------------------------------------- #
     def _preempt(self, seq: Sequence) -> None:
-        """§5: evict ``seq`` so its blocks can be reused; it recomputes everything on readmission.
+        """Evict ``seq`` (§5): free its blocks now, recompute everything on readmission.
 
-        Remove it from ``running``; ``bm.free`` its blocks; drop unverified drafts from
-        ``token_ids`` (``num_draft_tokens = 0``, ``draft_probs = None``);
-        ``num_computed_tokens = num_cached_tokens = 0``; status WAITING;
-        ``seq.num_preemptions += 1`` and ``self.num_preemptions += 1``;
-        ``waiting.appendleft(seq)`` so it is readmitted before requests that never ran.
-        Its generated tokens stay in ``token_ids`` and are recomputed as if prompt.
+        Args:
+            seq: a RUNNING sequence (the victim is always ``running[-1]``, the last admitted).
+        Returns:
+            ``None``.
+        Pitfalls:
+            Generated tokens stay in ``token_ids`` and are recomputed as prompt
+            (``test_preemption_puts_victim_at_front_of_waiting`` checks every counter and the queue position).
         """
-        # TODO
+        # TODO — Problem (preemption), §5, 2 points. Steps:
+        #   1. ``self.running.remove(seq)`` and ``self.bm.free(seq)``.
+        #   2. Drop unverified drafts: ``del seq.token_ids[num_tokens - num_draft_tokens:]``, ``num_draft_tokens = 0``, ``draft_probs = None``.
+        #   3. ``seq.num_computed_tokens = seq.num_cached_tokens = 0``; ``seq.status = SeqStatus.WAITING``.
+        #   4. ``seq.num_preemptions += 1`` and ``self.num_preemptions += 1``.
+        #   5. ``self.waiting.appendleft(seq)`` so it is readmitted before requests that never ran.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "preemption"
         raise NotImplementedError
 
     # -- §4 ---------------------------------------------------------------- #
     def schedule(self) -> ScheduledBatch:
-        # TODO
+        """Form this step's batch: running sequences first under a token budget, then FIFO admission (§4, §5, §7).
+
+        Args:
+            none (reads ``running``, ``waiting``, ``max_tokens_per_step``, ``max_num_seqs``, ``proposer``).
+        Returns:
+            a :class:`ScheduledBatch` (possibly empty) of ``(seq, n)`` pairs with ``Σ n <= max_tokens_per_step``.
+        Pitfalls:
+            Drafts are all-or-nothing against the budget (``test_speculative_draft_budget_rule``);
+            chunked prefill needs no extra code, ``n < remaining`` simply continues next step
+            (``test_chunked_prefill_matches_uncached`` expects 5 tokens per step).
+        """
+        # TODO — Problem (scheduler), §4, 3 points. Steps:
+        #   1. ``budget = max_tokens_per_step``. For each ``seq`` in a copy of ``running`` (stop when the budget is 0; skip sequences preempted earlier in this loop):
+        #   2. §7 / §14: if a proposer is set and ``seq.is_decode``, ``room = min(max_model_len - 1 - num_tokens, max_new_tokens - 1 - len(output_ids))``; if ``room > 0`` call ``proposer.propose_with_probs(token_ids, params, self.generator)``, cut to ``room``, extend ``token_ids``, set ``num_draft_tokens`` and ``draft_probs``.
+        #   3. ``n = min(num_tokens - num_computed_tokens, budget)``; if drafts exist and ``n < 1 + num_draft_tokens`` drop them again (``token_ids``, ``num_draft_tokens``, ``draft_probs``) and recompute ``n``.
+        #   4. §5: while ``not bm.can_append_slots(seq, n)``: ``_preempt(running[-1])``; stop if the victim was ``seq`` itself (then skip it).
+        #   5. ``bm.append_slots(seq, n)``; record ``(seq, n)``; ``budget -= n``.
+        #   6. While ``waiting`` is non-empty, ``len(running) < max_num_seqs`` and ``budget > 0``: peek at ``waiting[0]``; break if ``not bm.can_allocate`` (head-of-line blocking); else pop it, ``bm.allocate``, mark RUNNING, append to ``running``, ``n = min(num_tokens - num_computed_tokens, budget)``, record, ``budget -= n``.
+        #   7. Return ``ScheduledBatch(seqs, nums)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "single_request or mixed_lengths or eos_and or requests_join or max_num_seqs or token_budget or chunked"
         raise NotImplementedError
 
     # -- sampling ---------------------------------------------------------- #
     @staticmethod
     def target_probs(logits: torch.Tensor, params: SamplingParams) -> torch.Tensor:
-        """``logits: (..., V)`` → the sampling distribution: temperature, softmax, top-p
-        nucleus (keep the token that crosses the threshold), renormalise. Requires
-        ``temperature > 0``."""
-        # TODO
+        """The sampling distribution: temperature, softmax, inclusive top-p nucleus, renormalise (§4).
+
+        Args:
+            logits: ``(..., V)`` raw logits (any number of leading rows; §14 passes ``(k + 1, V)``).
+            params: ``temperature > 0`` and ``top_p`` in ``(0, 1]``.
+        Returns:
+            ``(..., V)`` probabilities summing to 1 per row, zero outside the nucleus.
+        Pitfalls:
+            Temperature before the nucleus and an inclusive cut:
+            ``test_target_probs_nucleus_is_inclusive_and_applied_after_temperature`` pins
+            ``log([0.5, 0.3, 0.2])`` at ``top_p = 0.6`` to ``[0.625, 0.375, 0]`` and to ``[1, 0, 0]`` at temperature 0.5.
+        """
+        # TODO — Problem (sampler), §4, 1 point. Steps:
+        #   1. ``probs = softmax(logits.float() / params.temperature, dim=-1)``.
+        #   2. If ``top_p < 1``: sort descending (``sp, si``); ``drop = (sp.cumsum(-1) - sp) >= top_p`` (the mass *before* a token already reaches ``top_p``, so the token that crosses the threshold is kept).
+        #   3. Zero the dropped entries, scatter back to vocabulary order with ``si``, divide by the row sum.
+        #   4. Return ``probs``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "sampling_with or target_probs"
         raise NotImplementedError
 
     @staticmethod
     def sample(logits: torch.Tensor, params: SamplingParams, generator: torch.Generator | None = None) -> int:
-        """``logits: (V,)`` → token id. Greedy when ``temperature <= 0``."""
-        # TODO
+        """One token from one logits row: ``argmax`` when greedy, else ``multinomial`` over :meth:`target_probs`.
+
+        Args:
+            logits: ``(V,)``.
+            params: ``temperature <= 0`` means greedy.
+            generator: ``torch.Generator`` for the multinomial draw, or ``None``.
+        Returns:
+            a Python ``int`` token id.
+        Pitfalls:
+            ``test_sampling_with_seed_is_reproducible_and_matches_reference_sampler`` draws 20 times at
+            ``top_p = 0.5`` from ``[10, 9, -50, -50]`` and expects token 0 every time.
+        """
+        # TODO — Problem (sampler), §4, 1 point. Steps:
+        #   1. If ``params.temperature <= 0`` return ``int(logits.argmax())``.
+        #   2. Else return ``int(torch.multinomial(Scheduler.target_probs(logits, params), 1, generator=generator))``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "sampling_with or target_probs"
         raise NotImplementedError
 
     def _new_tokens(self, seq: Sequence, lg: torch.Tensor, generator: torch.Generator | None) -> list[int]:
-        """Tokens to append this step: ``[accepted drafts..., one fresh token]`` (§7 / §14),
-        or just ``[sampled]`` when there were no drafts."""
-        # TODO
+        """Tokens to append to ``seq`` this step: ``[sampled]``, or ``[accepted drafts…, one fresh token]`` after verification (§7, §14).
+
+        Args:
+            seq: the sequence; its last ``seq.num_draft_tokens`` entries of ``token_ids`` are unverified.
+            lg: ``(num_scheduled, V)`` logits of the scheduled tokens; row ``j`` (counting from the first draft) predicts the token at ``base + j`` with ``base = num_tokens - num_draft_tokens``.
+            generator: ``torch.Generator`` or ``None``.
+        Returns:
+            a list of 1 to ``k + 1`` token ids.
+        Pitfalls:
+            The bonus token comes from the row *at* the first mismatch, not after it; with ``k``
+            drafts the logits have ``k + 1`` rows (``test_sampled_speculation_with_perfect_draft_accepts_everything``
+            pins the step count).
+        """
+        # TODO — Problem (scheduler), §4, 3 points. Steps:
+        #   1. ``k = seq.num_draft_tokens``; if 0 return ``[self.sample(lg[-1], seq.params, generator)]``.
+        #   2. ``base = num_tokens - k``; ``drafts = token_ids[base:]``.
+        #   3. Greedy (``temperature <= 0``): ``preds = lg.argmax(-1).tolist()``; accept while ``preds[accepted] == drafts[accepted]``; return ``drafts[:accepted] + [preds[accepted]]``.
+        #   4. Sampled: return ``rejection_sample_verify(self.target_probs(lg, seq.params), drafts, seq.draft_probs, generator)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "single_request or mixed_lengths or eos_and or requests_join or max_num_seqs or token_budget or chunked"
         raise NotImplementedError
 
     def _finish(self, seq: Sequence, reason: str) -> None:
@@ -598,7 +988,29 @@ class Scheduler:
 
     def postprocess(self, batch: ScheduledBatch, logits: list[torch.Tensor],
                     generator: torch.Generator | None = None) -> list[Sequence]:
-        # TODO
+        """Consume one step's logits: advance counters, verify drafts, sample, roll back, finish (§4, §7).
+
+        Args:
+            batch: the :class:`ScheduledBatch` that was run.
+            logits: one ``(num_scheduled[i], V)`` tensor per sequence, in batch order.
+            generator: ``torch.Generator`` or ``None`` for sampling.
+        Returns:
+            the list of sequences that finished this step.
+        Pitfalls:
+            Accepted drafts already have K/V in the pool, so ``num_computed_tokens`` lands on
+            ``base + kept`` and the fresh token is the one not yet fed (the decode invariant
+            ``num_computed == num_tokens - 1``). ``test_eos_and_max_model_len_stop`` reads
+            ``finish_reason``; ``test_speculative_respects_max_new_tokens_and_eos`` stops at an accepted eos.
+        """
+        # TODO — Problem (scheduler), §4, 3 points. Steps:
+        #   1. For each ``(seq, n, lg)``: ``seq.num_computed_tokens += n``.
+        #   2. If ``num_computed_tokens < num_tokens`` (prefill chunk still pending): ``bm.cache_full_blocks(seq)`` and continue, no token.
+        #   3. ``new = self._new_tokens(seq, lg, generator)``; if ``eos_id`` is in ``new`` cut everything after its first occurrence.
+        #   4. If ``seq.num_draft_tokens``: ``base = num_tokens - num_draft_tokens``, ``kept = len(new) - 1``; ``del token_ids[base + kept:]``; ``num_computed_tokens = base + kept``; ``num_accepted_drafts += kept``; clear ``num_draft_tokens`` / ``draft_probs``; ``bm.trim(seq)``.
+        #   5. Append ``new[-1]`` to ``token_ids``; ``bm.cache_full_blocks(seq)``.
+        #   6. ``_finish(seq, "eos")`` if the token is ``eos_id``, else ``"length"`` if ``len(output_ids) >= max_new_tokens``, else ``"max_model_len"`` if ``num_tokens >= max_model_len``; collect finished sequences.
+        #   7. Return them.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "single_request or mixed_lengths or eos_and or requests_join or max_num_seqs or token_budget or chunked"
         raise NotImplementedError
 
 
@@ -626,23 +1038,49 @@ if HAS_TRITON:
         max_blocks,
         BLOCK_SIZE: tl.constexpr, D: tl.constexpr,
     ):
-        """One program per (sequence, head). Walks the sequence's block table, keeps an
-        online softmax (running max ``m``, running sum ``l``, accumulator ``acc``) so no
-        score matrix is ever materialised. Rows past ``context_len`` get ``-inf``."""
-        # TODO
+        """One program per (sequence, head): attention of one query over paged K/V with an online softmax (§9).
+
+        Args:
+            q_ptr, k_ptr, v_ptr, out_ptr: ``q, out: (N, H, D)``; ``k, v: (num_blocks, BLOCK_SIZE, H, D)``.
+            bt_ptr: ``(N, max_blocks)`` int32 block tables; ``ctx_ptr``: ``(N,)`` int32 context lengths.
+            scale: ``1 / sqrt(D)``.
+            stride_qn, stride_qh, stride_kb, stride_ks, stride_kh, stride_on, stride_oh, stride_btn: element strides of ``q`` (dims 0, 1), the cache (dims 0, 1, 2), ``out`` (dims 0, 1) and the block table (dim 0).
+            max_blocks: the block-table width (unused: the row stride is ``stride_btn``).
+            BLOCK_SIZE, D: compile-time constants (powers of two).
+        Returns:
+            nothing; writes ``out[n, h, :] = softmax(q·Kᵀ · scale) V`` over the first ``ctx`` positions.
+        Pitfalls:
+            Mask invalid rows to ``-inf`` *before* the max, and load them as 0 so they cannot be NaN;
+            ``test_triton_decode_kernel_matches_naive`` ends contexts at 1, a block boundary, mid-block and one short of a boundary.
+        """
+        # TODO — Problem (triton_kernel), §9, 4 points. Steps:
+        #   1. ``n, h = program_id(0), program_id(1)``; load ``q`` ``(D,)`` as fp32 and ``ctx``; ``num_blocks = (ctx + BLOCK_SIZE - 1) // BLOCK_SIZE``.
+        #   2. Init ``m = -inf``, ``l = 0``, ``acc = zeros(D)``.
+        #   3. For each block ``b``: ``blk = bt[n, b]``; pointer tile ``blk*stride_kb + h*stride_kh + s_off[:, None]*stride_ks + d_off[None, :]``; ``valid = b*BLOCK_SIZE + s_off < ctx``; load K and V ``(BLOCK_SIZE, D)`` with ``mask=valid[:, None], other=0``.
+        #   4. ``s = sum(k * q[None, :], 1) * scale``; ``s = where(valid, s, -inf)``.
+        #   5. ``m_new = max(m, max(s))``; ``alpha = exp(m - m_new)``; ``p = exp(s - m_new)``; ``l = l*alpha + sum(p)``; ``acc = acc*alpha + sum(p[:, None]*v, 0)``; ``m = m_new``.
+        #   6. Store ``acc / l`` to ``out[n, h]`` in the output dtype.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "triton_decode or triton_backend"
         raise NotImplementedError
 
 
 def paged_decode_attention(q: torch.Tensor, k_cache: torch.Tensor, v_cache: torch.Tensor,
                            block_tables: torch.Tensor, context_lens: torch.Tensor) -> torch.Tensor:
-    """Fused decode attention over paged KV.
+    """Launch :func:`_paged_decode_attn_kernel` over an ``(N, H)`` grid (§9).
 
-    ``q: (N, H, d)``; ``k_cache, v_cache: (num_blocks, block_size, H, d)`` (one layer of the
-    pool); ``block_tables: (N, max_blocks) int32`` (padded with anything); ``context_lens:
-    (N,) int32``. Returns ``(N, H, d)`` = softmax(q·Kᵀ/√d) V over each sequence's first
-    ``context_len`` positions. Requires ``d`` and ``block_size`` to be powers of two.
+    Args:
+        q: ``(N, H, d)`` one query per sequence.
+        k_cache, v_cache: ``(num_blocks, block_size, H, d)`` one layer of the pool.
+        block_tables: ``(N, max_blocks)`` int32 (padding entries may hold anything).
+        context_lens: ``(N,)`` int32.
+    Returns:
+        ``(N, H, d)`` attention output in ``q``'s dtype.
     """
-    # TODO
+    # TODO — Problem (triton_kernel), §9, 4 points. Steps:
+    #   1. ``assert HAS_TRITON``; read ``n, h, d = q.shape`` and ``bs = k_cache.shape[1]``; ``out = empty_like(q)``; return it if ``n == 0``.
+    #   2. Launch with ``grid = (n, h)``, ``scale = 1/sqrt(d)``, the strides of ``q`` (dims 0, 1), ``k_cache`` (dims 0, 1, 2), ``out`` (dims 0, 1) and ``block_tables`` (dim 0), ``block_tables.shape[1]``, ``BLOCK_SIZE=bs``, ``D=d``.
+    #   3. Return ``out``.
+    # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "triton_decode or triton_backend"
     raise NotImplementedError
 
 
@@ -663,23 +1101,31 @@ if HAS_TRITON:
         BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr, BLOCK_SIZE: tl.constexpr,
         D: tl.constexpr, D_PAD: tl.constexpr,
     ):
-        """One program per (sequence, tile of BLOCK_M queries, head).
+        """One program per (sequence, tile of BLOCK_M queries, head): FlashAttention over paged K/V (§13).
 
-        The tile's queries sit at absolute positions ``past + m``. Loop over the KV blocks
-        any query in the tile can see (causal bound); per block load a ``(BLOCK_N, D_PAD)``
-        K and V tile through the block table (rows ≥ BLOCK_SIZE and columns ≥ D are
-        masked padding so ``tl.dot`` gets its 16-aligned shapes), form the
-        ``(BLOCK_M, BLOCK_N)`` score tile with ``tl.dot``, apply the causal + context mask,
-        and update a per-row online softmax (``m_i, l_i`` vectors, ``acc`` matrix). This
-        is the decode recurrence lifted from a vector to a matrix — that lift is
-        FlashAttention.
-
-        ``input_precision="ieee"`` matters: the default lets the tensor cores round fp32
-        inputs to TF32 (10 mantissa bits), a 1e-3 relative error that silently breaks the
-        exactness tests. Triton will even rewrite a broadcast multiply-sum into such a
-        dot behind your back, so be explicit.
+        Args:
+            q_ptr, out_ptr: ``(T_total, H, D)`` flattened queries / outputs of every sequence.
+            k_ptr, v_ptr: ``(num_blocks, BLOCK_SIZE, H, D)``.
+            bt_ptr: ``(N, max_blocks)`` int32; ``ctx_ptr``: ``(N,)`` context lengths; ``past_ptr``: ``(N,)`` positions of each sequence's first query; ``qstart_ptr``: ``(N + 1,)`` cumulative query offsets.
+            scale: ``1 / sqrt(D)``.
+            stride_qn, stride_qh, stride_kb, stride_ks, stride_kh, stride_on, stride_oh, stride_btn: element strides as in :func:`_paged_decode_attn_kernel`.
+            BLOCK_M, BLOCK_N, BLOCK_SIZE, D, D_PAD: constexpr tile sizes; ``BLOCK_N >= BLOCK_SIZE`` and ``D_PAD >= max(16, D)`` are powers of two so ``tl.dot`` gets 16-aligned shapes.
+        Returns:
+            nothing; writes the causal attention output of the tile's valid rows.
+        Pitfalls:
+            ``input_precision="ieee"`` on both dots or TF32 rounding breaks exactness
+            (``test_triton_prefill_kernel_matches_naive`` compares at 1e-5). Rows past ``n_q`` have
+            every key masked; their ``l_i`` is 0 and they are never stored.
         """
-        # TODO
+        # TODO — Problem (flash_prefill), §13, 4 points. Steps:
+        #   1. Read ``q_start, q_end, past, ctx``; ``n_q = q_end - q_start``; ``m_off = mb*BLOCK_M + arange(BLOCK_M)``; ``q_valid = m_off < n_q``; load the ``(BLOCK_M, D_PAD)`` query tile with mask ``q_valid & (d_off < D)``; ``q_pos = past + m_off``.
+        #   2. ``k_end = past + min(n_q, (mb + 1)*BLOCK_M)`` (last key any row of the tile may see); ``num_kv_blocks = (k_end + BLOCK_SIZE - 1) // BLOCK_SIZE``.
+        #   3. Init ``m_i = -inf (BLOCK_M,)``, ``l_i = 0``, ``acc = zeros(BLOCK_M, D_PAD)``.
+        #   4. Per block ``b``: ``blk = bt[n, b]``; ``k_pos = b*BLOCK_SIZE + s_off``; ``kv_valid = (k_pos < ctx) & (s_off < BLOCK_SIZE)``; load K, V ``(BLOCK_N, D_PAD)`` with mask ``kv_valid[:, None] & d_in[None, :]``.
+        #   5. ``s = dot(q, trans(k), input_precision="ieee") * scale``; ``allowed = (k_pos[None, :] <= q_pos[:, None]) & kv_valid[None, :]``; ``s = where(allowed, s, -inf)``.
+        #   6. ``m_new = max(m_i, max(s, 1))``; ``alpha = exp(m_i - m_new)``; ``p = exp(s - m_new[:, None])``; ``l_i = l_i*alpha + sum(p, 1)``; ``acc = acc*alpha[:, None] + dot(p, v, input_precision="ieee")``; ``m_i = m_new``.
+        #   7. Store ``acc / l_i[:, None]`` with mask ``q_valid[:, None] & d_in[None, :]``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "prefill_kernel or triton_prefill"
         raise NotImplementedError
 
 
@@ -687,15 +1133,25 @@ def paged_prefill_attention(q: torch.Tensor, k_cache: torch.Tensor, v_cache: tor
                             block_tables: torch.Tensor, context_lens: torch.Tensor,
                             past_lens: torch.Tensor, query_start_locs: torch.Tensor,
                             max_query_len: int, block_m: int = 16) -> torch.Tensor:
-    """Fused causal attention for a flattened batch of variable-length query chunks.
+    """Launch :func:`_paged_prefill_attn_kernel` for a flattened batch of variable-length query chunks (§13).
 
-    ``q: (T_total, H, d)`` holds every sequence's new queries back to back;
-    ``query_start_locs: (N+1,) int32`` are the cumulative offsets (``q[qs[i]:qs[i+1]]`` is
-    sequence ``i``); ``past_lens: (N,)`` is ``num_computed_tokens`` (the absolute position
-    of each sequence's first query); ``context_lens = past + num_new``. Block tables and
-    caches as in :func:`paged_decode_attention`. Returns ``(T_total, H, d)``.
+    Args:
+        q: ``(T_total, H, d)`` every sequence's new queries back to back.
+        k_cache, v_cache: ``(num_blocks, block_size, H, d)``.
+        block_tables: ``(N, max_blocks)`` int32; ``context_lens``: ``(N,)`` = ``past + num_new``.
+        past_lens: ``(N,)`` int32, each sequence's ``num_computed_tokens``.
+        query_start_locs: ``(N + 1,)`` int32 cumulative offsets (``q[qs[i]:qs[i+1]]`` is sequence ``i``).
+        max_query_len: the largest chunk, which sets the number of query tiles.
+        block_m: queries per tile (16).
+    Returns:
+        ``(T_total, H, d)``.
     """
-    # TODO
+    # TODO — Problem (flash_prefill), §13, 4 points. Steps:
+    #   1. ``assert HAS_TRITON``; ``t, h, d = q.shape``; ``bs = k_cache.shape[1]``; ``out = empty_like(q)``; return it if ``t == 0``.
+    #   2. ``grid = (N, cdiv(max_query_len, block_m), h)``; ``d_pad = max(16, next_power_of_2(d))``; ``block_n = max(16, bs)``.
+    #   3. Launch with the pointers, ``1/sqrt(d)``, the strides, and ``BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_SIZE=bs, D=d, D_PAD=d_pad``.
+    #   4. Return ``out``.
+    # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "prefill_kernel or triton_prefill"
     raise NotImplementedError
 
 
@@ -766,7 +1222,21 @@ class ModelRunner:
 
     # -- flat input construction -------------------------------------------- #
     def build_inputs(self, batch: ScheduledBatch) -> dict[str, torch.Tensor]:
-        # TODO
+        """Flatten a batch into the three ``(T_total,)`` tensors the forward needs (§3).
+
+        Args:
+            batch: ``seqs`` and ``num_scheduled``; sequence ``i`` contributes ``token_ids[c : c + n_i]`` with ``c = num_computed_tokens``.
+        Returns:
+            ``{"tokens", "positions", "slot_mapping"}``, each ``(T_total,)`` long on ``self.device``;
+            ``positions`` are absolute (``c, c+1, …``) and ``slot = block_table[p // bs] * bs + p % bs``.
+        Pitfalls:
+            ``test_runner_prefill_logits_match_full_forward`` checks all three lists exactly, including
+            slots through a block table that is not ``[0, 1, 2, …]``.
+        """
+        # TODO — Problem (model_runner), §3, 3 points. Steps:
+        #   1. For each ``(seq, n)`` and each ``p`` in ``range(c, c + n)``: append ``seq.token_ids[p]``, ``p`` and the slot of ``p``.
+        #   2. Convert the three lists to long tensors on ``self.device`` and return the dict.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "runner"
         raise NotImplementedError
 
     def build_decode_tensors(self, batch: ScheduledBatch, pad_to: int | None = None) -> dict[str, torch.Tensor]:
@@ -793,11 +1263,43 @@ class ModelRunner:
 
     # -- attention backends --------------------------------------------------- #
     def _attn_naive(self, layer: int, q: torch.Tensor, batch: ScheduledBatch) -> torch.Tensor:
-        # TODO
+        """Reference attention over the pool: gather each sequence's K/V, mask, softmax, in a Python loop (§3).
+
+        Args:
+            layer: layer index.
+            q: ``(T_total, H, d_head)`` queries of the flat batch (RoPE applied), in batch order.
+            batch: the :class:`ScheduledBatch` (for ``num_computed_tokens`` and block tables).
+        Returns:
+            ``(T_total, H, d_head)`` attention output, same order as ``q``.
+        Pitfalls:
+            The mask is rectangular: query ``i`` sits at absolute position ``past + i`` and may see keys
+            ``0 … past + i`` (``test_runner_mixed_batch_matches_full_forward`` mixes a 1-token decode row
+            with a mid-prompt chunk).
+        """
+        # TODO — Problem (model_runner), §3, 3 points. Steps:
+        #   1. ``off = 0``; for each ``(seq, n)``: ``past = seq.num_computed_tokens``, ``ctx = past + n``.
+        #   2. ``k, v = pool.gather(layer, seq.block_table, ctx)`` ``(ctx, H, d)``; ``qi = q[off:off + n]``.
+        #   3. ``scores = einsum("qhd,khd->hqk", qi, k) / sqrt(d_head)``; ``mask = ones(n, ctx, bool).tril_(diagonal=past)``; fill ``~mask`` with ``-inf``; softmax over keys.
+        #   4. ``out_i = einsum("hqk,khd->qhd", p, v)``; append; ``off += n``.
+        #   5. Return ``cat(outs, 0)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "runner"
         raise NotImplementedError
 
     def _attn_triton(self, layer: int, q: torch.Tensor, meta: dict) -> torch.Tensor:
-        # TODO
+        """Dispatch to the fused kernels: decode (§9) when every sequence has one query, else prefill (§13).
+
+        Args:
+            layer: layer index.
+            q: ``(T_total, H, d_head)`` contiguous queries.
+            meta: from ``build_decode_tensors`` (``kind == "decode"``: ``block_tables``, ``context_lens``) or ``build_prefill_tensors`` (``kind == "prefill"``: plus ``past_lens``, ``query_start_locs``, ``max_query_len``).
+        Returns:
+            ``(T_total, H, d_head)``.
+        """
+        # TODO — Problem (triton_kernel), §9, 4 points. Steps:
+        #   1. ``k_cache, v_cache = pool.k[layer], pool.v[layer]``.
+        #   2. If ``meta["kind"] == "decode"`` return ``paged_decode_attention(q, k_cache, v_cache, meta["block_tables"], meta["context_lens"])``.
+        #   3. Else return ``paged_prefill_attention(q, k_cache, v_cache, block_tables, context_lens, past_lens, query_start_locs, max_query_len)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "triton_decode or triton_backend"
         raise NotImplementedError
 
     # -- forward ------------------------------------------------------------ #
@@ -808,10 +1310,28 @@ class ModelRunner:
 
     def _forward_flat(self, inp: dict[str, torch.Tensor], batch: ScheduledBatch | None,
                       meta: dict | None) -> torch.Tensor:
-        """Core forward over flat tokens. Exactly one of ``batch`` (naive attention) or
-        ``meta`` (fused attention metadata, ``meta["kind"]`` in {"decode", "prefill"})
-        drives the attention step."""
-        # TODO
+        """The engine's own Transformer forward over a flat token tensor, writing K/V to the pool before attention (§3).
+
+        Args:
+            inp: ``tokens``, ``positions``, ``slot_mapping`` each ``(T_total,)`` (from :meth:`build_inputs` or the static graph buffers).
+            batch: the :class:`ScheduledBatch` for naive attention, or ``None``.
+            meta: fused-kernel metadata for :meth:`_attn_triton`, or ``None``. Exactly one of ``batch`` / ``meta`` is set.
+        Returns:
+            ``(T_total, V)`` logits.
+        Pitfalls:
+            Writing first makes prefill and decode one code path (the new tokens attend to themselves
+            through the pool); ``test_runner_prefill_logits_match_full_forward`` compares against the
+            model's own forward at 1e-5, so keep the base model's operation order.
+        """
+        # TODO — Problem (model_runner), §3, 3 points. Steps:
+        #   1. ``x = model.token_embeddings(tokens)`` ``(T, d_model)``.
+        #   2. Per layer: ``h = ln1(x)``; ``q, k, v = rearrange(proj(h), "t (h d) -> t h d", h=num_heads)`` for ``q_proj`` / ``k_proj`` / ``v_proj``.
+        #   3. If the model has RoPE: ``q = rope(q.transpose(0, 1), positions).transpose(0, 1)`` and the same for ``k`` (RoPE wants ``(..., seq, d)`` with the sequence axis second to last).
+        #   4. ``pool.write(layer, k, v, slot_mapping)`` **before** attention.
+        #   5. ``o = _attn_triton(layer, q.contiguous(), meta)`` if ``meta`` is given, else ``_attn_naive(layer, q, batch)``.
+        #   6. ``o = output_proj(rearrange(o, "t h d -> t (h d)"))``; ``x = x + _all_reduce(o)``; ``x = x + _all_reduce(ffn(ln2(x)))``.
+        #   7. Return ``lm_head(ln_final(x))``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "runner"
         raise NotImplementedError
 
     @torch.no_grad()
@@ -831,19 +1351,45 @@ class ModelRunner:
 
     # -- §10 CUDA graphs ------------------------------------------------------ #
     def capture_graphs(self) -> None:
-        """Capture one graph per batch size in ``cfg.cuda_graph_batch_sizes``.
+        """Record one CUDA graph of the decode step per batch size in ``cfg.cuda_graph_batch_sizes`` (§10).
 
-        Static buffers: tokens, positions, slot_mapping (all ``(N,)``), block_tables
-        ``(N, max_blocks)``, context_lens ``(N,)``, and the output logits ``(N, V)``.
-        Padding rows use token 0 at position 0, write to the scratch block, and attend
-        over context 1 of that block. Warm up once (Triton compiles lazily) on a side
-        stream, then ``torch.cuda.graph(g)`` around ``_forward_flat``.
+        Args:
+            none (uses ``cfg``, ``pool``, ``max_blocks_per_seq``).
+        Returns:
+            ``None``; fills ``self.graphs[n] = (graph, static_buffers)`` where the buffers hold
+            ``tokens, positions, slot_mapping (n,)``, ``block_tables (n, max_blocks)``, ``context_lens (n,)`` and ``logits (n, V)``.
+        Pitfalls:
+            Everything the kernels read must be one of the static buffers; padding rows attend over
+            context 1 of the scratch block so they never touch real memory
+            (``test_cuda_graph_decode_matches_eager`` pads 3 sequences to the size-4 graph).
         """
-        # TODO
+        # TODO — Problem (cuda_graphs), §10, 3 points. Steps:
+        #   1. ``assert cfg.attn_backend == "triton"``; ``scratch_slot = pool.scratch_block * block_size``.
+        #   2. Per ``n``: allocate the static buffers on the device with padding defaults (token 0, position 0, slot ``scratch_slot``, block table full of ``scratch_block``, context 1).
+        #   3. Build ``inp`` (tokens / positions / slot_mapping) and ``dec = {"kind": "decode", block_tables, context_lens}`` from those buffers.
+        #   4. Warm up: on a side stream that waits on the current one, run ``_forward_flat(inp, None, dec)`` twice under ``no_grad`` (Triton compiles lazily), then make the current stream wait for it.
+        #   5. ``g = torch.cuda.CUDAGraph()``; inside ``torch.cuda.graph(g)`` run ``_forward_flat`` once and keep its output as ``static["logits"]``.
+        #   6. ``self.graphs[n] = (g, static)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "cuda_graph"
         raise NotImplementedError
 
     def _run_graph(self, batch: ScheduledBatch) -> torch.Tensor:
-        # TODO
+        """Replay the smallest captured graph that fits the batch, or fall back to eager (§10).
+
+        Args:
+            batch: a decode-only :class:`ScheduledBatch` with ``N`` sequences.
+        Returns:
+            ``(N, V)`` logits (a clone of the first ``N`` rows of the graph's static output).
+        Pitfalls:
+            Copy into the static buffers with ``copy_``; rebinding the dict entry to a new tensor
+            silently leaves the graph reading the old one. Clone the output before the next replay overwrites it.
+        """
+        # TODO — Problem (cuda_graphs), §10, 3 points. Steps:
+        #   1. ``sizes = [b for b in graphs if b >= N]``; if empty, run ``_forward_flat(build_inputs(batch), None, build_decode_tensors(batch))`` eagerly and return it.
+        #   2. ``n_pad = min(sizes)``; ``g, static = graphs[n_pad]``; ``inp = build_inputs(batch)``; ``dec = build_decode_tensors(batch, pad_to=n_pad)``.
+        #   3. Reset the padding defaults (``tokens.zero_()``, ``positions.zero_()``, ``slot_mapping.fill_(scratch_slot)``) and ``copy_`` the real rows into ``[:N]``; ``copy_`` ``block_tables`` and ``context_lens`` whole.
+        #   4. ``g.replay()``; return ``static["logits"][:N].clone()``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "cuda_graph"
         raise NotImplementedError
 
 
@@ -853,17 +1399,31 @@ class ModelRunner:
 
 
 def shard_model_for_tp(model, rank: int, world_size: int):
-    """Return a deep copy of ``model`` holding only this rank's slice (Megatron-style).
+    """Return a deep copy of ``model`` holding only rank ``rank``'s slice (Megatron-style tensor parallelism, §12).
 
-    * Attention: heads are split evenly; ``q/k/v_proj.weight`` keep rows
-      ``[rank*H_local*d, (rank+1)*H_local*d)`` (column-parallel), ``output_proj.weight``
-      keeps the matching *columns* (row-parallel). ``attn.num_heads`` becomes ``H_local``.
-    * FFN: ``w1``/``w3`` keep rows (column-parallel), ``w2`` keeps columns (row-parallel).
-    * Embeddings, norms, ``lm_head`` are replicated.
-    After ``output_proj`` and after ``w2`` each rank holds a partial sum → the runner
-    all-reduces. RMSNorm weights are tiny, so replicating them is the usual choice.
+    Attention splits by heads (``q/k/v_proj`` keep rows, column-parallel; ``output_proj`` keeps the
+    matching columns, row-parallel); the FFN splits ``d_ff`` the same way (``w1``, ``w3`` rows; ``w2``
+    columns). Embeddings, norms and ``lm_head`` are replicated; the runner all-reduces after
+    ``output_proj`` and after ``w2``.
+
+    Args:
+        model: an unsharded ``TransformerLM`` (any device).
+        rank: this rank's index in ``[0, world_size)``.
+        world_size: the tensor-parallel degree; must divide ``num_heads`` and ``d_ff``.
+    Returns:
+        a new model whose every ``layer.attn.num_heads`` is ``H / world_size`` and whose ``ffn.w1.weight`` has ``d_ff / world_size`` rows.
+    Pitfalls:
+        Slice heads as contiguous row blocks so that each rank's K/V cache is its own heads;
+        ``test_tensor_parallel_matches_single_gpu`` checks ``num_heads == H/2`` and ``w1`` rows ``== d_ff/2``
+        and compares outputs with the unsharded model.
     """
-    # TODO
+    # TODO — Problem (tensor_parallel), §12, 2 points. Steps:
+    #   1. ``m = copy.deepcopy(model)``; per layer read ``H``, ``d_model = q_proj.weight.shape[1]``, ``d_head = d_model // H``, ``h_loc = H // world_size``.
+    #   2. ``rows = slice(rank*h_loc*d_head, (rank+1)*h_loc*d_head)``; for ``q_proj, k_proj, v_proj`` replace ``weight`` with ``Parameter(weight[rows].clone())`` and set ``out_features``.
+    #   3. ``output_proj.weight = Parameter(weight[:, rows].clone())``, set ``in_features``; ``attn.num_heads = h_loc``.
+    #   4. ``f_loc = d_ff // world_size``; ``frows = slice(rank*f_loc, (rank+1)*f_loc)``; ``w1.weight, w3.weight = weight[frows]``; ``w2.weight = weight[:, frows]`` (all cloned Parameters).
+    #   5. Return ``m``.
+    # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "tensor_parallel"
     raise NotImplementedError
 
 
@@ -921,28 +1481,98 @@ class RadixCache:
 
     @staticmethod
     def _common_prefix(a: list[int], b: list[int]) -> int:
-        # TODO
+        """Length of the common prefix of two token lists.
+
+        Args:
+            a: token id list.
+            b: token id list.
+        Returns:
+            the largest ``i`` with ``a[:i] == b[:i]``.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. Walk ``zip(a, b)`` and count until the first mismatch.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def _split(self, node: RadixNode, at: int) -> RadixNode:
-        """Split ``node`` so its first ``at`` tokens become a new parent; return that parent."""
-        # TODO
+        """Split ``node`` after its first ``at`` tokens, inserting a new parent that holds that prefix.
+
+        Args:
+            node: a non-root node whose edge key is longer than ``at``.
+            at: split point, ``0 < at < len(node.key)``.
+        Returns:
+            the new parent node (key ``node.key[:at]``), now the child of ``node.parent`` and the parent of ``node``.
+        Pitfalls:
+            Copy ``lock_ref`` to the new parent, or a locked path becomes evictable in the middle.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. ``top = RadixNode()`` with ``key, value = node.key[:at], node.value[:at]``, ``parent = node.parent``, and ``lock_ref`` / ``last_access`` copied from ``node``.
+        #   2. ``top.children = {node.key[at]: node}``; ``node.parent.children[top.key[0]] = top``.
+        #   3. ``node.key, node.value = node.key[at:], node.value[at:]``; ``node.parent = top``.
+        #   4. Return ``top``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def match_prefix(self, ids: list[int]) -> tuple[list[int], RadixNode]:
-        # TODO
+        """Longest cached prefix of ``ids``: its KV slots and the node where the walk ended.
+
+        Args:
+            ids: token ids of a new request.
+        Returns:
+            ``(slots, last_node)``: one slot per matched token, in order, and the deepest node on the path (the root when nothing matched).
+        Pitfalls:
+            ``test_radix_insert_match_split``: matching ``[1, 2, 9]`` against a stored ``[1, 2, 3, 4]`` returns two slots *and* leaves the tree split at 2.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. ``node = root``, ``i = 0``, ``now = _tick()``.
+        #   2. While ``i < len(ids)`` and ``ids[i]`` keys a child: ``n = _common_prefix(child.key, ids[i:])``; if ``n < len(child.key)`` the match ends inside the edge: ``child = _split(child, n)``.
+        #   3. ``child.last_access = now``; extend ``slots`` with ``child.value``; ``node = child``; ``i += n``.
+        #   4. Return ``(slots, node)``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def insert(self, ids: list[int], slots: list[int]) -> int:
-        # TODO
+        """Register a sequence's KV slots; returns how many leading tokens were already present.
+
+        Args:
+            ids: token ids, ``len(ids) == len(slots)``.
+            slots: the KV slot of each token.
+        Returns:
+            the number ``i`` of leading tokens already in the tree (the caller frees ``slots[:i]``, which duplicate cached KV).
+        Pitfalls:
+            ``test_radix_insert_match_split`` expects ``insert([1, 2, 7, 8], …)`` after ``[1, 2, 3, 4]`` to return 2 and ``total_size`` to become 6, not 8.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. Walk exactly as in :meth:`match_prefix` (splitting edges where the match ends inside them, touching ``last_access``), without collecting slots.
+        #   2. If ``i < len(ids)``: make a leaf with ``key = ids[i:]``, ``value = slots[i:]``, ``parent = node``, ``last_access = now`` and register it under ``node.children[ids[i]]``.
+        #   3. Return ``i``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def inc_lock(self, node: RadixNode) -> None:
-        # TODO
+        """Pin the path from ``node`` to the root while a running request uses it.
+
+        Args:
+            node: the ``last_node`` returned by :meth:`match_prefix`.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. Walk ``node → parent → …`` up to the root (exclusive) and ``lock_ref += 1`` on each.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def dec_lock(self, node: RadixNode) -> None:
-        # TODO
+        """Undo :meth:`inc_lock` when the request finishes.
+
+        Args:
+            node: the node that was locked.
+        Returns:
+            ``None``.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. Walk up to the root (exclusive) and ``lock_ref -= 1`` on each node.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def _leaves(self) -> list[RadixNode]:
@@ -955,7 +1585,24 @@ class RadixCache:
         return out
 
     def evict(self, num_tokens: int, free_fn) -> int:
-        # TODO
+        """Free least-recently-used unlocked *leaves* until ``num_tokens`` slots are released.
+
+        Args:
+            num_tokens: how many slots to free.
+            free_fn: callback receiving the slot list of each evicted leaf.
+        Returns:
+            the number of slots actually freed (less than asked when nothing evictable remains).
+        Pitfalls:
+            Interior nodes are never cut out from under other paths; ``test_radix_evicts_lru_leaves_only_and_respects_locks``
+            expects exactly the ``[7, 8]`` leaf and ``[9]`` to go while ``[1, 2, 3, 4]`` is locked.
+        """
+        # TODO — Problem (radix_tree), §8, 3 points. Steps:
+        #   1. ``heap = [leaf for leaf in _leaves() if leaf.lock_ref == 0]``; ``heapify`` (nodes order by ``last_access`` via ``__lt__``).
+        #   2. Pop the LRU leaf while the heap is non-empty and ``freed < num_tokens``; skip it if it became locked or acquired children.
+        #   3. ``free_fn(leaf.value)``; ``freed += len(leaf.value)``; delete the leaf from ``parent.children``.
+        #   4. If the parent is now a childless, unlocked non-root node, push it onto the heap.
+        #   5. Return ``freed``.
+        # Grader: python test_with_impl.py reference --engine skeleton modules/01_engine/test_engine.py -k "radix"
         raise NotImplementedError
 
     def _walk(self):

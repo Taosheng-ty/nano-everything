@@ -77,7 +77,21 @@ def log_mel_frames(wav: torch.Tensor, sample_rate: int) -> torch.Tensor:
 
 
 def audio_token_count(mel_frames: int) -> int:
-    """How many LM tokens a clip of ``mel_frames`` (100 Hz) costs: the stem's ``ceil(ceil(T/2)/2)``."""
+    """How many LM tokens a clip of ``mel_frames`` frames (100 Hz) costs after the 4x stem: ``ceil(ceil(T / 2) / 2)``.
+
+    Two ``k=3, s=2, p=1`` convolutions each map ``T`` frames to ``ceil(T / 2)``, so 1 s of 16 kHz
+    audio (101 frames) becomes 26 tokens and 10 s (1001 frames) becomes 251: one token per 40 ms.
+
+    Args:
+        mel_frames: ``T``, the number of 100 Hz log-mel frames (``1 + N // 160`` for ``N`` samples at 16 kHz).
+    Returns:
+        ``T'``, the number of audio tokens the LM sees (also the number of ``<|audio_pad|>`` tokens to emit).
+    Steps:
+        1. Integer ceil-halving twice: ``((T + 1) // 2 + 1) // 2``.
+    Pitfalls:
+        ``T // 4`` is wrong for most ``T``; ``test_log_mel_frames_rate_and_token_count`` checks
+        nine values of ``T`` from 1 to 1010 against ``ceil(ceil(T / 2) / 2)``.
+    """
     return ((mel_frames + 1) // 2 + 1) // 2
 
 
@@ -108,15 +122,52 @@ class AudioStem(nn.Module):
 
     @staticmethod
     def out_length(lengths: torch.Tensor | int):
+        """Frames that survive the two stride-2 convolutions: ``ceil(ceil(L / 2) / 2)``, elementwise.
+
+        Args:
+            lengths: ``(B,)`` integer frame counts (or a Python int).
+        Returns:
+            ``(B,)`` output frame counts (same type as the input).
+        Steps:
+            1. ``((lengths + 1) // 2 + 1) // 2``.
+        """
         return ((lengths + 1) // 2 + 1) // 2
 
     @staticmethod
     def _mask(x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
-        """Zero ``x (B, C, T, F)`` at time steps ``>= lengths[b]``."""
+        """Zero ``x`` at time steps at or beyond each row's length (the stem's padding mask).
+
+        Args:
+            x: ``(B, C, T, F)`` activations with time on axis 2.
+            lengths: ``(B,)`` valid frame counts at the current time resolution.
+        Returns:
+            ``(B, C, T, F)`` with ``x[b, :, t, :] = 0`` for ``t >= lengths[b]``; a new tensor.
+        Steps:
+            1. ``valid = arange(T)[None, :] < lengths[:, None]`` → ``(B, T)`` bool, on ``x.device``.
+            2. Multiply ``x`` by ``valid[:, None, :, None]`` cast to ``x.dtype``.
+        """
         valid = torch.arange(x.shape[2], device=x.device)[None, :] < lengths.to(x.device)[:, None]
         return x * valid[:, None, :, None].to(x.dtype)
 
     def forward(self, mels: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+        """``(B, T, n_mels)`` log-mel frames → ``(B, T', d_model)`` at a quarter of the frame rate.
+
+        Args:
+            mels: ``(B, T, n_mels)`` normalised log-mel frames, time first.
+            lengths: ``(B,)`` valid frame counts, or ``None`` when nothing is padded.
+        Returns:
+            ``(B, T', d_model)`` with ``T' = out_length(T)``; rows at or beyond ``out_length(lengths[b])`` are garbage.
+        Steps:
+            1. ``x = mels.unsqueeze(1)`` → ``(B, 1, T, F)``; if ``lengths`` is given, ``x = _mask(x, lengths)``.
+            2. ``x = silu(conv1(x))`` → ``(B, C, ceil(T / 2), ceil(F / 2))``; if ``lengths`` is given, ``x = _mask(x, (lengths + 1) // 2)``.
+            3. ``x = silu(conv2(x))`` → ``(B, C, T', F')``.
+            4. ``permute`` to ``(B, T', C, F')``, ``reshape`` to ``(B, T', C · F')``, apply ``proj``.
+        Pitfalls:
+            Both masks are needed: ``conv1``'s bias turns zero padding into non-zero features that
+            ``conv2`` would mix into the last valid frame. ``test_audio_encoder_shapes_padding_invariance_and_bidirectional``
+            pads a 37-frame clip to 97 frames with the value 0.7 and wants its 10 valid outputs unchanged.
+            The flatten order is channels-major ``(C, F')`` so Module 6's ``ConvSubsample`` weights load.
+        """
         x = mels.unsqueeze(1)                              # (B, 1, T, n_mels)
         if lengths is not None:
             x = self._mask(x, lengths)
@@ -157,6 +208,24 @@ class AudioEncoder(nn.Module):
         self.head = Linear(d_model, ctc_vocab) if ctc_vocab > 0 else None
 
     def forward(self, mels: torch.Tensor, lengths: torch.Tensor, return_hidden: bool = False):
+        """Mel frames → LM-width audio tokens at 25 Hz, plus how many of them are valid per row.
+
+        Args:
+            mels: ``(B, T, n_mels)`` normalised log-mel frames.
+            lengths: ``(B,)`` valid frame counts.
+            return_hidden: also return the pre-projection features (the trainer's auxiliary CTC loss reads them).
+        Returns:
+            ``(tokens, out_lengths)``: ``tokens (B, T', d_out)`` and ``out_lengths (B,) = min(out_length(lengths), T')``;
+            with ``return_hidden`` a third element ``hidden (B, T', d_model)``, the ``ln_final`` output.
+        Steps:
+            1. ``x = drop(stem(mels, lengths))`` → ``(B, T', d_model)``.
+            2. ``out_len = stem.out_length(lengths).clamp(max=T')``; ``mask = padding_mask(out_len, T')`` (Module 6: True = may attend; no causal mask).
+            3. ``x = blk(x, mask)`` for every block in order.
+            4. ``h = ln_final(x)``; return ``(proj(h), out_len)``, or ``(proj(h), out_len, h)`` when ``return_hidden``.
+        Pitfalls:
+            Bidirectional: the key-padding mask is the only mask (the test wants a late frame to change
+            early outputs). Frames at or beyond ``out_len`` must not influence the valid frames.
+        """
         x = self.drop(self.stem(mels, lengths))
         out_len = self.stem.out_length(lengths).clamp(max=x.shape[1])
         mask = padding_mask(out_len, x.shape[1])
@@ -172,11 +241,25 @@ class AudioEncoder(nn.Module):
         return F.log_softmax(self.head(hidden.to(self.head.weight.dtype)).float(), dim=-1)
 
     def load_asr(self, asr_state_dict: dict[str, torch.Tensor]) -> int:
-        """Initialise the stem (``subsample.*`` in Module 6's ``ASRModel`` → ``stem.*``), ``blocks.*``
-        and ``ln_final.*`` from a Module 6 ASR state dict (and ``head.*`` when this encoder has a CTC
-        head); only the projector ``proj`` stays fresh. This is Qwen2.5-Omni's "initialise the audio encoder
-        from Whisper-large-v3" at our scale. Returns the number of tensors copied; a shape
-        mismatch raises."""
+        """Initialise everything but the projector from a Module 6 ``ASRModel`` state dict.
+
+        Qwen2.5-Omni initialises its audio encoder from all of Whisper-large-v3; here the stem, blocks
+        and final norm come from Module 6's CTC-trained encoder (``subsample.*`` → ``stem.*``, ``blocks.*``,
+        ``ln_final.*``, and ``head.*`` when this encoder keeps a CTC head). Only ``proj`` stays fresh.
+
+        Args:
+            asr_state_dict: ``ASRModel.state_dict()`` from Module 6 (``subsample.conv1 / conv2 / proj``, ``blocks.*``, ``ln_final.weight``, ``head.weight``).
+        Returns:
+            The number of tensors copied. A tensor that has no counterpart here, or another shape, raises ``ValueError``.
+        Steps:
+            1. ``own = self.state_dict()``; under ``torch.no_grad()`` loop over the ASR tensors.
+            2. Skip ``head.*`` when ``self.head is None``.
+            3. Rename ``subsample.`` → ``stem.`` (first occurrence only); raise ``ValueError`` if the name is unknown or the shapes differ.
+            4. ``own[name].copy_(v)`` and count it.
+        Pitfalls:
+            ``test_audio_encoder_loads_module6_asr`` counts the copied tensors, checks that ``proj`` is
+            untouched, and expects ``ValueError`` (not a silent skip) for a ``d_model = 32`` checkpoint.
+        """
         own = self.state_dict()
         copied = 0
         with torch.no_grad():
@@ -203,6 +286,8 @@ SPECIAL_TOKENS = ("<|vision_start|>", "<|image_pad|>", "<|vision_end|>",
 
 @dataclass
 class OmniConfig:
+    """Shapes and special ids of the omni model; the six special ids follow the text vocabulary in the order of ``SPECIAL_TOKENS``."""
+
     base_vocab_size: int                 # the text tokenizer's vocab; the six special ids follow it
     eos_id: int
     # vision (Module 2 defaults)
@@ -256,11 +341,23 @@ class OmniConfig:
 
 def build_prefix(cfg: OmniConfig, prompt_ids: list[int], num_audio_tokens: int = 0,
                  num_image_tokens: int = 0) -> list[int]:
-    """The conditioning part of a sequence, in this fixed order:
+    """The conditioning part of a sequence: ``[audio block] [image block] prompt``.
 
-        [<|audio_start|> <|audio_pad|>*n_a <|audio_end|>] [<|vision_start|> <|image_pad|>*n_i <|vision_end|>] prompt
+    ``<|audio_start|> <|audio_pad|> × n_a <|audio_end|>``, then ``<|vision_start|> <|image_pad|> × n_i <|vision_end|>``,
+    then the prompt ids. A modality whose count is 0 is left out entirely (no empty boundary pair).
 
-    A modality whose token count is 0 is left out entirely (no empty boundary pair)."""
+    Args:
+        cfg: the :class:`OmniConfig` with the six special ids.
+        prompt_ids: the tokenised prompt (``transcribe:``, ``caption:``, a question); may be empty.
+        num_audio_tokens: ``n_a = audio_token_count(T)`` for the clip, 0 for none.
+        num_image_tokens: ``n_i = mh · mw`` merged image tokens, 0 for none.
+    Returns:
+        A Python list of ids of length ``(n_a + 2 if n_a else 0) + (n_i + 2 if n_i else 0) + len(prompt_ids)``.
+    Steps:
+        1. Start empty; if ``num_audio_tokens > 0`` append ``[audio_start_id] + [audio_pad_id] * n_a + [audio_end_id]``.
+        2. If ``num_image_tokens > 0`` append ``[vision_start_id] + [image_pad_id] * n_i + [vision_end_id]``.
+        3. Append ``list(prompt_ids)`` and return.
+    """
     ids: list[int] = []
     if num_audio_tokens > 0:
         ids += [cfg.audio_start_id] + [cfg.audio_pad_id] * num_audio_tokens + [cfg.audio_end_id]
@@ -271,10 +368,22 @@ def build_prefix(cfg: OmniConfig, prompt_ids: list[int], num_audio_tokens: int =
 
 def build_omni_example(cfg: OmniConfig, prompt_ids: list[int], target_ids: list[int],
                        num_audio_tokens: int = 0, num_image_tokens: int = 0) -> tuple[list[int], list[int]]:
-    """``(input_ids, labels)`` for one training example: :func:`build_prefix` + target + eos.
-    ``labels`` is ``IGNORE_INDEX`` over the whole prefix (modalities and prompt) and equals the
-    ids over the target and the eos; with :meth:`OmniModel.loss` (next-token, shifted) the
-    model is trained to produce every target token and to stop, and nothing else."""
+    """``(input_ids, labels)`` for one training example: prefix, target, eos; the labels ignore the prefix.
+
+    Args:
+        cfg, prompt_ids, num_audio_tokens, num_image_tokens: as :func:`build_prefix`.
+        target_ids: the tokenised answer (transcript, caption, ``yes`` / ``no``).
+    Returns:
+        ``input_ids = prefix + target + [eos]`` and ``labels`` of the same length: ``IGNORE_INDEX`` over the
+        prefix (modalities and prompt), the ids themselves over the target and the eos. With
+        :meth:`OmniModel.loss` (shifted) the model learns to produce every target token and to stop, nothing else.
+    Steps:
+        1. ``prefix = build_prefix(cfg, prompt_ids, num_audio_tokens, num_image_tokens)``.
+        2. ``ids = prefix + list(target_ids) + [cfg.eos_id]``.
+        3. ``labels = [IGNORE_INDEX] * len(prefix) + list(target_ids) + [cfg.eos_id]``.
+    Pitfalls:
+        The eos is a trained target (``test_build_omni_example_layout_and_labels`` expects it in ``labels``); the prompt is not.
+    """
     prefix = build_prefix(cfg, prompt_ids, num_audio_tokens, num_image_tokens)
     ids = prefix + list(target_ids) + [cfg.eos_id]
     labels = [IGNORE_INDEX] * len(prefix) + list(target_ids) + [cfg.eos_id]
@@ -283,11 +392,29 @@ def build_omni_example(cfg: OmniConfig, prompt_ids: list[int], target_ids: list[
 
 def scatter_audio_embeds(text_embeds: torch.Tensor, input_ids: torch.Tensor, audio_embeds: torch.Tensor,
                          audio_lengths: torch.Tensor, audio_pad_id: int) -> torch.Tensor:
-    """Overwrite the ``<|audio_pad|>`` positions of row ``b`` with the first ``audio_lengths[b]``
-    frames of ``audio_embeds[b]`` in order. ``text_embeds (B, T, d)``, ``audio_embeds (B, T', d)``
-    (``T'`` is the padded encoder length; frames at or beyond a row's length are garbage and
-    are not used). The number of pad tokens in row ``b`` must equal ``audio_lengths[b]``.
-    Pure function: returns a new tensor."""
+    """Overwrite each row's ``<|audio_pad|>`` embeddings with that row's valid audio frames, in order.
+
+    Audio runs are ragged: row ``b`` has ``audio_lengths[b]`` pad tokens and the encoder output is padded
+    to the longest clip, so only the first ``audio_lengths[b]`` frames of ``audio_embeds[b]`` are used.
+
+    Args:
+        text_embeds: ``(B, T, d)`` token embeddings.
+        input_ids: ``(B, T)`` the ids that produced them.
+        audio_embeds: ``(B, T', d)`` encoder output; frames at or beyond a row's length are garbage.
+        audio_lengths: ``(B,)`` valid frame counts (``AudioEncoder``'s ``out_lengths``).
+        audio_pad_id: the id of ``<|audio_pad|>``.
+    Returns:
+        A new ``(B, T, d)`` tensor: the pad positions of row ``b`` hold ``audio_embeds[b, :audio_lengths[b]]``
+        in order; every other position is unchanged.
+    Steps:
+        1. ``mask = input_ids == audio_pad_id``; assert ``mask.sum(1)`` equals ``audio_lengths`` row by row.
+        2. ``valid = arange(T')[None, :] < audio_lengths[:, None]`` → ``(B, T')``; ``flat = audio_embeds[valid]`` → ``(Σ lengths, d)``, row-major.
+        3. ``return text_embeds.masked_scatter(mask.unsqueeze(-1), flat.to(text_embeds.dtype))``.
+    Pitfalls:
+        Pure function: ``test_scatter_audio_embeds_variable_lengths_in_order`` checks the input is untouched
+        and expects an ``AssertionError`` when a row's pad count disagrees with its length. ``masked_scatter``
+        fills in row-major order, which is why ``flat`` must be gathered row-major too.
+    """
     mask = input_ids == audio_pad_id
     counts = mask.sum(1)
     assert torch.equal(counts.cpu(), audio_lengths.cpu().to(counts.dtype)), (counts.tolist(), audio_lengths.tolist())
@@ -316,6 +443,7 @@ class Segment:
     fps: float = 0.0
 
     def num_tokens(self) -> int:
+        """How many LM tokens the segment occupies (``n`` for text / audio, ``mh · mw`` per image or frame)."""
         per_frame = self.grid[0] * self.grid[1] if self.grid else 0
         return {"text": self.n, "audio": self.n, "image": per_frame,
                 "video": self.frames * per_frame, "av": self.n + self.frames * per_frame}[self.kind]
@@ -323,10 +451,27 @@ class Segment:
 
 def av_chunk_layout(num_audio_tokens: int, frames: int, fps: float, tokens_per_second: int = TOKENS_PER_SECOND,
                     chunk_seconds: float = 2.0) -> list[tuple[str, int]]:
-    """Qwen2.5-Omni's audio/video interleaving: cut time into ``chunk_seconds`` windows; for each
-    window emit first the video frames whose timestamp ``k / fps`` falls in it, then the audio
-    tokens whose timestamp ``i / tokens_per_second`` falls in it. Returns ``[("video", k) | ("audio", i), ...]``
-    covering every frame and every audio token exactly once."""
+    """Qwen2.5-Omni's audio/video time-interleaving: 2-second chunks, video frames first, then audio tokens.
+
+    Time is cut into ``chunk_seconds`` windows; each window emits the frames whose timestamp ``k / fps``
+    falls in it, then the audio tokens whose timestamp ``i / tokens_per_second`` falls in it.
+
+    Args:
+        num_audio_tokens: ``n_a`` audio tokens at ``tokens_per_second``.
+        frames: number of video frames, sampled at ``fps``.
+        fps: frames per second of the sampled video.
+        tokens_per_second: audio tokens per second (25).
+        chunk_seconds: window length (2.0 in Qwen2.5-Omni).
+    Returns:
+        ``[("video", k) | ("audio", i), ...]`` in sequence order, covering every frame and every audio token exactly once.
+    Steps:
+        1. ``k = i = 0``, ``t0 = 0.0``; loop while frames or audio tokens remain.
+        2. ``t1 = t0 + chunk_seconds``; append ``("video", k)`` while ``k < frames`` and ``k / fps < t1``; then ``("audio", i)`` while ``i < n_a`` and ``i / tokens_per_second < t1``.
+        3. ``t0 = t1`` and repeat.
+    Pitfalls:
+        Compare with a small tolerance (``< t1 - 1e-9``) so that a frame exactly on a chunk boundary
+        opens the next chunk; ``test_av_chunk_layout_is_video_then_audio_per_two_seconds`` pins the order.
+    """
     out: list[tuple[str, int]] = []
     k = i = 0
     t0 = 0.0
@@ -343,22 +488,41 @@ def av_chunk_layout(num_audio_tokens: int, frames: int, fps: float, tokens_per_s
 
 
 def tmrope_position_ids(segments: list[Segment], tokens_per_second: int = TOKENS_PER_SECOND) -> torch.Tensor:
-    """Qwen2.5-Omni's TMRoPE position ids ``(3, T)`` — streams (temporal, height, width) — for a
-    sequence described by ``segments``. One temporal id is one ``1 / tokens_per_second`` tick
-    (40 ms). With a running counter ``c`` (start 0):
+    """Qwen2.5-Omni's TMRoPE position ids ``(3, T)``, streams (temporal, height, width), for a list of segments.
+
+    One temporal id is one ``1 / tokens_per_second`` tick (40 ms). With a running counter ``c`` (start 0):
 
       * text token: ``(c, c, c)``; ``c += 1``.
       * image ``(mh, mw)``: token ``j`` gets ``t = c``, ``h = c + j // mw``, ``w = c + j % mw`` (raster order).
-      * audio token ``i``: ``(c + i, c + i, c + i)`` — the clock advances one tick per token.
-      * video frame ``k`` (sampled at ``fps``): ``t = c + floor(k * tokens_per_second / fps)``, i.e. the
-        frame's wall-clock time in ticks; ``h, w`` as for an image.
-      * ``"av"``: frames and audio tokens in :func:`av_chunk_layout` order, each positioned by its
-        own rule above from the **same** ``c`` — so an audio token and a video frame at the same
-        wall-clock time share a temporal id.
-      * after every non-text segment ``c = max(ids used so far) + 1``.
+      * audio token ``i``: ``(c + i, c + i, c + i)``: the clock advances one tick per token.
+      * video frame ``k`` (sampled at ``fps``): ``t = c + floor(k · tokens_per_second / fps)``, the frame's
+        wall-clock time in ticks; ``h, w`` as for an image.
+      * ``"av"``: frames and audio tokens in :func:`av_chunk_layout` order, each positioned by its own
+        rule above from the SAME ``c``, so an audio token and a video frame at the same wall-clock
+        time share a temporal id.
+      * after every segment ``c = max(ids used so far) + 1``.
 
-    Text-only input therefore gives ``arange(T)`` on all three streams, and an image-only
-    sequence reproduces Module 2's M-RoPE ids exactly."""
+    Text-only input therefore gives ``arange(T)`` on all three streams, and an image-only sequence
+    reproduces Module 2's M-RoPE ids exactly.
+
+    Args:
+        segments: list of :class:`Segment` in sequence order.
+        tokens_per_second: audio tokens (and temporal ids) per second, 25.
+    Returns:
+        ``(3, T)`` long with ``T = Σ seg.num_tokens()``; ``(3, 0)`` for an empty list.
+    Steps:
+        1. ``c = 0``; a helper ``image_cols(base, t, (mh, mw))`` returning ``stack([full(t), base + j // mw, base + j % mw])`` for ``j = arange(mh · mw)``.
+        2. text / audio: ``arange(c, c + n).repeat(3, 1)``.
+        3. image: ``image_cols(c, c, grid)``; video: ``cat`` over frames ``k`` of ``image_cols(c, c + floor(k · tps / fps), grid)``.
+        4. av: for ``(kind, idx)`` in ``av_chunk_layout(n, frames, fps, tps)``: a frame → ``image_cols(c, c + floor(idx · tps / fps), grid)``, an audio token → ``full((3, 1), c + idx)``; ``cat`` on dim 1.
+        5. Append the block; ``c = int(block.max()) + 1``.
+        6. ``cat`` all blocks on dim 1 and return as ``long``.
+    Pitfalls:
+        The counter advances to ``max + 1``, not by the token count: after a 2×3 image at ``c = 7`` the next
+        token sits at 10 (``test_tmrope_mixed_audio_image_text_counter``). Inside an ``av`` segment every frame
+        and every audio token is measured from the same ``c``, which is what makes
+        ``test_tmrope_video_frame_and_audio_token_at_same_time_share_temporal_id`` hold at 5 and 25 fps.
+    """
     cols: list[torch.Tensor] = []
     c = 0
 
@@ -395,9 +559,22 @@ def tmrope_position_ids(segments: list[Segment], tokens_per_second: int = TOKENS
 
 
 def segments_from_ids(input_ids: torch.Tensor, cfg: OmniConfig, image_grids: list[tuple[int, int]]) -> list[Segment]:
-    """Read a token stream back into segments: runs of ``<|image_pad|>`` become ``image`` segments
-    (merged grids taken from ``image_grids`` in order), runs of ``<|audio_pad|>`` become ``audio``
-    segments of their run length, everything else (including the boundary tokens) is text."""
+    """Read a token stream back into text / image / audio segments for :func:`tmrope_position_ids`.
+
+    Args:
+        input_ids: ``(T,)`` long, one sequence (CPU).
+        cfg: the :class:`OmniConfig` with ``image_pad_id`` and ``audio_pad_id``.
+        image_grids: the merged grid ``(mh, mw)`` of each image, in order of appearance.
+    Returns:
+        A list of :class:`Segment`: a run of ``<|image_pad|>`` → ``Segment("image", grid=(mh, mw))`` consuming
+        ``mh · mw`` ids; a run of ``<|audio_pad|>`` → ``Segment("audio", n=run length)``; everything else,
+        boundary tokens included, → ``Segment("text", n)``.
+    Steps:
+        1. ``ids = input_ids.tolist()``; ``i = img = 0``; loop while ``i < len(ids)``.
+        2. At ``image_pad_id``: ``(mh, mw) = image_grids[img]``; assert the next ``mh · mw`` ids are pads; append the image segment; ``i += mh · mw``; ``img += 1``.
+        3. At ``audio_pad_id``: extend ``j`` over the run; append ``Segment("audio", n=j - i)``; ``i = j``.
+        4. Otherwise extend ``j`` until the next pad id of either kind; append ``Segment("text", n=j - i)``; ``i = j``.
+    """
     ids = input_ids.tolist()
     segs: list[Segment] = []
     i, img = 0, 0
@@ -427,16 +604,41 @@ def segments_from_ids(input_ids: torch.Tensor, cfg: OmniConfig, image_grids: lis
 
 def get_tmrope_position_ids(input_ids: torch.Tensor, cfg: OmniConfig,
                             image_grids: list[tuple[int, int]] = ()) -> torch.Tensor:
-    """``(3, T)`` TMRoPE ids for ONE sequence of token ids (text, images and audio; for video pass
-    explicit segments to :func:`tmrope_position_ids` instead)."""
+    """``(3, T)`` TMRoPE ids for ONE sequence of token ids (text, images and audio).
+
+    Args:
+        input_ids: ``(T,)`` long, one sequence (CPU).
+        cfg: the :class:`OmniConfig` (special ids, ``tokens_per_second``).
+        image_grids: the merged grid of each image in order (video needs explicit segments: use :func:`tmrope_position_ids`).
+    Returns:
+        ``(3, T)`` long position ids.
+    Steps:
+        1. ``tmrope_position_ids(segments_from_ids(input_ids, cfg, list(image_grids)), cfg.tokens_per_second)``.
+    """
     return tmrope_position_ids(segments_from_ids(input_ids, cfg, list(image_grids)), cfg.tokens_per_second)
 
 
 def extend_rope(lm: TransformerLM, max_positions: int, theta: float = 10000.0) -> RotaryPositionalEmbedding:
-    """Give every LM layer a rotary table with at least ``max_positions`` rows (the base LM was
-    trained with a 256-token context; 10 s of audio alone is 250 positions). RoPE has no
-    weights, so the new table's first rows equal the old ones and the text-only forward is
-    unchanged. Returns the (shared) new module; a no-op if the table is already long enough."""
+    """Give every LM layer a rotary table with at least ``max_positions`` rows.
+
+    The base LM was trained with a 256-token context; 10 s of audio alone is 251 positions. RoPE has no
+    weights, so a longer table's first rows equal the old ones and the LM's output on any input that
+    fitted before is unchanged (the base checkpoint stays bit-compatible).
+
+    Args:
+        lm: a ``TransformerLM`` whose layers share ``layers[i].attn.rope`` (``cos_cached, sin_cached: (max_len, d_head / 2)``).
+        max_positions: rows required.
+        theta: the RoPE base (the base model's 10,000).
+    Returns:
+        The rotary module now shared by every layer: the old one if it was already long enough (a no-op), else the new one.
+    Steps:
+        1. ``rope = lm.layers[0].attn.rope``; if ``rope.cos_cached.shape[0] >= max_positions`` return it.
+        2. ``d_k = rope.cos_cached.shape[1] * 2``; ``new = RotaryPositionalEmbedding(theta, d_k, max_positions)`` on the old table's device.
+        3. ``layer.attn.rope = new`` for every layer; return ``new``.
+    Pitfalls:
+        ``test_extend_rope_keeps_old_rows_and_lm_output`` compares the first rows to 1e-6 and expects the very
+        same object back when the table is already long enough.
+    """
     rope = lm.layers[0].attn.rope
     if rope.cos_cached.shape[0] >= max_positions:
         return rope
@@ -453,25 +655,15 @@ def extend_rope(lm: TransformerLM, max_positions: int, theta: float = 10000.0) -
 
 
 class OmniModel(nn.Module):
-    """``lm`` (vocab-extended :class:`TransformerLM`) + ViT + merger (Module 2) + :class:`AudioEncoder` + TMRoPE.
+    """The Thinker: ``lm`` (vocab-extended :class:`TransformerLM`) + ViT and merger (Module 2) + :class:`AudioEncoder` + TMRoPE.
 
-    Forward spec — ``forward(input_ids (B, T), patches (B, N, 3p²) | None, grid | None,
-    mels (B, Tm, n_mels) | None, mel_lengths (B,) | None, position_ids (B, 3, T) | None)``:
-      1. ``x = lm.token_embeddings(input_ids)``.
-      2. If ``patches`` is given: ``img = merger(vit(patches, grid)[0], grid)`` and
-         ``x = scatter_image_embeds(x, input_ids, img, image_pad_id)`` (Module 2).
-      3. If ``mels`` is given: normalise with the stored per-bin ``mel_mean / mel_std``,
-         ``aud, n = audio(mels, mel_lengths)`` and ``x = scatter_audio_embeds(x, input_ids, aud, n, audio_pad_id)``.
-      4. ``position_ids`` default: :func:`get_tmrope_position_ids` per row with the merged grid;
-         ``cos, sin = mrope(position_ids)`` → ``(B, T, d_head/2)``.
-      5. For each LM layer: ``h = ln1(x)``; q/k/v from the layer's own projections; heads split;
-         q and k rotated with ``cos, sin`` (unsqueezed over heads, ``rotate_interleaved``); causal
-         ``scaled_dot_product_attention``; ``output_proj``; residual; ``x + ffn(ln2(x))``.
-      6. ``lm.lm_head(lm.ln_final(x))``.
-    If a dict ``aux`` is passed, the encoder's pre-projection features and lengths are stored in
-    it (``"audio_hidden"``, ``"audio_lengths"``) for the trainer's auxiliary CTC loss.
-    The LM's own ``forward`` is never called, but every weight is the LM's; with no audio and no
-    image the result equals ``lm(input_ids)`` to float precision.
+    The constructor builds the encoders around an LM whose vocabulary has already been grown by
+    Module 2's ``extend_vocab`` (six rows), registers the per-bin mel statistics as buffers, extends
+    the LM's rotary table to ``cfg.max_positions`` rows and wraps it in Module 2's :class:`MRotaryEmbedding`
+    (``cfg.mrope_section``; ``None`` = Module 2's default split of the rotary pairs). The LM's own
+    ``forward`` is never called: :meth:`forward` runs the LM's blocks itself so that it can scatter
+    audio and image features into the embeddings and rotate with TMRoPE tables, as Qwen2.5-Omni's
+    ``Qwen2_5OmniThinkerModel`` does with its ``language_model`` sub-module. See :meth:`forward` for the spec.
     """
 
     def __init__(self, lm: TransformerLM, cfg: OmniConfig) -> None:
@@ -498,22 +690,56 @@ class OmniModel(nn.Module):
             self.mel_std.copy_(std.to(self.mel_std).clamp_min(1e-3))
 
     def encode_images(self, patches: torch.Tensor, grid: tuple[int, int]) -> torch.Tensor:
+        """Module 2's vision path: ``(B, N, 3p²)`` patches on grid ``(gh, gw)`` → ``(B, N / 4, d_model)`` merged tokens."""
         out, _ = self.vit(patches, grid)
         return self.merger(out, grid)
 
     def encode_audio(self, mels: torch.Tensor, lengths: torch.Tensor, return_hidden: bool = False):
+        """Normalise raw log-mels with the stored per-bin statistics and run the audio encoder.
+
+        Args:
+            mels: ``(B, T, n_mels)`` raw log-mel frames, as :func:`log_mel_frames` returns them.
+            lengths: ``(B,)`` valid frame counts.
+            return_hidden: forwarded to :meth:`AudioEncoder.forward`.
+        Returns:
+            ``(tokens (B, T', d_model), out_lengths (B,))``, plus ``hidden (B, T', d_audio)`` when asked.
+        Steps:
+            1. ``x = (mels.float() - mel_mean) / mel_std`` (buffers of shape ``(n_mels,)`` broadcast over ``B, T``).
+            2. ``return self.audio(x, lengths, return_hidden=return_hidden)``.
+        """
         x = (mels.float() - self.mel_mean) / self.mel_std
         return self.audio(x, lengths, return_hidden=return_hidden)
 
     def merged_grid(self, grid: tuple[int, int]) -> tuple[int, int]:
+        """The patch grid ``(gh, gw)`` after the 2×2 merger: ``(gh / 2, gw / 2)``, the grid TMRoPE positions."""
         return grid[0] // self.cfg.merge_size, grid[1] // self.cfg.merge_size
 
     def position_ids_for(self, input_ids: torch.Tensor, grid: tuple[int, int] | None) -> torch.Tensor:
+        """``(B, 3, T)`` TMRoPE ids, one :func:`get_tmrope_position_ids` call per row (``grid`` = the patch grid of the batch's image, or ``None``)."""
         grids = [self.merged_grid(grid)] if grid is not None else []
         return torch.stack([get_tmrope_position_ids(row.cpu(), self.cfg, grids) for row in input_ids]).to(input_ids.device)
 
     # -- one LM block with external rotary tables -------------------------------- #
     def _attention(self, attn, h: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+        """One LM attention layer run with external (TMRoPE) rotary tables and a causal mask.
+
+        The weights are the LM's own ``q_proj, k_proj, v_proj, output_proj``; only the rotation differs from
+        ``MultiHeadSelfAttention.forward``, so with text-only ids (equal streams) the output is identical.
+
+        Args:
+            attn: the layer's ``MultiHeadSelfAttention`` module (used for its weights only).
+            h: ``(B, T, d_model)`` the normalised residual stream.
+            cos, sin: ``(B, T, d_head / 2)`` tables from :class:`MRotaryEmbedding`.
+        Returns:
+            ``(B, T, d_model)`` the attention output after ``output_proj``.
+        Steps:
+            1. ``q, k, v = rearrange(proj(h), "b t (h d) -> b h t d", h=num_heads)`` for the three projections.
+            2. ``c, s = cos.unsqueeze(1), sin.unsqueeze(1)`` cast to ``q.dtype`` (broadcast over heads); ``q, k = rotate_interleaved(q, c, s), rotate_interleaved(k, c, s)``.
+            3. ``mask = tril(ones(T, T, bool))``; ``out = scaled_dot_product_attention(q, k, v, mask)``.
+            4. ``rearrange(out, "b h t d -> b t (h d)")`` and ``output_proj``.
+        Pitfalls:
+            Rotate q and k, never v; the mask is boolean with True = may attend (the ``modules.py`` convention).
+        """
         q = rearrange(attn.q_proj(h), "b t (h d) -> b h t d", h=self.num_heads)
         k = rearrange(attn.k_proj(h), "b t (h d) -> b h t d", h=self.num_heads)
         v = rearrange(attn.v_proj(h), "b t (h d) -> b h t d", h=self.num_heads)
@@ -527,6 +753,31 @@ class OmniModel(nn.Module):
     def forward(self, input_ids: torch.Tensor, patches: torch.Tensor | None = None, grid: tuple[int, int] | None = None,
                 mels: torch.Tensor | None = None, mel_lengths: torch.Tensor | None = None,
                 position_ids: torch.Tensor | None = None, aux: dict | None = None) -> torch.Tensor:
+        """Mixed audio / image / text sequence → next-token logits ``(B, T, vocab_size)``.
+
+        Args:
+            input_ids: ``(B, T)`` long from :func:`build_prefix` / :func:`build_omni_example`, right-padded with eos.
+            patches: ``(B, N, 3 · p²)`` image patches (Module 2's ``patchify``) or ``None``.
+            grid: the patch grid ``(gh, gw)`` of the images (``N = gh · gw``); required with ``patches``.
+            mels: ``(B, Tm, n_mels)`` raw log-mel frames or ``None``.
+            mel_lengths: ``(B,)`` valid mel frames per row; required with ``mels``.
+            position_ids: ``(B, 3, T)`` TMRoPE ids, or ``None`` to compute them per row.
+            aux: optional dict; receives ``"audio_hidden"`` and ``"audio_lengths"`` for the trainer's auxiliary CTC loss.
+        Returns:
+            ``(B, T, vocab_size)`` logits; with no audio and no image equal to ``lm(input_ids)`` to float precision.
+        Steps:
+            1. ``x = lm.token_embeddings(input_ids)``.
+            2. If ``patches`` is given: ``x = scatter_image_embeds(x, input_ids, encode_images(patches, grid), image_pad_id)``.
+            3. If ``mels`` is given: ``aud, n, hidden = encode_audio(mels, mel_lengths, return_hidden=True)``; ``x = scatter_audio_embeds(x, input_ids, aud, n, audio_pad_id)``; store ``hidden, n`` in ``aux`` when given.
+            4. If ``position_ids`` is ``None``: ``position_ids_for(input_ids, grid if patches is not None else None)``.
+            5. ``cos, sin = mrope(position_ids)`` → ``(B, T, d_head / 2)`` each.
+            6. For each LM layer: ``x = x + _attention(layer.attn, layer.ln1(x), cos, sin)``; ``x = x + layer.ffn(layer.ln2(x))``.
+            7. ``return lm.lm_head(lm.ln_final(x))``.
+        Pitfalls:
+            Scatter before the blocks, not after; pass the merged grid to TMRoPE only when an image is present.
+            ``test_omni_text_only_matches_plain_lm_exactly`` is the forgetting guard: the LM's own ``forward`` is
+            never called, but every weight is the LM's and the result must match it to 1e-5.
+        """
         lm = self.lm
         x = lm.token_embeddings(input_ids)
         if patches is not None:
@@ -546,7 +797,18 @@ class OmniModel(nn.Module):
 
     @staticmethod
     def loss(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
-        """Next-token cross-entropy with ``IGNORE_INDEX`` excluded: ``logits[:, :-1]`` vs ``labels[:, 1:]``."""
+        """Next-token cross-entropy over the target and eos only (``IGNORE_INDEX`` positions excluded).
+
+        Args:
+            logits: ``(B, T, V)``.
+            labels: ``(B, T)`` from :func:`build_omni_example`, ``IGNORE_INDEX`` over the prefix.
+        Returns:
+            A scalar: the mean over positions ``t`` with ``labels[:, t + 1] != IGNORE_INDEX`` of ``-log p(labels[t + 1] | logits[t])``.
+        Steps:
+            1. ``F.cross_entropy(logits[:, :-1].reshape(-1, V).float(), labels[:, 1:].reshape(-1), ignore_index=IGNORE_INDEX)``.
+        Pitfalls:
+            Shift once: position ``t`` predicts token ``t + 1`` (``test_loss_ignores_prefix_positions`` writes the expected sum by hand).
+        """
         return F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(),
                                labels[:, 1:].reshape(-1), ignore_index=IGNORE_INDEX)
 
@@ -554,10 +816,25 @@ class OmniModel(nn.Module):
     @torch.no_grad()
     def answer_logprobs(self, input_ids: torch.Tensor, prefix_lengths: torch.Tensor, candidate_ids: list[int],
                         **modalities) -> torch.Tensor:
-        """Log-probability of each candidate token as the FIRST generated token: ``(B, K)``.
-        ``prefix_lengths[b]`` is the length of row ``b``'s prefix (the row may be right-padded),
-        so the scored logits are ``logits[b, prefix_lengths[b] - 1]``. Used for yes/no questions,
-        where comparing two candidates is a calibrated, decoding-free answer."""
+        """Log-probability of each candidate as the FIRST generated token, read at every row's own prefix end.
+
+        Comparing two candidates (``yes`` / ``no``) is a calibrated, decoding-free answer to a question.
+
+        Args:
+            input_ids: ``(B, T0)`` prefixes, left-aligned and right-padded with eos.
+            prefix_lengths: ``(B,)`` where each prefix ends.
+            candidate_ids: ``K`` token ids.
+            **modalities: ``patches / grid / mels / mel_lengths`` for :meth:`forward`.
+        Returns:
+            ``(B, K)`` log-probabilities ``log_softmax(logits[b, prefix_lengths[b] - 1])[candidate_ids]``.
+        Steps:
+            1. ``logits = self(input_ids, **modalities).float()``.
+            2. ``last = logits[arange(B), prefix_lengths - 1]`` → ``(B, V)``.
+            3. ``log_softmax(last, -1)[:, candidate_ids]``.
+        Pitfalls:
+            Index each row at its own length (``test_answer_logprobs_reads_each_rows_last_prefix_token`` mixes
+            two prefix lengths in one batch); the logits at the padding are meaningless.
+        """
         logits = self(input_ids, **modalities).float()
         idx = (prefix_lengths - 1).to(logits.device)
         last = logits[torch.arange(logits.shape[0], device=logits.device), idx]        # (B, V)
@@ -566,17 +843,31 @@ class OmniModel(nn.Module):
     @torch.no_grad()
     def generate(self, input_ids: torch.Tensor, prefix_lengths: torch.Tensor, max_new_tokens: int = 40,
                  temperature: float = 0.0, top_p: float = 1.0, **modalities) -> list[list[int]]:
-        """Decode text after a batch of (possibly different-length) prefixes.
+        """Greedy or nucleus decoding after a batch of ragged prefixes; returns each row's new tokens without eos.
 
-        ``input_ids (B, T0)`` holds each row's prefix left-aligned and right-padded with eos;
-        ``prefix_lengths (B,)`` says where each prefix ends. ``modalities`` are the forward's
-        ``patches / grid / mels / mel_lengths``. Each step runs a full forward over the buffer
-        (short outputs; Module 1's KV cache is the fast path), reads the logits at row ``b``'s
-        current end, samples (greedy when ``temperature <= 0``; nucleus with ``top_p`` otherwise),
-        and writes the token at that end. Position ids are computed once from the padded buffer:
-        every slot after the prefix is a text token, so they are ``max + 1, max + 2, ...``
-        regardless of what gets written there. Rows that emitted eos keep emitting eos; the
-        returned lists have eos and everything after it stripped."""
+        Args:
+            input_ids: ``(B, T0)`` prefixes, left-aligned and right-padded with eos.
+            prefix_lengths: ``(B,)`` where each prefix ends.
+            max_new_tokens: decoding cap.
+            temperature: ``<= 0`` greedy; otherwise sample from ``softmax(logits / temperature)``.
+            top_p: nucleus threshold when sampling (``1.0`` = off).
+            **modalities: ``patches / grid / mels / mel_lengths`` for :meth:`forward`.
+        Returns:
+            ``B`` Python lists of ids: everything written after row ``b``'s prefix, cut at its first eos.
+        Steps:
+            1. ``buf = full((B, max(prefix_lengths) + max_new_tokens), eos_id)``; copy ``input_ids`` into its first ``T0`` columns.
+            2. ``pos = position_ids_for(buf, grid or None)`` once: every slot after a prefix is text, so its ids are ``max + 1, max + 2, …`` whatever gets written there.
+            3. ``cur = prefix_lengths.clone()``, ``done = zeros(B, bool)``; loop up to ``max_new_tokens`` times.
+            4. ``L = cur.max()``; ``logits = self(buf[:, :L], position_ids=pos[:, :, :L], **modalities)[arange(B), cur - 1].float()``.
+            5. Greedy ``argmax``; or ``probs = softmax(logits / temperature)``, sort descending, zero entries where ``cumsum - p >= top_p``, renormalise, ``multinomial``.
+            6. Rows already done emit eos; ``buf[arange(B), cur] = nxt``; ``cur += 1``; ``done |= nxt == eos_id``; break when all are done.
+            7. Slice ``buf[b, prefix_lengths[b]:cur[b]]`` per row and cut at the first eos.
+        Pitfalls:
+            One full forward per step (no KV cache; Module 1 has it). A row decoded alone must equal the same row
+            inside a ragged batch (``test_generate_handles_ragged_prefixes_and_strips_eos``), which holds only
+            because the causal mask keeps the padded slots from influencing earlier positions and the logits
+            are read at ``cur - 1``.
+        """
         cfg = self.cfg
         B, T0 = input_ids.shape
         dev = input_ids.device
@@ -620,7 +911,16 @@ class OmniModel(nn.Module):
 
 
 def match_accuracy(yes_minus_no: torch.Tensor, labels: torch.Tensor) -> float:
-    """Accuracy of ``yes if logp(yes) > logp(no)`` against 0/1 labels (balanced data → chance 0.5)."""
+    """Accuracy of the decision ``yes if logp(yes) > logp(no)`` against 0/1 labels.
+
+    Args:
+        yes_minus_no: ``(N,)`` ``logp(yes) - logp(no)`` per pair, from :meth:`OmniModel.answer_logprobs`.
+        labels: ``(N,)`` 1 for a matching pair, 0 otherwise (balanced data → chance 0.5).
+    Returns:
+        A Python float in ``[0, 1]``.
+    Steps:
+        1. ``pred = (yes_minus_no > 0).long()``; return ``float((pred == labels.long()).float().mean())``.
+    """
     pred = (yes_minus_no > 0).long()
     return float((pred == labels.long()).float().mean())
 
@@ -632,6 +932,8 @@ def match_accuracy(yes_minus_no: torch.Tensor, labels: torch.Tensor) -> float:
 
 @dataclass
 class InitReport:
+    """What :func:`build_omni` loaded: the base LM, how many vision tensors, how many audio tensors, and any notes."""
+
     lm_loaded: bool = False
     vision_loaded: int = 0
     audio_loaded: int = 0

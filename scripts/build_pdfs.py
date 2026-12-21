@@ -25,6 +25,8 @@ MODULES = ROOT / "modules"
 HEADER = r"""
 \usepackage{fvextra}
 \fvset{breaklines=true, breakanywhere=true, fontsize=\small}
+% unlabelled ``` blocks become plain `verbatim`, which does not wrap; re-route them through fvextra
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines=true, breakanywhere=true, fontsize=\small}
 \usepackage{etoolbox}
 \AtBeginEnvironment{longtable}{\footnotesize}
 \usepackage[htt]{hyphenat}
@@ -33,6 +35,8 @@ HEADER = r"""
 \setlength{\parskip}{4pt plus 1pt}
 \usepackage{float}
 \floatplacement{figure}{H}
+% unicode-math maps \setminus to U+29F5, which neither Latin Modern Math nor DejaVu Math has (null glyph)
+\AtBeginDocument{\let\setminus\smallsetminus}
 """
 
 
@@ -83,7 +87,36 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
         return f"]({p})"
 
     body = re.sub(r"\]\(([^)\s]+\.(?:gif|png|jpg|jpeg|svg))\)", fix_img, body, flags=re.I)
+    body = greek_to_math(body)
+    body = unescape_table_pipes(body)
     return body, meta
+
+
+def greek_to_math(body: str) -> str:
+    """Literal Greek letters in prose → math mode. DejaVu Serif's upright π reads as Cyrillic п
+    in print (π0 looked like п0), so prose π / π0 / π₀ become $\\pi$ / $\\pi_0$. Code spans,
+    code blocks and existing math are left alone."""
+    parts = re.split(r"(```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]+\$)", body, flags=re.S)
+    for i in range(0, len(parts), 2):          # even indices are prose
+        parts[i] = re.sub(r"π0\.5", r"$\\pi_{0.5}$", parts[i])   # before the π0 rule; "$\\pi$0.5" breaks pandoc math
+        parts[i] = re.sub(r"π(?:₀|0(?![\d.]))", r"$\\pi_0$", parts[i])
+        parts[i] = re.sub(r"π", r"$\\pi$", parts[i])
+        parts[i] = parts[i].replace("≪", "$\\ll$").replace("≫", "$\\gg$")   # DejaVu Serif has no U+226A/B
+    return "".join(parts)
+
+
+def unescape_table_pipes(body: str) -> str:
+    """GitHub needs `\\|` for a pipe inside a code span in a table cell; pandoc's markdown reader
+    keeps the backslash (prints `<\\|image_pad\\|>`) but splits cells correctly on a bare `|`
+    inside backticks, so drop the escape in code spans on table rows. Fenced blocks untouched."""
+    out, fenced = [], False
+    for line in body.split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.lstrip().startswith("|"):
+            line = re.sub(r"`[^`\n]*`", lambda m: m.group(0).replace("\\|", "|"), line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def build(module_dir: pathlib.Path, out_pdf: pathlib.Path) -> None:
