@@ -829,17 +829,20 @@ class Scheduler:
          same as vLLM).
       Return a :class:`ScheduledBatch`; may be empty.
 
-    ``postprocess(batch, logits)`` spec: ``logits[i]`` is ``(num_scheduled[i], V)``.
-      * ``num_computed_tokens += num_scheduled``; ``cache_full_blocks``.
+    ``postprocess(batch, logits, generator)`` spec: ``logits[i]`` is ``(num_scheduled[i], V)``.
+      * ``num_computed_tokens += num_scheduled``.
       * A sequence whose known tokens are not all computed yet (``num_computed < num_tokens``:
-        a pending prefill chunk, or a preempted sequence re-prefilling its outputs) gets no token.
+        a pending prefill chunk, or a preempted sequence re-prefilling its outputs) gets no
+        token; ``cache_full_blocks`` and move on.
       * Otherwise sample from the last row. With drafts, verify first: §7 greedy — accept
         the longest prefix of drafts matching the argmax of the preceding row, then the
         bonus token is the argmax at the first mismatch; §14 sampled —
         :func:`rejection_sample_verify` on the target's sampling distributions. Either
         way: roll ``token_ids`` back to the accepted prefix, fix ``num_computed_tokens``,
         ``num_accepted_drafts += accepted``, ``trim`` the block table, append the fresh
-        token. An accepted draft equal to ``eos_id`` ends the sequence there.
+        token, and only then ``cache_full_blocks`` (a block hashed while it still held
+        rejected drafts would be served to a later request under the wrong tokens). An
+        accepted draft equal to ``eos_id`` ends the sequence there.
       * ``_finish(seq, reason)`` with ``finish_reason`` ``"eos"`` (the new token is
         ``eos_id``), ``"length"`` (``len(output_ids) >= max_new_tokens``) or
         ``"max_model_len"`` (``num_tokens`` reached the RoPE table); it frees the blocks
