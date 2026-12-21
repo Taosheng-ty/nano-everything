@@ -869,7 +869,7 @@ class VideoDiT(nn.Module):
 
 def sample_t_logit_normal(n: int, generator: torch.Generator | None = None, device=None,
                           mean: float = 0.0, std: float = 1.0) -> torch.Tensor:
-    """Draw flow times ``t = sigmoid(z)``, ``z ~ N(mean, std²)`` (SD3's logit-normal, handout eq. 11).
+    """Draw flow times ``t = sigmoid(z)``, ``z ~ N(mean, std²)`` (SD3's logit-normal, handout eq. 12).
 
     Concentrates training on mid-range noise levels, where the velocity is hardest to predict
     (near ``t = 0`` the target is dominated by unpredictable noise; near ``t = 1`` the input is).
@@ -907,7 +907,7 @@ def from_flow(z: torch.Tensor) -> torch.Tensor:
 
 
 def interpolate(x0: torch.Tensor, eps: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-    """The straight path ``x_t = (1 − t)·x0 + t·ε`` (handout eq. 8); ``t = 1`` is pure noise.
+    """The straight path ``x_t = (1 − t)·x0 + t·ε`` (handout eq. 9); ``t = 1`` is pure noise.
 
     Args:
         x0: ``(B, T, C, H, W)`` clean video in flow space.
@@ -930,7 +930,7 @@ def interpolate(x0: torch.Tensor, eps: torch.Tensor, t: torch.Tensor) -> torch.T
 def flow_matching_loss(model: VideoDiT, x0: torch.Tensor, text_ids: torch.Tensor, text_mask: torch.Tensor,
                        clean_mask: torch.Tensor, generator: torch.Generator | None = None,
                        t: torch.Tensor | None = None, eps: torch.Tensor | None = None) -> torch.Tensor:
-    """Velocity-matching loss on the generated frames (handout eq. 9).
+    """Velocity-matching loss on the generated frames (handout eq. 10).
 
     ``x0`` is in pixel space [0, 1] and is mapped with :func:`to_flow` first. ``clean_mask (B, T)``
     marks frames given as conditioning: they enter the model noise-free (``x_t = x0`` there) and
@@ -980,7 +980,7 @@ def flow_matching_loss(model: VideoDiT, x0: torch.Tensor, text_ids: torch.Tensor
 def predict_velocity(model: VideoDiT, x: torch.Tensor, t: torch.Tensor, text_ids: torch.Tensor,
                      text_mask: torch.Tensor, guidance: float = 1.0,
                      clean_mask: torch.Tensor | None = None) -> torch.Tensor:
-    """Velocity with classifier-free guidance on the text (handout eq. 12): ``v_u + g·(v_c − v_u)``.
+    """Velocity with classifier-free guidance on the text (handout eq. 13): ``v_u + g·(v_c − v_u)``.
 
     ``v_u`` is the model run with every text token masked (the unconditional mode it learned
     through caption dropout); the clean frames stay in both branches. ``guidance == 1`` runs a
@@ -1017,7 +1017,7 @@ def predict_velocity(model: VideoDiT, x: torch.Tensor, t: torch.Tensor, text_ids
 def sample(model: VideoDiT, text_ids: torch.Tensor, text_mask: torch.Tensor, cond_video: torch.Tensor,
            clean_mask: torch.Tensor, steps: int = 32, guidance: float = 1.0, method: str = "euler",
            generator: torch.Generator | None = None) -> torch.Tensor:
-    """Integrate the reverse flow from ``t = 1`` to ``0`` with Euler or Heun, re-imposing the clean frames (handout eq. 10).
+    """Integrate the reverse flow from ``t = 1`` to ``0`` with Euler or Heun, re-imposing the clean frames (handout eq. 11).
 
     ``cond_video`` is in pixel space and the result is returned in pixel space. Clean frames
     (``clean_mask``) are reset to the conditioning after every step so the generated frames
@@ -1125,7 +1125,7 @@ def apply_condition_dropout(text_mask: torch.Tensor, clean_mask: torch.Tensor, p
 
 
 def psnr(a: torch.Tensor, b: torch.Tensor, frames: torch.Tensor | None = None) -> torch.Tensor:
-    """Per-clip peak signal-to-noise ratio in dB over the selected frames (handout eq. 13).
+    """Per-clip peak signal-to-noise ratio in dB over the selected frames (handout eq. 14).
 
     Args:
         a: ``(B, T, C, H, W)`` in [0, 1].
@@ -1149,7 +1149,7 @@ def psnr(a: torch.Tensor, b: torch.Tensor, frames: torch.Tensor | None = None) -
 
 
 def ssim(a: torch.Tensor, b: torch.Tensor, window: int = 7) -> torch.Tensor:
-    """Per-clip mean structural similarity with a uniform window (Wang et al. 2004, handout eq. 14; data range 1).
+    """Per-clip mean structural similarity with a uniform window (Wang et al. 2004, handout eq. 15; data range 1).
 
     Args:
         a: ``(B, T, C, H, W)`` in [0, 1].
@@ -1181,7 +1181,7 @@ def ssim(a: torch.Tensor, b: torch.Tensor, window: int = 7) -> torch.Tensor:
 
 
 def centroid(video: torch.Tensor) -> torch.Tensor:
-    """Intensity-weighted ``(y, x)`` centroid of every frame (handout eq. 15).
+    """Intensity-weighted ``(y, x)`` centroid of every frame (handout eq. 16).
 
     Args:
         video: ``(B, T, C, H, W)`` non-negative intensities.

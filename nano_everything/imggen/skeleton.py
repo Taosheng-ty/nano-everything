@@ -322,7 +322,7 @@ def patchify(img: torch.Tensor, p: int) -> torch.Tensor:
     #   1. ``reshape`` to ``(B, C, H/p, p, W/p, p)``.
     #   2. ``permute`` to ``(B, H/p, W/p, p, p, C)``.
     #   3. ``reshape`` to ``(B, (H/p)(W/p), p·p·C)``.
-    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -341,7 +341,7 @@ def unpatchify(tokens: torch.Tensor, p: int, c: int, h: int, w: int) -> torch.Te
     #   1. ``reshape`` to ``(B, H/p, W/p, p, p, C)``.
     #   2. ``permute`` to ``(B, C, H/p, p, W/p, p)``.
     #   3. ``reshape`` to ``(B, C, H, W)``.
-    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -358,7 +358,7 @@ def grid_positions(gh: int, gw: int, device=None) -> torch.Tensor:
     #   1. ``rows = arange(gh).repeat_interleave(gw)``.
     #   2. ``cols = arange(gw).repeat(gh)``.
     #   3. ``stack([rows, cols], -1)``.
-    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -399,7 +399,7 @@ class TimestepEmbedder(nn.Module):
         #   1. ``freqs = exp(-log(10000) · arange(half) / half)`` on ``t``'s device, float32.
         #   2. ``args = (1000 · t.float())[:, None] · freqs[None]``.
         #   3. Return ``cat([cos(args), sin(args)], -1)``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
@@ -413,7 +413,7 @@ class TimestepEmbedder(nn.Module):
         # TODO — Problem (dit_blocks), §2, 4 points. Steps:
         #   1. ``emb = self.features(t)`` cast to ``mlp1.weight.dtype``.
         #   2. Return ``self.mlp2(silu(self.mlp1(emb)))``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -491,7 +491,7 @@ class MultiAxisRoPE(nn.Module):
         #   3. While ``cos.dim() < x.dim()`` insert a heads axis with ``unsqueeze(-3)``.
         #   4. Split ``x1, x2 = x[..., 0::2], x[..., 1::2]`` in float32.
         #   5. ``stack((x1 cos - x2 sin, x1 sin + x2 cos), -1).flatten(-2)`` and cast back to ``x.dtype``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -541,7 +541,7 @@ class Attention(nn.Module):
         #   3. If ``key_mask`` is given and not all True, build ``mask = key_mask[:, None, None, :].expand(B, 1, N, N)``; else ``mask = None``.
         #   4. ``fused=True``: ``F.scaled_dot_product_attention(q, k, v, attn_mask=mask)``; else ``modules.scaled_dot_product_attention(q, k, v, mask)``.
         #   5. ``transpose(1, 2).reshape(B, N, d_model)`` and apply ``o_proj``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -559,7 +559,7 @@ def modulate(x: torch.Tensor, shift: torch.Tensor, scale: torch.Tensor) -> torch
     """
     # TODO — Problem (dit_blocks), §2, 4 points. Steps:
     #   1. Return ``x * (1 + scale[:, None]) + shift[:, None]``.
-    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+    # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
     raise NotImplementedError
 
 
@@ -602,21 +602,21 @@ class DiTBlock(nn.Module):
         Returns:
             ``(B, N, d_model)`` the updated residual stream.
         Pitfalls:
-            Order of the six chunks is fixed by the test that ties :class:`MMDiTBlock` to this
-            block; ``test_adaln_zero_blocks_are_identity_at_init`` requires exact identity at
-            init and a change once ``adaLN.weight`` is perturbed.
+            Keep the chunk order of eq. 12 (shift, scale, gate for attention, then for the FFN);
+            :class:`MMDiTBlock` must read the same six slots. ``test_adaln_zero_blocks_are_identity_at_init``
+            requires exact identity at init and a change once ``adaLN.weight`` is perturbed.
         """
         # TODO — Problem (dit_blocks), §2, 4 points. Steps:
         #   1. ``sa, ca, ga, sf, cf, gf = self.adaLN(silu(c)).chunk(6, -1)``.
         #   2. ``x = x + ga[:, None] * self.attn(modulate(self.norm1(x), sa, ca), pos_ids, key_mask)``.
         #   3. ``x = x + gf[:, None] * self.ffn(modulate(self.norm2(x), sf, cf))``.
         #   4. Return ``x``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
 class MMDiTBlock(nn.Module):
-    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §2.3).
+    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §4).
 
     Spec: two DiTBlock-sized weight sets, ``txt`` for the first ``n_text`` tokens and ``img``
     for the rest (reference + target). Each stream has its own ``norm1, norm2, ffn, adaLN``
@@ -703,7 +703,7 @@ class FinalLayer(nn.Module):
         # TODO — Problem (dit_blocks), §2, 4 points. Steps:
         #   1. ``shift, scale = self.adaLN(silu(c)).chunk(2, -1)``.
         #   2. Return ``self.out(modulate(self.norm(x), shift, scale))``.
-        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder"
+        # Grader: IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k "patchify or multi_axis_rope or adaln or attention_key_mask or fused_attention or timestep_embedder"
         raise NotImplementedError
 
 
@@ -716,6 +716,12 @@ TYPE_TEXT, TYPE_REF, TYPE_TARGET = 0, 1, 2
 
 @dataclass
 class ImgGenConfig:
+    """Shapes of the in-context DiT: image / patch / channel sizes, text length and vocab,
+    width, depth, heads, ``d_ff``, timestep-embedding width, RoPE layout and the optional
+    dual-stream switch. ``grid`` is ``image_size / patch`` and ``sections()`` splits the
+    ``d_head / 2`` rotation pairs as roughly ``(1/4, 3/8, 3/8)`` over ``(t, h, w)``.
+    """
+
     image_size: int = 64
     patch: int = 4
     in_channels: int = 3          # target image
@@ -1022,7 +1028,9 @@ def random_hole_mask(b: int, h: int, w: int, generator: torch.Generator | None =
         ``(B, 1, H, W)`` float mask, 1 inside the hole, 0 outside.
     Pitfalls:
         ``test_make_reference_and_baselines`` checks the hole area is between ``0.3²`` and
-        ``0.6²`` of the image, so clamp but do not round the side lengths up.
+        ``0.6²`` of the image on a seeded draw, so keep the draw order above (one ``rand(B, 2)``
+        for the two fractions, then ``randint`` for top and left per image) and floor the side
+        lengths: your holes are then the reference's holes.
     """
     # TODO — Problem (tasks), §5, 1 point. Steps:
     #   1. ``fr = min_frac + (max_frac - min_frac) · rand(B, 2)``; ``hh = (fr[:, 0] h).long().clamp(1, h)``, same for ``ww``.
@@ -1112,6 +1120,7 @@ def psnr(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 
 
 def _gaussian_window(size: int, sigma: float, device, dtype) -> torch.Tensor:
+    """Normalised separable ``size × size`` Gaussian filter as a ``(1, 1, k, k)`` conv kernel."""
     x = torch.arange(size, device=device, dtype=dtype) - (size - 1) / 2
     g = torch.exp(-(x ** 2) / (2 * sigma ** 2))
     g = g / g.sum()
