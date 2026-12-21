@@ -6,8 +6,8 @@
 # data/base/ckpt/tinystories.pt. The final model of each matched run is copied to
 # data/attn/ckpt/<variant>.pt, where `play` and `compare` look by default.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-T="python -m cs336_basics.attn_train train"
+cd "$(dirname "$0")/../.."
+T="python -m nano_everything.attn.train train"
 ROOT="${NANO_DATA:-data}"
 STEPS="${ATTN_STEPS:-10000}"
 mkdir -p "$ROOT/attn/ckpt"
@@ -26,5 +26,5 @@ $T --variant mha --run_name mha_cont --init_from_mha "$ROOT/base/ckpt/tinystorie
    --max_steps 1000 --warmup_steps 50 --max_lr 3e-4 --min_lr 3e-5
 
 # decode-speed table for the handout
-python -m cs336_basics.attn_train bench --variants mha,gqa,mla,swa,gdn,hybrid --out "$ROOT/attn/runs/bench.json"
+python -m nano_everything.attn.train bench --variants mha,gqa,mla,swa,gdn,hybrid --out "$ROOT/attn/runs/bench.json"
 echo ATTN_EXPERIMENTS_DONE
