@@ -100,7 +100,7 @@ def fig_dispatch_flow() -> None:
         n = counts[e]
         h = n * scale
         ax.add_patch(Rectangle((x_e, y - h + 0.05), 1.9, h - 0.1, facecolor=EXPERT_COLORS[e], alpha=0.85, edgecolor=INK, linewidth=0.6))
-        ax.text(x_e + 0.95, y - h / 2, f"SwiGLU$_{e}$\n({n}, d) → ({n}, d_ff) → ({n}, d)", ha="center", va="center", fontsize=7.2, color="white")
+        ax.text(x_e + 0.95, y - h / 2, f"F$_{e}$ = SwiGLU$_{e}$\n({n}, d) → ({n}, d_e) → ({n}, d)", ha="center", va="center", fontsize=7.2, color="white")
         ax.annotate("", xy=(x_e, y - h / 2), xytext=(x_s + 1.5 + 0.9, y - h / 2),
                     arrowprops=dict(arrowstyle="->", color=MUTED, lw=0.9))
         y -= h
@@ -111,7 +111,7 @@ def fig_dispatch_flow() -> None:
     x_c = 12.4
     for t in range(T):
         token_box(x_c, t, f"y{t}", color="#fef3c7", width=1.3)
-    ax.text(x_c + 0.65, T + 0.25, "combine: index_add_\ny_t = Σ_e w_t,e · E_e(x_t)\n→ (T, d)", ha="center", va="bottom", fontsize=HF, color=INK)
+    ax.text(x_c + 0.65, T + 0.25, "combine: index_add_\ny_t = Σ_e w_t,e · F_e(x_t)\n→ (T, d)", ha="center", va="bottom", fontsize=HF, color=INK)
 
     # trace one token through the whole layer
     t_star = 5

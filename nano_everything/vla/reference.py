@@ -440,8 +440,8 @@ def load_tokenizer() -> Tokenizer:
 class VLAConfig(V.VLMConfig):
     """Module 2's config plus an action vocabulary: ``<|action|>`` (the boundary after the
     instruction) and one token per discrete action, all appended after the three vision
-    tokens. RT-2 and OpenVLA *overwrite* the least-used tokens of a fixed tokenizer instead;
-    with a tokenizer we own, appending is the same mechanism without the surgery."""
+    tokens. RT-2 (its PaLM-E variant) and OpenVLA *overwrite* the least-used tokens of a fixed
+    tokenizer instead; with a tokenizer we own, appending is the same mechanism without the surgery."""
     num_actions: int = NUM_ACTIONS
 
     @property
@@ -843,8 +843,9 @@ class VLA(nn.Module):
         """Greedy action chunk from the token head.
 
         ``decode == "ar"``: K forward passes, each taking the argmax over the **action tokens
-        only** (RT-2 and OpenVLA decode in the full vocabulary; the model never emits anything
-        else, and constraining removes a failure mode that is not what we measure).
+        only** (RT-2 restricts the output vocabulary to the action tokens when prompted for an
+        action; OpenVLA reports no constraint; our model never emits anything else, and
+        constraining removes a failure mode that is not what we measure).
         ``decode == "parallel"``: one pass over ``<|action|>`` placeholders, all K slots read at
         once (OpenVLA-OFT). No KV cache: sequences are about 40 tokens.
 
