@@ -118,9 +118,9 @@ def fig_latency() -> None:
     rows = [
         ("target alone", 3.6, [(1.0, MUTED, "step")] * 4, "4 steps = 4 tokens"),
         ("draft LM / EAGLE, γ = 4", 2.4, [(0.3, GREEN, "")] * 4 + [(1.1, ACCENT, "verify 5")],
-         "4 small + 1 big forward ≈ 2.3 units → τ ≈ 3 tokens"),
-        ("Medusa, K = 4", 1.2, [(0.06, GREEN, ""), (1.1, ACCENT, "verify 5")], "heads are free; 1 big forward → τ ≈ 2 tokens"),
-        ("DFlash, block 16", 0.0, [(0.55, GREEN, "block"), (1.4, ACCENT, "verify 16")], "1 medium + 1 big forward ≈ 2 units → τ ≈ 5 tokens"),
+         "4 small + 1 big forward ≈ 2.3 units → up to 5 tokens"),
+        ("Medusa, K = 4", 1.2, [(0.06, GREEN, ""), (1.1, ACCENT, "verify 5")], "heads are free; 1 big forward → up to 5 tokens"),
+        ("DFlash, block 16", 0.0, [(0.55, GREEN, "block"), (1.4, ACCENT, "verify 16")], "1 medium + 1 big forward ≈ 2 units → up to 16 tokens"),
     ]
     for name, y, segs, note in rows:
         ax.text(-0.1, y + 0.3, name, ha="right", va="center", fontsize=9, color=INK)
