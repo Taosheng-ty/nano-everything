@@ -29,9 +29,10 @@ GRID = 8
 INK, MUTED, PAPER = "#1f2937", "#9ca3af", "#f8fafc"
 CTX, TGT, NEITHER, EMA = "#2563eb", "#dc2626", "#e5e7eb", "#059669"
 
-# a representative draw of ``sample_masks``: context block rows 0..7 x cols 0..6 (56 patches, scale 0.875)
-# minus four target blocks (2x2, 3x2, 3x2, 3x3); patches in neither set stay grey
-CONTEXT_BLOCK = (0, 8, 0, 7)                      # (row0, row1, col0, col1), half-open
+# a representative draw of ``sample_masks``: the context block has aspect 1, so it is 7 x 7 (scale < 0.92)
+# or 8 x 8; here rows 0..6 x cols 0..6 (49 patches) minus four target blocks (2x2, 3x2, 3x2, 3x3);
+# patches in neither set stay grey
+CONTEXT_BLOCK = (0, 7, 0, 7)                      # (row0, row1, col0, col1), half-open
 TARGETS = [(1, 3, 1, 3), (0, 3, 5, 7), (4, 7, 2, 4), (5, 8, 5, 8)]
 
 

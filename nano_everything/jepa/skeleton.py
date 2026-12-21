@@ -12,7 +12,7 @@ plus a bidirectional attention layer, since a ViT must not be causal.
   §1  PixelAutoencoder       the reconstruction baseline JEPA argues against
   §2  I-JEPA                 patchify, multi-block masks, ViT with 2D RoPE, EMA target
                              encoder, narrow predictor with mask tokens, latent smooth-L1
-                             loss (I-JEPA itself uses L2, V-JEPA L1)
+                             loss (as in I-JEPA's released code; the paper writes L2, V-JEPA L1)
   §3  collapse diagnostics   per-dimension variance, RankMe effective rank
   §4  V-JEPA                 tubelets, tube masks, 3D RoPE, same recipe over clips
   §5  action-conditioned WM  predictor(latents, action) -> next latents; rollouts; the
@@ -295,8 +295,8 @@ class MaskSpec:
     ``num_targets`` target blocks, each a rectangle covering a fraction of the image in
     ``target_scale`` with aspect ratio in ``aspect``; one context block with scale in
     ``context_scale`` (aspect 1); target patches are removed from the context. On an 8x8
-    grid the defaults give roughly 4 targets of 2x2..3x3 patches and a context of ~55 patches
-    minus overlaps. The procedure, ``num_targets``, ``aspect`` and ``context_scale`` are
+    grid the defaults give 4 targets of 2x2 to about 3x4 patches and a context of 49 or 64 patches
+    minus the targets. The procedure, ``num_targets``, ``aspect`` and ``context_scale`` are
     I-JEPA's; ``target_scale`` is not: the paper uses (0.15, 0.2), which on 64 patches would
     make four blocks of 10-13 patches each, so this grid uses smaller targets.
     """
@@ -474,8 +474,8 @@ class IJEPA(nn.Module):
             The stop-gradient must be a real ``no_grad``, not just frozen parameters:
             ``test_ijepa_loss_normalizes_targets_and_stops_their_gradient`` makes the target parameters trainable
             and still expects them to receive no gradient; it also scales the target encoder's ``ln_final.weight``
-            by 3 and expects the loss unchanged (step 2). I-JEPA uses L2 and V-JEPA L1 here; smooth-L1 is this
-            module's compromise and either paper loss also trains on BlockWorld.
+            by 3 and expects the loss unchanged (step 2). The I-JEPA paper writes this loss as L2 but its released
+            ``src/train.py`` uses ``F.smooth_l1_loss``, as here; V-JEPA uses L1, and either also trains on BlockWorld.
         """
         # TODO — Problem (predictor-loss), §2c, 2 points. Steps:
         #   1. Targets: if ``use_stopgrad``, ``with torch.no_grad(): h = self.target_encoder(patches)``; else ``h = self.context_encoder(patches)``.
@@ -697,7 +697,7 @@ class ActionPredictor(nn.Module):
             z0: ``(B, N, D)`` latents of the first frame.
             actions: ``(B, H)`` long action sequence.
         Returns:
-            ``(B, H, N, D)`` with ``out[:, t] = self(out[:, t-1], actions[:, t])`` and ``z0`` standing in for ``out[:, -1]``.
+            ``(B, H, N, D)`` with ``out[:, t] = self(out[:, t-1], actions[:, t])``, where ``out[:, -1]`` means ``z0`` at ``t = 0``.
         Pitfalls:
             Step ``t`` conditions on the *prediction* at ``t - 1``, never on ``z0`` again:
             ``test_dynamics_rollout_feeds_predictions_back`` checks ``roll[:, 1] == self(roll[:, 0], a[:, 1])``.
