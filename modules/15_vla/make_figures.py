@@ -126,7 +126,7 @@ def fig_vla_sequence() -> None:
         y = 3.7 + layer * 0.45
         ax.add_patch(FancyArrowPatch((75.2, y), (77.8, y), arrowstyle="->", color=C_IMG, lw=0.9, mutation_scale=8))
     ax.text(76.5, 3.1, "per-layer (k, v)", ha="center", va="top", fontsize=6.8, color=C_IMG)
-    _box(ax, 53, 6.3, 44, 1.5, C_ACT, "velocity v(x_t, t | prefix): 10 Euler steps from t = 1 to 0, then argmax per step", fs=7.5)
+    _box(ax, 53, 6.3, 44, 1.5, C_ACT, "velocity v(x_t, t | prefix): 10 Euler steps from t = 1 to 0, then argmax per action", fs=7.5)
     ax.add_patch(FancyArrowPatch((87.5, 5.6), (87.5, 6.3), arrowstyle="->", color=INK, lw=1.0, mutation_scale=10))
     ax.text(75, 8.4, "the prefix never attends to the actions; the expert attends to prefix + itself (Figure 3)",
             ha="center", va="top", fontsize=7.2, color=INK)
@@ -158,10 +158,11 @@ def fig_chunk_timeline() -> None:
         for t in range(8):
             ax.plot([t, t], [-0.3, 7.2], color="#e5e7eb", lw=0.6, zorder=0)
             ax.text(t + 0.5 if t < 7 else t, -0.5, f"t={t}" if t < 7 else "goal", ha="center", va="top", fontsize=7.5, color=INK)
-        title = ("execute 1 (receding horizon, π0 / OFT default here): 7 decodes for 7 steps; "
+        title = ("execute 1 (receding horizon, the default here): 7 decodes for 7 steps; "
                  "each chunk is a full 4-step plan, only its first action runs"
                  if execute == 1 else
-                 "execute 4 (open loop): 2 decodes for 7 steps; the chunk runs to the end before re-observing")
+                 "execute 4 (open loop, as OFT runs its chunks; π0 executes 25 of 50): 2 decodes for 7 steps; "
+                 "the chunk runs to the end before re-observing")
         ax.set_title(title, fontsize=9, color=INK, loc="left")
     axes[1].text(10.6, 2.0, "filled = executed\nhatched = decoded, discarded", ha="right", va="center", fontsize=7.5, color=INK)
     fig.suptitle("Figure 2. Action chunks over the \"Try it\" episode (BFS 7, K = 4): the same policy, two execution knobs",

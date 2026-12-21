@@ -185,10 +185,11 @@ def resolve_instruction(text: str, objects, size: int = 8) -> int | None:
         The index of the single matching square, or ``None`` when no square or more than one
         square matches.
     Pitfalls:
-        "top left" contains neither "top right" nor "bottom left", but "bottom right" and
-        "right" would collide with a naive substring test; match whole quadrant names.
-        Two squares in the same quadrant make a quadrant instruction unresolvable
-        (``test_regions_and_templates_round_trip`` expects ``None``).
+        Keep the order coordinates → quadrant → colour and match whole phrases / whole words:
+        a quadrant instruction names no colour, and the ``\\b`` guards keep a colour word from
+        matching inside another word. Two squares in the same quadrant make a quadrant
+        instruction unresolvable, and a colour no square has must give ``None``, not an index
+        (``test_regions_and_templates_round_trip`` checks both).
     """
     # TODO — Problem (scenes_and_language), §1, 3 points. Steps:
     #   1. Lower-case the text.
@@ -509,7 +510,7 @@ class ExpertBlock(nn.Module):
     tokens, computed by the LM's own projections) and its own keys/values (the K action tokens,
     bidirectional). Its q/k/v projections map the expert width ``d`` to the LM's attention width
     (``num_heads × d_head`` of the LM) so that heads line up; ``output_proj`` maps back to ``d``.
-    This is π0's "two experts in one attention" layout (PaliGemma 2B + a 300M action expert).
+    This is π0's "two experts in one attention" layout (PaliGemma 3B + a 300M action expert).
 
     ``forward(x (B, K, d), cos, sin (B, K, d_head/2), k_pre, v_pre (B, H, T, d_head), key_mask (B, T))``."""
 
@@ -564,8 +565,9 @@ class ActionExpert(nn.Module):
     ``forward(x_t (B, K, A), t (B,), kvs [(k, v)] per LM layer, key_mask (B, T), cos, sin (B, K, d_head/2),
     readout (B, d_lm) | None)``. With ``d_readout`` set, ``readout`` is the LM's final hidden state at
     the ``<|action|>`` readout position (Octo's readout token) and ``readout_in(readout)`` is added to
-    every action token after the time MLP; the §4 Notice says why the per-layer keys/values alone
-    were not enough here."""
+    every action token after the time MLP; the §4 Notice reports that, on this grid, neither the
+    readout token nor its embedding changes the result within noise: the per-layer keys/values
+    alone carry what the expert needs."""
 
     def __init__(self, d_lm: int, num_heads: int, num_layers: int, d: int = 256, d_ff: int = 688,
                  num_actions: int = NUM_ACTIONS, d_readout: int | None = None) -> None:

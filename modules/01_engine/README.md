@@ -1176,7 +1176,7 @@ python -m nano_everything.engine.play chat --engine skeleton --prompt "The dog r
 Every run starts with a one-token warm-up (`warming up (Triton compile, not timed) ... 0.7s`)
 so the tokens/s you see are steady-state numbers, not the kernel compile. With
 `--engine skeleton` the first unimplemented function stops the run with one line, e.g.
-`not implemented yet: Scheduler.schedule (nano_everything/engine/skeleton.py:540). See §4 of
+`not implemented yet: Scheduler.schedule (nano_everything/engine/skeleton.py:916). See §4 of
 modules/01_engine/README.md, then rerun.` Prompts longer than the 256-token context are
 rejected up front; a `--max-tokens` that would run past the context prints a note and stops
 at the limit. `--help` on either subcommand lists every flag.

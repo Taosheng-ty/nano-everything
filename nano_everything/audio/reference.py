@@ -71,7 +71,8 @@ def chars_to_text_ids(text: str) -> list[int]:
 
 class CausalConv1d(nn.Module):
     """``Conv1d`` that only looks at the past: left-pad by ``dilation·(kernel−1) − (stride−1)``
-    so that output ``t`` depends on inputs ``≤ t·stride`` and the length divides exactly
+    so that output ``t`` depends on inputs ``≤ t·stride + stride − 1`` (the whole of frame ``t``,
+    nothing later) and the length divides exactly
     (``out_len = in_len / stride`` when ``in_len`` is a multiple of ``stride``)."""
 
     def __init__(self, in_ch: int, out_ch: int, kernel: int, stride: int = 1, dilation: int = 1) -> None:
@@ -82,8 +83,9 @@ class CausalConv1d(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Causal convolution of ``x``: left-pad, then the plain ``Conv1d``.
 
-        Output ``t`` sees inputs ``≤ t·stride`` only, because the ``dilation·(kernel−1) − (stride−1)``
-        zeros on the left (``self.pad``) shift the kernel's whole reach into the past.
+        Output ``t`` sees inputs ``≤ t·stride + stride − 1`` only (the ``stride`` samples of frame ``t``
+        and the past), because the ``dilation·(kernel−1) − (stride−1)`` zeros on the left (``self.pad``)
+        shift the kernel's whole reach into the past.
 
         Args:
             x: ``(B, C_in, N)`` with ``N`` a multiple of ``stride``.
@@ -408,7 +410,7 @@ class VectorQuantizer(nn.Module):
 
 
 class ResidualVQ(nn.Module):
-    """``n_q`` quantizers in series (SoundStream §3.2): quantizer ``k`` codes the residual left by
+    """``n_q`` quantizers in series (SoundStream §3.3): quantizer ``k`` codes the residual left by
     quantizers ``< k``; the reconstruction is the sum of all selected entries.
 
     ``forward(z (B, T, D), n_q=None) → (q (B, T, D), codes (B, n_q, T), commit_loss)``:
@@ -607,7 +609,7 @@ class Codec(nn.Module):
       ``T = ceil(N / HOP)``.
     * ``decode(codes) → wav (B, T · HOP)``.
     * ``forward(wav, n_q=None) → (wav_hat, codes, commit_loss)`` for training; ``n_q`` < ``self.n_q``
-      is *quantizer dropout* (SoundStream §3.2): training with a random number of codebooks makes
+      is *quantizer dropout* (SoundStream §3.3): training with a random number of codebooks makes
       the first codebooks carry the most, so one model serves every bitrate from
       ``bitrate_bps(1)`` to ``bitrate_bps(n_q)``.
     """
@@ -913,8 +915,8 @@ class AudioLM(nn.Module):
         return text_logits, audio_logits
 
     def load_base_lm(self, state_dict: dict[str, torch.Tensor]) -> None:
-        """Initialise from the base TinyStories ``TransformerLM`` (CosyVoice starts its speech
-        LM from a text LLM for the same reason): copy the blocks and final norm, the token
+        """Initialise from the base TinyStories ``TransformerLM`` (CosyVoice 2 starts its speech
+        LM from the Qwen2.5-0.5B text LLM for the same reason): copy the blocks and final norm, the token
         embedding into the first 10k rows of ``text_emb`` and ``lm_head`` into ``text_head``."""
         own = self.state_dict()
         for k, v in state_dict.items():
