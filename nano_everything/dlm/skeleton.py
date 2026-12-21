@@ -110,7 +110,7 @@ class BidirectionalAttention(M.MultiHeadSelfAttention):
     Spec: identical projections, head split, RoPE on q/k, SDPA with ``mask=None`` (every
     position attends to every position), merge heads, output projection. Weight names
     match the AR model so AR checkpoints can initialise a diffusion model if you want to
-    try that (LLaDA-style "adaptation" starts from an AR model).
+    try that (DiffuLLaMA and Dream adapt AR checkpoints this way; LLaDA trains from scratch).
     """
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None) -> torch.Tensor:
@@ -149,7 +149,7 @@ class MaskedDiffusionLM(nn.Module):
       * ``num_layers`` × ``modules.TransformerBlock`` with ``attn`` swapped for
         :class:`BidirectionalAttention`; shared RoPE; ``ln_final``; ``lm_head``.
       * No time/mask-ratio embedding: the fraction of ``[MASK]`` tokens in the input
-        already tells the model where it is in the process (LLaDA, Appendix B.1).
+        already tells the model where it is in the process (LLaDA, Appendix A.1).
       * ``forward(x_t) -> (B, T, vocab_size)`` logits at **every** position; the loss
         picks the masked ones.
     """
@@ -274,7 +274,7 @@ def predict_x0(logits: torch.Tensor, temperature: float, top_p: float,
     #   2. Else ``probs = _top_p_filter(softmax(logits.float() / temperature, -1), top_p)``.
     #   3. ``tok = multinomial(probs.reshape(B * T, V), 1, generator=generator).reshape(B, T)``.
     #   4. ``conf = probs.gather(-1, tok[..., None]).squeeze(-1)``; return ``(tok, conf)``.
-    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step"
+    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals"
     raise NotImplementedError
 
 
@@ -296,7 +296,7 @@ def unmask_schedule(num_masked: int, steps: int) -> list[int]:
     # TODO — Problem (sampling), §4, 4 points. Steps:
     #   1. ``base, rem = divmod(num_masked, steps)``.
     #   2. Return ``[base + 1 if s < rem else base for s in range(steps)]``.
-    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step"
+    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals"
     raise NotImplementedError
 
 
@@ -309,7 +309,7 @@ def denoise(model: MaskedDiffusionLM, x: torch.Tensor, steps: int, *,
             trajectory: list[torch.Tensor] | None = None) -> torch.Tensor:
     """The reverse process: fill every ``mask_id`` position of ``x`` in ``steps`` denoising steps per block.
 
-    LLaDA's sampler (Algorithm 4) with semi-autoregressive blocks, handout §4. Blocks are
+    LLaDA's sampler (Algorithm 5) with semi-autoregressive blocks, handout §4. Blocks are
     consecutive chunks of the *masked columns in left-to-right order*, not of raw
     positions: with a ``P``-token prompt and ``block_length = 4`` the first block is
     positions ``P .. P+3``, and with several holes one block can span two holes. Within a
@@ -347,7 +347,7 @@ def denoise(model: MaskedDiffusionLM, x: torch.Tensor, steps: int, *,
     #   5. ``score`` = ``conf`` for low-confidence remasking or ``rand`` (with ``generator``) for random; set it to ``-inf`` outside ``still_masked = (x == mask_id) & in_block``.
     #   6. Per row ``b`` with ``k = schedule[b][s] > 0``: ``idx = score[b].topk(k).indices``; write ``x[b, idx] = x0_pred[b, idx]``.
     #   7. If ``trajectory`` is a list, append ``x.clone()``; after all blocks return ``x``.
-    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step"
+    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals"
     raise NotImplementedError
 
 
@@ -374,7 +374,7 @@ def generate(model: MaskedDiffusionLM, prompt: torch.Tensor | None, gen_length: 
     #   2. ``x = cat([prompt, full((B, gen_length), mask_id)], dim=1)``.
     #   3. If ``kw.get("cfg_scale", 0) > 0`` and no ``cfg_keep`` was given, set ``cfg_keep`` to a bool ``(P + gen_length,)`` that is True on the prompt.
     #   4. Return ``denoise(model, x, steps, **kw)``.
-    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate or denoise or semi_auto or confidence or remasking or one_step"
+    # Grader: DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "schedule or predict_x0 or generate_fills or denoise_reveals or semi_auto or confidence or remasking or one_step_equals"
     raise NotImplementedError
 
 
@@ -493,7 +493,7 @@ def estimate_nll_bound(model: MaskedDiffusionLM, x0: torch.Tensor, num_mc: int =
                        low_discrepancy: bool = True, scheme: str = "bernoulli") -> torch.Tensor:
     """Monte-Carlo estimate of the per-token NLL upper bound of ``x0``, optionally conditional on a prompt.
 
-    Two estimators of the *same* bound (handout eqs. 4 and 9). ``scheme="bernoulli"`` is
+    Two estimators of the *same* bound (handout eqs. 4 and 11). ``scheme="bernoulli"`` is
     the §3 training estimator: per round draw ``t``, mask every scored position
     independently with probability ``t``, accumulate ``Σ_masked −log p_θ(x0_i | x_t) / t``.
     ``scheme="fixed_count"`` is LLaDA's evaluator (``get_log_likelihood.py``): with ``n``
