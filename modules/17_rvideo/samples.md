@@ -93,10 +93,10 @@ the worst cases.
 (same first frame, a caption that contradicts it), `play_surf.gif`, `play_horses.gif` (a fast clip the model cannot
 follow), `play_drums_t2v.gif` (text only).
 
-## Scaled-up DiT: `dit_large` (105M, 60 000 steps × 64 clips)
+## Scaled-up DiT: `dit_large` (112M; 105M outside the text embedding; 60 000 steps × 64 clips)
 
 Same VAE, judge, 512 held-out clips, 32 Euler steps and guidance 2 as above; the DiT has `d_model 640`, 14 layers
-and 10 heads (3.4× the released model) and saw 1.5× as many clips. Trained in 3.6 h on one idle H200. Full JSON in
+and 10 heads (3.6× the released model's 31M) and saw 1.5× as many clips. Trained in 3.6 h on one idle H200. Full JSON in
 [`samples_large/metrics.json`](samples_large/metrics.json); the handout's Training section reads the
 two models side by side.
 
