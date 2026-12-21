@@ -279,10 +279,12 @@ heads axis.
 
 **Warning (we hit this).** Our first full run used scheme 1. With $d_h = 64$ the $w$ pairs
 rotate by at most $10000^{-40/64} \approx 0.003$ rad per patch, so an 8-patch-wide frame is
-positionally invisible along $w$, and the model never learned to copy a digit sideways: the
-one-step prediction from a clean first frame sat at 17.4 dB PSNR for 5000 steps. Switching to
-scheme 3 took it to 18.6 dB in 3000 steps and 35 dB by the end. Schemes 2 and 3 never had the
-problem; VideoRoPE [14] discusses the allocation question in depth.
+positionally invisible along $w$ and the model has to locate patches by their content instead.
+It can, but slowly: that run sat at 15.3 dB PSNR (below the 15.5 dB repeat-last-frame baseline,
+direction accuracy 0.27) through step 5000 and had reached 18.7 dB when we aborted it at step
+8400. A 3000-step smoke run with scheme 3 ended at 18.6 dB, and the final scheme-3 run was at
+20.6 dB at step 5000 and 34.8 dB at the end (§8). Schemes 2 and 3 never had the problem;
+VideoRoPE [14] discusses the allocation question in depth.
 
 **Notice.** M-RoPE's real trick is not the 3-D part but the *text* part: text ids are equal on
 all three axes, so for text tokens the 3-D rotation is bit-identical to the base model's 1-D
@@ -572,11 +574,14 @@ bit-for-bit at the end.
 > \sigma(z)$, $z \sim \mathcal{N}(0, 1)$, and compute $p(0.5) / p(0.1)$ to two significant
 > figures. **Deliverable:** the derivation (three lines) and the ratio.
 
-**Notice.** The velocity loss has an irreducible floor: at small $t$, $x_t \approx x_0$ and the
-target $\varepsilon - x_0$ still contains the unpredictable $\varepsilon$ (part (b)(iii) makes
-this exact: the floor is the noise variance). The training loss in §8 flattens near 0.04 long
-before the samples stop improving. Do not read a flow-matching loss curve the way you read a
-language-model loss curve; sample and measure instead.
+**Notice.** The velocity loss can have an irreducible floor: part (b)(iii) computes it for
+Gaussian data, where $x_t$ never pins $x_0$ down exactly and the leftover uncertainty, divided
+by $t$, costs a loss of 1 per pixel as $t \to 0$. How large the floor is depends on the data: in
+this world the future is deterministic given the first frame and the caption, so the
+conditioned clips have none, and only the sixth of each batch trained with no clean frames
+(random start positions) does. Either way the §8 loss kept falling 2× while PSNR rose 10 dB
+(§8 Notice). Do not read a flow-matching loss curve the way you read a language-model loss
+curve; sample and measure instead.
 
 ---
 
@@ -664,15 +669,17 @@ $$
 \tag{16}
 $$
 
-over the first 3 generated frames tells you whether the motion matched the caption's
-direction words (the sign with a 0.5-pixel dead zone, so a static axis reads 0). The baseline
+between frame 0 and frame 3 (the first three generated frames when one frame is given) tells
+you whether the motion matched the caption's direction words (the sign with a 0.5-pixel dead
+zone, so a static axis reads 0). The baseline
 that matters is "repeat the last given frame": any model that does not beat it has learned
 nothing about motion.
 
 **Spec.** `psnr(a, b, frames)`: eq. 14 per clip over the selected frames. `ssim(a, b,
 window=7)`: eq. 15 per clip. `centroid(video)`: $(B, T, 2)$ as $(y, x)$. `motion_direction(video,
 k=3, dead_zone=0.5)`: $(B, 2)$ in $\{-1, 0, 1\}$. `direction_accuracy(video, clips, k=3)`:
-fraction of single-digit clips whose direction matches the caption's `(dy, dx)`.
+fraction of single-digit clips whose direction matches the caption's `(dy, dx)`; it compares
+frame `k` with frame 0, so it measures the model only when fewer than `k + 1` frames are given.
 `repeat_last_frame_baseline` and `evaluate` are provided.
 
 > **Problem (evaluation): Exact oracles and a dumb baseline (2 + 1 points)**
@@ -688,13 +695,13 @@ fraction of single-digit clips whose direction matches the caption's `(dy, dx)`.
 > clips below 0.5 (chance is 1/8).
 >
 > (b) *Written: reading decibels* (1 point). The §8 table reports 35.7 dB for the model with
-> one given frame, 15.5 dB for the repeat-last-frame baseline, 44.4 dB with four given frames
-> and 19.4 dB for a two-digit clip. Convert each to a root-mean-square pixel error in 8-bit
+> one given frame, 15.5 dB for the repeat-last-frame baseline and 44.4 dB with four given
+> frames; the Try it output reports 19.4 dB for a two-digit clip. Convert each to a root-mean-square pixel error in 8-bit
 > grey levels (0–255). Then say in one sentence whether the mean of per-clip PSNRs (what the
 > table reports) is above or below the PSNR of the pooled MSE, and why. **Deliverable:** four
 > numbers (two significant figures) and the sentence.
 
-**Notice.** Repeat-last-frame scores a PSNR around 15.5 dB and SSIM 0.55 on this data. The
+**Notice.** Repeat-last-frame scores a PSNR around 15.5 dB and SSIM about 0.53 on this data. The
 smoke runs in §8 sat *below* that for the first few thousand steps while their loss was
 falling nicely: the model was producing speckle. If you only track the loss you will ship
 that model. Always keep a dumb baseline in the evaluation table.
@@ -768,8 +775,9 @@ python -m nano_everything.video.train eval --run full      # or --ckpt <file>
 ≈ 2.6 M clips in 88 minutes; 25.6M parameters (21.8M outside the text embedding), bf16
 autocast, peak lr 3e-4, cosine to 10 %. The run was *not* the first attempt, and the two
 failures are the most instructive part of this module (§1 and §3 warnings): with the
-shared-table RoPE slice (scheme 1) the model sat at 15.3 dB after 5000 steps (below the 15.5 dB
-repeat-last-frame baseline) and never learned to copy a digit sideways; with interleaved RoPE
+shared-table RoPE slice (scheme 1) the model sat at 15.3 dB through 5000 steps (below the 15.5 dB
+repeat-last-frame baseline, while the final run was at 20.6 dB) and was aborted at 18.7 dB after
+8400; with interleaved RoPE
 but no QK-norm, lr 5e-4 reached 24.3 dB at 10 000 steps and then diverged in 500 steps. The
 final recipe (interleaved axes + QK-norm):
 
@@ -795,7 +803,9 @@ GPU test uses 64 clips.
 | 4 | 16 | 45.5 | 0.981 | 1.00 | |
 | 4 | 64 | 44.5 | 0.980 | 1.00 | |
 
-Chance direction accuracy is 0.125. Autoregressive-in-time sampling in chunks of 4 frames
+Chance direction accuracy is 0.125. Direction accuracy compares frames 0 and 3 (eq. 16); with
+four given frames both are conditioning, so the 1.00 in the lower three rows is vacuous and
+only the one-frame rows measure text following. Autoregressive-in-time sampling in chunks of 4 frames
 (§7) scores 30.9 dB on the same clips, lower than one-shot because errors compound.
 
 **Read the table like a researcher.** (i) The future is deterministic given frame 0 and the
@@ -808,10 +818,11 @@ digits whose paths cross get merged or lose one copy (`cond1_02`), and captions 
 "and bounces" (which is almost always present in training) are followed less reliably (2 of
 16 rows in the text-control strips move the wrong way).
 
-**Notice.** The loss curve of this run flattened near 0.04 long before the end while PSNR kept
-climbing, from 24.8 dB at step 10 000 to 34.8 dB at step 40 000: in flow matching the loss is
-dominated by the irreducible noise term (Problem (flow_matching) part (b)), and the part that
-matters, the posterior mean of $x_0$, improves underneath it. The two numbers that caught the
+**Notice.** The loss curve of this run is a poor proxy for the samples: between step 10 000 and
+step 40 000 the smoothed loss fell from 0.017 to 0.008, about 2×, while PSNR rose from 24.8 dB
+to 34.8 dB, a 10× drop in pixel error. The loss is an average over every flow time and over all
+1024 tokens, most of them black background that the model gets right early; the digit pixels
+that decide PSNR are a small part of that average. The two numbers that caught the
 failed runs were not losses: a PSNR *below the repeat-last-frame baseline* at 5000 steps
 (scheme 1 RoPE) and a maximum attention logit of 143 (no QK-norm). Put both in your training
 log before you put the loss there.
@@ -1015,13 +1026,13 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 patches and RoPE | `diffusers` `embeddings.py` (`get_3d_rotary_pos_embed`, `CogVideoXPatchEmbed`); `transformer_wan.py` (`WanRotaryPosEmbed`); `transformers` `modeling_qwen2_vl.py` (`mrope_section`) and `modeling_qwen3_vl.py` (`recomposition_frequencies`); VideoRoPE [14] §3 |
-| §2 the world | Srivastava et al. 2015 [20] §4.1 (the original Moving MNIST generator) |
-| §3 DiT | DiT paper [6] §3 (adaLN-Zero); `diffusers` `transformer_wan.py` (`WanTransformerBlock`, `attn2`), `cogvideox_transformer_3d.py` (`CogVideoXLayerNormZero`), `transformer_hunyuan_video.py` (dual- and single-stream blocks); ViT-22B [11] §2.3 (QK-norm) |
-| §4 flow matching | Lipman et al. [7] §4; Liu et al. [8] §2; SD3 [9] §3 (logit-normal, eq. 23 there); `diffusers` `scheduling_flow_match_euler_discrete.py`; Karras et al. [21] Alg. 1 (Heun) |
+| §1 patches and RoPE | `diffusers` `embeddings.py` (`get_3d_rotary_pos_embed`, `CogVideoXPatchEmbed`); `transformer_wan.py` (`WanRotaryPosEmbed`); `transformers` `modeling_qwen2_vl.py` (`mrope_section`) and `modeling_qwen3_vl.py` (`recomposition_frequencies`); VideoRoPE [14] §3 (analysis) and §4 (allocation) |
+| §2 the world | Srivastava et al. 2015 [20] §3.1 (the original Moving MNIST generator) |
+| §3 DiT | DiT paper [6] §3 (adaLN-Zero); `diffusers` `transformer_wan.py` (`WanTransformerBlock`, `attn2`), `cogvideox_transformer_3d.py` (`CogVideoXLayerNormZero`), `transformer_hunyuan_video.py` (dual- and single-stream blocks); ViT-22B [11] §2 (QK-norm) |
+| §4 flow matching | Lipman et al. [7] §4; Liu et al. [8] §2; SD3 [9] §3.1 (logit-normal, eq. 19 there); `diffusers` `scheduling_flow_match_euler_discrete.py`; Karras et al. [21] Alg. 1 (Heun) |
 | §5 conditioning | Ho & Salimans [10] Alg. 1–2; `pipeline_wan_i2v.py` (mask + condition latent); `pipeline_cogvideox_image2video.py` |
 | §6 evaluation | Wang et al. [18] eq. 13 (SSIM); VBench for what the real systems report |
-| §7 autoregressive time | Diffusion Forcing [15] §3; CausVid [16] §3; Self-Forcing [17] §3 |
+| §7 autoregressive time | Diffusion Forcing [15] §3; CausVid [16] §4; Self-Forcing [17] §3 |
 
 ## Appendix B: extensions
 
@@ -1147,8 +1158,10 @@ t^2}$. Since $\varepsilon - x_0 = (x_t - x_0)/t$, $\operatorname{Var}[\varepsilo
 = \operatorname{Var}[x_0 \mid x_t] / t^2 = \frac{\sigma^2}{(1 - t)^2 \sigma^2 + t^2}$. At $t \to
 0$ this is $1$ (the noise variance per pixel: $x_t$ pins $x_0$ down but says nothing about
 which $\varepsilon$ was added); at $t \to 1$ it is $\sigma^2$ (the data variance: pure noise
-says nothing about $x_0$). The floor never vanishes, which is why the loss in §8 flattens
-near 0.04 while the samples keep improving.
+says nothing about $x_0$). For Gaussian data the floor never vanishes. For data on a finite
+set, such as digits at integer positions, the posterior over $x_0$ collapses exponentially
+fast as $t \to 0$ and the floor goes to zero, which is why the §8 loss keeps falling instead of
+flattening.
 
 </details>
 
@@ -1216,7 +1229,7 @@ they pull the mean dB down.
 10. J. Ho, T. Salimans. *Classifier-Free Diffusion Guidance.* NeurIPS 2021 Workshop on Deep Generative Models. https://arxiv.org/abs/2207.12598
 11. M. Dehghani et al. *Scaling Vision Transformers to 22 Billion Parameters.* ICML 2023. https://arxiv.org/abs/2302.05442
 12. P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, Y. Fan, K. Dang, M. Du, X. Ren, R. Men, D. Liu, C. Zhou, J. Zhou, J. Lin. *Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution.* arXiv:2409.12191, 2024. https://arxiv.org/abs/2409.12191
-13. Qwen Team, Alibaba. *Qwen3-VL.* Model release, technical blog and code (Interleaved-MRoPE), 2025. https://github.com/QwenLM/Qwen3-VL
+13. S. Bai, Y. Cai, R. Chen et al. (Qwen Team, Alibaba). *Qwen3-VL Technical Report.* arXiv:2511.21631, 2025. https://arxiv.org/abs/2511.21631 (code, Interleaved-MRoPE: https://github.com/QwenLM/Qwen3-VL)
 14. X. Wei, X. Liu, Y. Zang, X. Dong, P. Zhang, Y. Cao, J. Tong, H. Duan, Q. Guo, J. Wang, X. Qiu, D. Lin, J. Wang. *VideoRoPE: What Makes for Good Video Rotary Position Embedding?* arXiv:2502.05173, 2025. https://arxiv.org/abs/2502.05173
 15. B. Chen, D. Martí Monsó, Y. Du, M. Simchowitz, R. Tedrake, V. Sitzmann. *Diffusion Forcing: Next-token Prediction Meets Full-Sequence Diffusion.* NeurIPS 2024. https://arxiv.org/abs/2407.01392
 16. T. Yin, Q. Zhang, R. Zhang, W. T. Freeman, F. Durand, E. Shechtman, X. Huang. *From Slow Bidirectional to Fast Autoregressive Video Diffusion Models (CausVid).* CVPR 2025. https://arxiv.org/abs/2412.07772
