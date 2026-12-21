@@ -111,6 +111,13 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(not bad_title, "Problem titles are 'Problem (name): Title (N points)' or '(N + M points)'" + (f" ({bad_title})" if bad_title else ""))
     roman = [i + 1 for i, ln in enumerate(lines) if re.match(r">\s*\((?:i{1,3}|iv|v|vi{0,3})\)", ln)]
     r.check(not roman, "no blockquote line starts with a roman numeral (pandoc makes it a list item)" + (f" (lines {roman})" if roman else ""))
+    wrapped, in_math = [], False                   # skip $$ display blocks: "+ \\tfrac" is fine there
+    for i, ln in enumerate(lines):
+        if ln.strip() == "$$":
+            in_math = not in_math
+        elif not in_math and re.match(r"\s*[-*+]\s+\\[A-Za-z]", ln):
+            wrapped.append(i + 1)
+    r.check(not wrapped, "no line starts with '- \\cmd' (wrapped math that Markdown parses as a list item)" + (f" (lines {wrapped})" if wrapped else ""))
     names = test_names(mod)
     sel: dict[str, set[str]] = {}
     terms: dict[str, set[str]] = {}

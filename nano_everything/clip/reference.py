@@ -428,7 +428,7 @@ def clip_loss(img_emb: torch.Tensor, txt_emb: torch.Tensor, logit_scale: torch.T
 
 def siglip_loss(img_emb: torch.Tensor, txt_emb: torch.Tensor, logit_scale: torch.Tensor | float,
                 logit_bias: torch.Tensor | float) -> torch.Tensor:
-    """SigLIP's pairwise sigmoid loss (Zhai et al. 2023, eq. 2): every ``(image_i, text_j)`` pair
+    """SigLIP's pairwise sigmoid loss (Zhai et al. 2023, §3.2 and Algorithm 1): every ``(image_i, text_j)`` pair
     is its own binary classification.
 
     ``L = s · I @ T.T + b``; ``z_ij = +1`` on the diagonal and ``-1`` elsewhere;

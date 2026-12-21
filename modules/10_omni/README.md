@@ -46,7 +46,8 @@ one H200 for the full recipe.
   actually used both inputs.
 
 **Budget.** Points are coding + written; hours assume you have done the base module and
-Modules 2 and 6 (whose reference solutions this module imports).
+Module 2 (`modules/02_vlm/README.md`) and Module 6 (`modules/06_speech/README.md`), whose
+reference solutions this module imports.
 
 | Section | Points (code + written) | Hours | Compute |
 |---|---|---|---|
@@ -144,8 +145,9 @@ Implement, run the `-k` filter, repeat. Each section ends with a *Notice*: the r
 takeaway. Written parts go in a notebook or text file of your own; the answers are in
 Appendix D, so check yourself only after writing. Nothing in `modules.py` changes: `OmniModel`
 holds the `TransformerLM`, grows its vocabulary by six special tokens, swaps in a longer rotary
-table, and runs the forward itself from the LM's sub-modules. Qwen2.5-Omni's `Thinker`
-subclasses the text model in exactly this way.
+table, and runs the forward itself from the LM's sub-modules. Qwen2.5-Omni's Thinker is built
+the same way: `Qwen2_5OmniThinkerModel` keeps the text decoder as its `language_model`
+sub-module next to `audio_tower` and `visual`, and feeds it the scattered embeddings.
 
 **Notation.** $B$ batch, $T$ tokens in the LM sequence, $N$ waveform samples at 16 kHz,
 $T_m$ log-mel frames (100 per second), $F = 80$ mel bins, $T'$ audio tokens (25 per second),
@@ -164,9 +166,9 @@ patches, a $2 \times 2$ merger; the 10k TinyStories BPE for the prompts):
 |---|---|---|
 | 1 s of speech | 26 | $T_m = 1 + 100 = 101$ frames, $\lceil \lceil 101 / 2 \rceil / 2 \rceil = 26$ |
 | 10 s of speech | 251 | $T_m = 1001 \to 501 \to 251$; the longest LJSpeech clip (10.09 s, 1010 frames) is 253 |
-| audio boundaries | 2 | `<\|audio_start\|>`, `<\|audio_end\|>` |
+| audio boundaries | 2 | the `audio_start` and `audio_end` tokens of §2 |
 | one 224-px picture | 64 | $(224 / 14)^2 = 256$ patches, merged $2 \times 2$ to $8 \times 8$ |
-| vision boundaries | 2 | `<\|vision_start\|>`, `<\|vision_end\|>` |
+| vision boundaries | 2 | the `vision_start` and `vision_end` tokens of Module 2 |
 | `transcribe:` / `caption:` / `does the speech match the picture?` | 7 / 5 / 10 | the base tokenizer |
 | answer + eos | $\lvert y \rvert + 1$ | `yes` / `no` are single tokens |
 
@@ -303,7 +305,8 @@ overwritten at the embedding layer with the encoder's output.
 ```
 
 Qwen2-Audio and Qwen2.5-Omni call these `<|audio_bos|> <|AUDIO|> <|audio_eos|>` [1, 2]; the
-vision triple is Module 2's. Six rows are appended to the embedding table and the output head
+vision triple is Module 2's, that is Qwen2.5-VL's `<|vision_start|> <|image_pad|> <|vision_end|>`
+(Qwen2.5-Omni's tokenizer renames them `<|vision_bos|> <|IMAGE|> <|vision_eos|>`). Six rows are appended to the embedding table and the output head
 by Module 2's `extend_vocab`, so the text checkpoint's logits over the old vocabulary are
 untouched. With $E$ the embedding table, $a_{b,r}$ the $r$-th valid audio token of row $b$ and
 $v_{b,s}$ its $s$-th merged image token, the input to the first block at position $t$ is
@@ -359,9 +362,10 @@ frames row-major and `masked_scatter`s them.
 > rotary table. How many tokens does a matching example with the longest LJSpeech clip
 > (10.09 s, 1,010 frames) cost, and how many seconds of speech can the extended 1,024-row table
 > hold alongside one picture, the matching prompt and the answer? Then say in one sentence why
-> the 1,024-row table is safe for *any* 1,024-token sequence although TMRoPE (§3) assigns
-> positions that are not the token index. **Deliverable:** the two numbers with the arithmetic
-> and the sentence.
+> the 1,024-row table is safe for *any* 1,024-token sequence of text, audio and images (the
+> three kinds this module's data contains) although TMRoPE (§3) assigns positions that are not
+> the token index, and name the segment kind for which this argument fails. **Deliverable:** the
+> two numbers with the arithmetic and the sentence.
 
 **Notice.** Prompts here are plain strings (`transcribe:`, `caption:`,
 `does the speech match the picture?`) because the base LM has never seen an instruction; they
@@ -542,7 +546,7 @@ logits read at each row's current end, greedy or nucleus sampling, eos stripped.
 > the omni forward equals `TransformerLM.forward` to 1e-5.
 > `test_omni_forward_shapes_and_modality_dependence` checks that audio changes the logits after
 > `<|audio_start|>` and not at it, that the image changes the logits after `<|vision_start|>`
-> and not before, that a short clip padded inside a batch gives the same logits as the clip
+> and not at or before it, that a short clip padded inside a batch gives the same logits as the clip
 > alone, and that audio-only and image-only sequences work.
 > `test_loss_ignores_prefix_positions` writes eq. 5 out by hand for one example.
 > `test_generate_handles_ragged_prefixes_and_strips_eos` requires that a row decoded alone
@@ -550,8 +554,8 @@ logits read at each row's current end, greedy or nucleus sampling, eos stripped.
 > CUDA) fits four audio + image examples in 150 steps and decodes them back.
 >
 > (b) *Written: what the no-cache decoder costs* (1 point). `generate` runs a full forward over
-> the buffer at every step. For a prefix of $P = 331$ tokens (a 10 s clip, a picture and the
-> matching prompt) and $n$ new tokens, count the token-forwards (tokens passed through the LM,
+> the buffer at every step. For a prefix of $P = 329$ tokens (a 10 s clip, a picture and the
+> matching prompt: the 331-token example of Setup without its answer and eos) and $n$ new tokens, count the token-forwards (tokens passed through the LM,
 > summed over steps) of this loop and of a KV-cache decoder that processes the prefix once and
 > then one token per step, for $n = 20$ and $n = 60$ (the eval cap). **Deliverable:** the four
 > numbers, the ratio for each $n$, and one sentence on why this module gets away without a cache.
@@ -630,15 +634,17 @@ python -m nano_everything.omni.train train --stage B --out stageB --init-ckpt da
 python -m nano_everything.omni.train eval --ckpt data/omni/runs/stageB/final.pt                            # 1 min
 ```
 
-**What the curves look like.** Stage A: the COCO loss starts at 3.5 (the merger already
-speaks *a* language model's language, Module 2's) and settles at 3.28; the LJSpeech loss falls
-from 5.3 to 3.9 and the Flickr8k one from 4.8 to 3.5. The frozen TinyStories LM cannot
-transcribe, but the encoder has learned to push content into it (constant audio instead of
-the clip costs 1.3 nats per token on held-out LJSpeech). Stage B: the audio losses collapse
-within 2,000 steps of unfreezing (LJSpeech 1.8 → 0.99 → 0.52 at step 4,000 → 0.14 at the
-end; Flickr8k 0.22), the matching loss goes 0.38 → 0.09, COCO drifts from 2.68 to 2.17, and
-the text-replay loss *rises* from 1.40 to 1.68 in the first 8,000 steps and recovers to 1.63
-as the learning rate decays. That rise is the forgetting the replay is there to bound.
+**What the curves look like.** Stage A: the COCO loss starts at 5.7 (the merger arrives
+speaking Module 2's LM, not this one), is at 3.5 by step 500 and settles at 3.28; over the
+same stretch the LJSpeech loss falls from 5.3 to 3.9 and the Flickr8k one from 4.8 to 3.5.
+The frozen TinyStories LM cannot transcribe, but the encoder has learned to push content into
+it: on the 504 held-out LJSpeech clips the stage A checkpoint's loss is 4.0 nats per target
+token with the clip and 8.2 when the clip's log-mels are replaced by their per-bin mean.
+Stage B: the audio losses collapse within 2,000 steps of unfreezing (LJSpeech 1.8 at step
+1,000 → 0.99 at 2,000 → 0.52 at 4,000 → 0.14 at the end; Flickr8k 0.22), the matching loss
+goes 0.38 → 0.09, COCO drifts from 2.68 to 2.17, and the text-replay loss *rises* from 1.40
+to a peak of 1.71 around step 10,000 and recovers to 1.63 as the learning rate decays. That
+rise is the forgetting the replay is there to bound.
 Wall clock on one H200: stage A 10 min, stage B 50 min, `eval` 71 s. The whole recipe is
 about one GPU-hour; the development runs behind this handout took about 2.6.
 
@@ -649,20 +655,22 @@ about one GPU-hour; the development runs behind this handout took about 2.6.
 > ```bash
 > OMNI_IMPL=skeleton python -m pytest modules/10_omni/test_omni.py -k "match_accuracy or overfit"
 > ```
-> (`match_accuracy` is the §6 metric, `test_overfit_tiny_batch_on_gpu` the end-to-end fit), plus
+> (`match_accuracy` is the §6 metric, `test_overfit_tiny_batch_on_gpu` the end-to-end fit; the
+> overfit test is shared with Problem (omni_model) and is skipped without CUDA, so on a CPU-only
+> machine this filter grades `test_match_accuracy` alone and the fit is checked by your run), plus
 > `eval.json`, a `modules/10_omni/samples.md` of held-out examples (`play --demo N --samples-md`),
 > and a paragraph on what each path gets right and wrong, with your numbers against the §6 table.
 
 **Notice: the first recipe memorised the transcripts instead of listening.** The run that
 preceded this one used a Whisper-style `Conv1d` stem (so only the Transformer blocks could be
 copied from Module 6) and a cautious LM learning rate of 8e-5, Module 2's value. After 24,000
-steps its LJSpeech *training* loss was 2.2 and its held-out loss 4.65; it transcribed a clip
-about printing as *"president and mrs kennedy went to the spot where the presidential party…"*,
-fluent LJSpeech-style text recalled from the training set, for a WER of 1.04, while its
-captions (BLEU-1 0.611) and even its matching accuracy (0.61) looked healthy. Held-out loss with
-the real audio was 4.65 and with a constant audio input 6.0, so the audio was being used a
-little, and memorising 12,600 transcripts was simply the cheaper way to lower the training
-loss. Two changes fixed it: copying the *whole* Module 6 encoder (stem included) so the LM
+steps its LJSpeech *training* loss was still 1.9 (the released run reaches 0.14); it transcribed
+a clip about printing as *"president and mrs kennedy went to the spot where the presidential
+party…"*, fluent LJSpeech-style text recalled from the training set, for a WER of 1.04, while its
+captions (BLEU-1 0.611) and even its matching accuracy (0.61) looked healthy. The audio was
+being used a little (0.61 against 0.48 and 0.50 for its two swapped-modality controls), and
+memorising 12,600 transcripts was simply the cheaper way to lower the training loss. Two
+changes fixed it: copying the *whole* Module 6 encoder (stem included) so the LM
 starts from features that already linearly decode to characters, and letting the LM move
 (3e-4). A 2,500-step audio-only probe went from WER 1.04 to 0.185 with those two changes alone.
 A shortcut that the loss cannot see is the characteristic failure of multi-task multimodal
@@ -689,7 +697,7 @@ references the omni model has to match.
 | Model | LJSpeech, 504 held-out clips | CER | Flickr8k spoken captions, 1,000 test clips, 183 speakers |
 |---|---|---|---|
 | Module 6 ASR (CTC, 19.4M, this encoder's initialisation) | **0.057** | 0.013 | — |
-| stage A only (LM frozen) | 0.92 | 0.68 | 0.92 |
+| stage A only (LM frozen; 200 / 300 clips) | 0.92 | 0.68 | 0.92 |
 | first attempt (Conv1d stem, LM lr 8e-5) | 1.04 | 0.76 | 0.99 |
 | **released (stage A + B)** | **0.087** | 0.044 | **0.102** |
 
@@ -946,9 +954,9 @@ the real one is); OMITTED = the real system has a component with no counterpart 
 | Encoder init | stem + blocks + final norm from Module 6's CTC-trained ASR encoder (19.4M, 24 h of speech) | Whisper-large-v3 (1.55B, 680k h of weakly supervised audio) | SAME (the strength of the pretrained encoder is the main thing that does not scale down; see the §5 Notices) |
 | Audio projector | `RMSNorm → Linear(384, 512)` | `ln_post → proj` (`Qwen2_5OmniAudioEncoder`) | SAME |
 | Vision encoder | Module 2's ViT (6 layers, width 384, 14-px patches) + 2×2 merger, initialised from Module 2's VLM | Qwen2.5-VL's ViT (about 675M, window attention, 2-D RoPE, 14-px patches) + 2×2 MLP merger, initialised from Qwen2.5-VL | SAME (structure; see Module 2's Appendix A for its own simplifications) |
-| Boundary tokens | `<\|audio_start\|> <\|audio_pad\|> <\|audio_end\|>`, `<\|vision_start\|> <\|image_pad\|> <\|vision_end\|>` | `<\|audio_bos\|> <\|AUDIO\|> <\|audio_eos\|>`, `<\|vision_start\|> <\|image_pad\|> <\|vision_end\|>` | SAME |
+| Boundary tokens | the six tokens of §2: `audio_start`, `audio_pad`, `audio_end` and Module 2's `vision_start`, `image_pad`, `vision_end` | Qwen2.5-Omni's tokenizer: `audio_bos`, `AUDIO`, `audio_eos` and `vision_bos`, `IMAGE`, `vision_eos` (Qwen2.5-VL, which Module 2 follows, has `vision_start`, `image_pad`, `vision_end`) | SAME (names differ) |
 | Prompt format | `transcribe:` / `caption:` / a question, no roles | ChatML template with system / user / assistant turns | SIMPLIFIED (three fixed prompts instead of instructions) |
-| Position ids | TMRoPE: (t, h, w) streams, 40 ms per id, audio +1 per token, video `floor(k·25/fps)`, av interleaved in 2 s chunks (video first), text resumes at max + 1; rotary pairs split 4 / 6 / 6 at $d_h = 32$ | `Qwen2_5OmniThinkerModel.get_rope_index`: `position_id_per_seconds = 25`, `seconds_per_chunk = 2`, `get_chunked_index`, video ids `arange(grid_t) · second_per_grid_t · 25`; each image is treated as two identical frames; Qwen3-Omni interleaves 24 / 20 / 20 rotary angles and drops the chunks | SAME |
+| Position ids | TMRoPE: (t, h, w) streams, 40 ms per id, audio +1 per token, video `floor(k·25/fps)`, av interleaved in 2 s chunks (video first), text resumes at max + 1; rotary pairs split 4 / 6 / 6 at $d_h = 32$ | `Qwen2_5OmniThinkerModel.get_rope_index`: `position_id_per_seconds = 25`, `seconds_per_chunk = 2`, `get_chunked_index`, video ids `arange(grid_t) · second_per_grid_t · 25`; an image has `grid_t = 1` and so one temporal id (the processor's duplication of each image into two identical frames feeds the ViT's 3-D patch embedding, not the position ids); Qwen3-Omni interleaves 24 / 20 / 20 rotary angles and drops the chunks | SAME |
 | Rotary table | extended from 256 to 1,024 rows | Qwen2.5-Omni trains at 8,192 tokens, then 32,768 in its last stage | SAME (tables have no weights) |
 | Objective | next-token cross-entropy on the text target, prefix masked (eq. 5) | the same | SAME |
 | Recipe | A: encoders + projectors, LM frozen; B: everything + 20% text replay | Qwen2.5-Omni: stage 1 encoders (adapters first) with the LLM locked, stage 2 all parameters on the full mixture, stage 3 long sequences (32k); text data in every stage | SAME (two stages; no long-sequence stage) |
@@ -961,7 +969,7 @@ Where to read the real code, by section:
 | Section | Code to read |
 |---|---|
 | §1 audio encoder | `transformers` `modeling_qwen2_5_omni.py` (`Qwen2_5OmniAudioEncoder`: conv stem, `avg_pooler`, `ln_post`, `proj`); Whisper `model.py` (`AudioEncoder` stem); Qwen2-Audio report §2 |
-| §2 interleaving | `Qwen2_5OmniThinkerModel.forward` (`masked_scatter` of audio and image features at the pad ids); `processing_qwen2_5_omni.py` (how many `<\|AUDIO\|>` tokens a clip gets) |
+| §2 interleaving | `Qwen2_5OmniThinkerModel.forward` (`masked_scatter` of audio and image features at the pad ids); `processing_qwen2_5_omni.py` (how many `AUDIO` placeholder tokens a clip gets) |
 | §3 TMRoPE | `Qwen2_5OmniThinkerModel.get_rope_index`, `get_llm_pos_ids_for_vision`, `get_chunked_index`; Qwen2.5-Omni report §2.2 ("Video and TMRoPE"); Qwen2-VL report §2.1 (M-RoPE) |
 | §4 forward / decoding | `Qwen2_5OmniThinkerForConditionalGeneration` (the Thinker is the text model with multimodal embeddings); Module 1's engine for the KV cache this module leaves out |
 | §5 recipe | Qwen2.5-Omni report §3 (three pre-training stages) and §4 (post-training) |
@@ -1041,10 +1049,14 @@ picture, prompt, `yes`, eos), 77 more than the base LM's 256-row table; the audi
 (255) leaves one position for everything else. With the 1,024-row table and the same
 picture, prompt and answer, the audio may take $1024 - (2 + 2 + 64 + 10 + 2) = 944$ tokens:
 $944 / 25 = 37.8$ s of speech (eq. 1 inverted: $T_m \le 4 \cdot 944 = 3776$ frames, 37.75 s).
-The table is safe for any 1,024-token sequence because TMRoPE's ids never exceed the token
-index: text and audio advance the counter by exactly one per token, and an image of $m_h m_w$
-tokens advances it by only $\max(m_h, m_w)$, so the maximum id of a $T$-token sequence is at
-most $T - 1$ (and 56 less than that for every 224-px picture in it).
+The table is safe for any 1,024-token sequence of text, audio and images because for those
+kinds TMRoPE's ids never exceed the token index: text and audio advance the counter by exactly
+one per token, and an image of $m_h m_w$ tokens advances it by only $\max(m_h, m_w)$, so the
+maximum id of a $T$-token sequence is at most $T - 1$ (and 56 less than that for every 224-px
+picture in it). The argument fails for video: a frame sampled at $f$ fps adds $m_h m_w$ tokens
+but moves the clock by $25 / f$ ids, so a 1 fps video of $2 \times 2$ frames uses 25 ids per 4
+tokens and would overrun the table after about 160 tokens; `segments_from_ids` never produces a
+video segment, and a video pipeline would size the table from the clip's duration instead.
 
 </details>
 
@@ -1095,8 +1107,8 @@ costs $P + n$.
 
 | $n$ | no cache | KV cache | ratio |
 |---|---|---|---|
-| 20 | $20 \cdot 331 + 190 = 6{,}810$ | $351$ | $19\times$ |
-| 60 | $60 \cdot 331 + 1{,}770 = 21{,}630$ | $391$ | $55\times$ |
+| 20 | $20 \cdot 329 + 190 = 6{,}770$ | $349$ | $19\times$ |
+| 60 | $60 \cdot 329 + 1{,}770 = 21{,}510$ | $389$ | $55\times$ |
 
 (The attention cost grows faster still, quadratically in the length of each forward.) The
 module gets away without a cache because its outputs are short (a transcript of a few dozen

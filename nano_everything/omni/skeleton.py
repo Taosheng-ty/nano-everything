@@ -94,7 +94,7 @@ def audio_token_count(mel_frames: int) -> int:
         ``T'``, the number of audio tokens the LM sees (also the number of ``<|audio_pad|>`` tokens to emit).
     Pitfalls:
         ``T // 4`` is wrong for most ``T``; ``test_log_mel_frames_rate_and_token_count`` checks
-        ``T = 1 … 1010`` against ``ceil(ceil(T / 2) / 2)``.
+        nine values of ``T`` from 1 to 1010 against ``ceil(ceil(T / 2) / 2)``.
     """
     # TODO — Problem (audio_encoder), §1, 3 points. Steps:
     #   1. Integer ceil-halving twice: ``((T + 1) // 2 + 1) // 2``.
@@ -566,8 +566,8 @@ class OmniModel(nn.Module):
     the LM's rotary table to ``cfg.max_positions`` rows and wraps it in Module 2's :class:`MRotaryEmbedding`
     (``cfg.mrope_section``; ``None`` = Module 2's default split of the rotary pairs). The LM's own
     ``forward`` is never called: :meth:`forward` runs the LM's blocks itself so that it can scatter
-    audio and image features into the embeddings and rotate with TMRoPE tables, exactly as
-    Qwen2.5-Omni's ``Thinker`` subclasses the text model. See :meth:`forward` for the spec.
+    audio and image features into the embeddings and rotate with TMRoPE tables, as Qwen2.5-Omni's
+    ``Qwen2_5OmniThinkerModel`` does with its ``language_model`` sub-module. See :meth:`forward` for the spec.
     """
 
     def __init__(self, lm: TransformerLM, cfg: OmniConfig) -> None:

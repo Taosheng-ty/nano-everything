@@ -85,8 +85,8 @@ research:
 *Figure 1. One MoE layer on twelve tokens with four experts and $k = 2$. The router scores every
 expert for every token; the two highest scores are selected (coloured). The sorted dispatch
 of §2 flattens the 24 assignments, stable-sorts them by expert into one contiguous slice per
-expert (here with counts `9, 6, 5, 4`), runs one matmul per slice, and `index_add_`-s each
-result back to its token with the gate weight. The traced token goes to two experts and
+expert (here with counts `9, 6, 5, 4`), runs each expert once on its slice, and
+`index_add_`-s each result back to its token with the gate weight. The traced token goes to two experts and
 returns to one output row.*
 
 The base model has none of this. Its training loop, data pipeline and checkpoints are all
@@ -536,8 +536,10 @@ hidden units among fine-grained experts without the noise: with all $E$ experts 
 unit gates the sum of the experts is the dense FFN again.
 
 **Spec.** `MoETransformerLM(vocab, context, d_model, layers, heads, d_ff, MoEConfig)` swaps
-`layers[i].ffn` for an `MoELayer` in `moe_layers` (default all); `aux_loss()` returns a
-tensor on the model's device (even when zero); `expert_utilization()` returns
+`layers[i].ffn` for an `MoELayer` in `moe_layers` (default all); `aux_loss()` returns the
+sum over the MoE layers of each layer's `aux_loss + z_loss` from the last forward (already
+scaled by their coefficients), as a tensor on the model's device even when both coefficients
+are zero; `expert_utilization()` returns
 `(num_moe_layers, E)` fractions that sum to 1 per row; `num_active_params()` replaces each
 MoE layer's parameter count by its active count. `upcycle_from_dense(dense_state_dict,
 moe_model, mode)` copies every non-FFN tensor, then fills the experts by `"copy"` or
@@ -598,6 +600,9 @@ local experts, `all_to_all_single` for the per-rank counts, then the rows, then 
 per-(rank, local expert) counts the receiver needs to regroup rows by expert; local expert
 matmuls on contiguous slices; all-to-all back; gate-weighted `index_add_`. Four all-to-alls in
 total (the docstring walks through them). Must equal the single-process `MoELayer` exactly.
+The EP layer routes with `topk_gating` and no selection bias, so the equality is for a layer
+with `bias_update_rate = 0` (the test's setting); wiring the §4 controller into it is left to
+Appendix B.
 
 > **Problem (expert_parallel): Expert parallelism, code part optional (3 + 2 points)**
 >
@@ -888,7 +893,7 @@ Where to read the real code, by section:
 |---|---|
 | §1 router / gating | `transformers` `MixtralSparseMoeBlock` and `Qwen3MoeSparseMoeBlock`; DeepSeek-V3 `inference/model.py` (`Gate`: sigmoid scores, `bias`, group-limited top-k); vLLM `model_executor/layers/fused_moe/` |
 | §2 dispatch | MegaBlocks `megablocks/layers/moe.py` (dropless, grouped GEMM); vLLM `fused_moe.py` Triton kernel |
-| §3 balancing | Switch Transformer paper §2.2 and §4 (capacity factor, aux loss); ST-MoE z-loss; Megatron `moe_utils.py` |
+| §3 balancing | Switch Transformer paper §2.1 (capacity factor, Figure 3), §2.2 (aux loss, eqs. 4–6) and Table 1 (capacity-factor sweep); ST-MoE eq. 5 (z-loss); Megatron `moe_utils.py` |
 | §4 DeepSeekMoE | DeepSeekMoE paper; DeepSeek-V3 report §2.1.2 (aux-loss-free balancing, sequence-wise loss, node-limited routing) and `Gate` in `inference/model.py` |
 | §5 upcycling | Sparse Upcycling paper; Qwen1.5-MoE blog (split-with-noise initialisation); `transformers` Qwen2-MoE conversion scripts |
 | §6 EP | DeepEP; Megatron `token_dispatcher.py`; DeepSpeed-MoE; DeepSeek-V3 report §3 (all-to-all overlap, FP8 dispatch) |

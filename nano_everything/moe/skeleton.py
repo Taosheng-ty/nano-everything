@@ -525,13 +525,15 @@ class ExpertParallelMoELayer(nn.Module):
             the reverse exchange swaps ``send_sizes`` and ``recv_sizes``. Rows arrive grouped by
             source rank and, within a source, by expert, which is why exchange 3 is needed
             before the local matmuls (``test_expert_parallel_matches_single_process``, 2 GPUs).
+            Routing here passes no ``selection_bias``: the layer matches a single-process
+            :class:`MoELayer` with ``bias_update_rate = 0`` (the test's setting).
         """
         # TODO — Problem (expert_parallel), §6, 3 points. Steps:
         #   1. Flatten to ``xf (T, d)``; ``weights, indices, _ = topk_gating(self.router(xf), top_k, renormalize)``; flatten and stable-sort the assignments by expert as in §2 (``sorted_e, sorted_t, sorted_w``).
         #   2. ``counts = bincount(sorted_e, minlength=E)``; ``send_counts = counts.view(world_size, per_rank).sum(1)``; ``all_to_all_single`` it into ``recv_counts`` (exchange 1, ``world_size`` integers each way).
         #   3. ``send_buf = xf[sorted_t]``; ``recv_buf = xf.new_empty(sum(recv_sizes), d)``; ``all_to_all_single(recv_buf, send_buf, recv_sizes, send_sizes)`` (exchange 2, the activations out).
         #   4. ``all_to_all_single`` ``counts.view(world_size, per_rank)`` into ``recv_local_counts`` of shape ``(src_rank, local_e)`` (exchange 3), so the receiver knows which local expert each received row wants.
-        #   5. Build ``row_expert`` by ``repeat_interleave`` over the ``(src_rank, local_e)`` segments; ``regroup = sort(row_expert, stable=True).indices``; run each local expert on its contiguous slice of ``recv_buf[regroup]``; undo with ``out_recv[regroup] = out_grouped``.
+        #   5. Build ``row_expert`` by ``repeat_interleave`` over the ``(src_rank, local_e)`` segments; ``regroup = sort(row_expert, stable=True).indices``; run each local expert on its contiguous slice of ``recv_buf[regroup]`` (slice sizes ``recv_local_counts.sum(0)``, summed over sources); undo with ``out_recv[regroup] = out_grouped``.
         #   6. ``all_to_all_single(out_send, out_recv, send_sizes, recv_sizes)`` (exchange 4, outputs back, sizes reversed); ``out.index_add_(0, sorted_t, sorted_w[:, None] * out_send)``; reshape to ``x.shape``.
         # Grader: MOE_IMPL=skeleton python -m pytest modules/09_moe/test_moe.py -k "expert_parallel"
         raise NotImplementedError

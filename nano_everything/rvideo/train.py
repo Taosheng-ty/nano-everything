@@ -2,10 +2,10 @@
 classifier (the judge) and Module 5's video DiT in the VAE's latent space, on UCF-101.
 
     python -m nano_everything.rvideo.prepare download && python -m nano_everything.rvideo.prepare decode
-    python -m nano_everything.rvideo.train train-vae        --run vae  --steps 20000      # ~2 GPU-hours
-    python -m nano_everything.rvideo.train train-classifier --run clf  --steps 12000      # ~0.5 GPU-hours
+    python -m nano_everything.rvideo.train train-vae        --run vae  --steps 20000 --batch 8   # ~1.1 GPU-hours
+    python -m nano_everything.rvideo.train train-classifier --run clf  --steps 12000             # ~0.4 GPU-hours
     python -m nano_everything.rvideo.train encode           --vae-run vae                 # clips → latents, stats
-    python -m nano_everything.rvideo.train train            --run dit  --steps 40000      # ~3 GPU-hours
+    python -m nano_everything.rvideo.train train            --run dit  --steps 40000             # ~1.5 GPU-hours
     python -m nano_everything.rvideo.train release          --vae-run vae --clf-run clf --dit-run dit
     python -m nano_everything.rvideo.train eval                                           # modules/17_rvideo/samples.md
     python -m nano_everything.rvideo.train play --first-frame test:1234 --text "a person playing the cello"
@@ -246,7 +246,7 @@ def load_dit(path, device: str) -> tuple[R.VideoDiT, dict]:
 def load_model(vae_path=None, dit_path=None, device: str = "cpu") -> R.LatentVideoModel:
     vae, stats, _ = load_vae(vae_path, device)
     if stats is None:
-        raise SystemExit("the VAE checkpoint has no latent stats: run `rvideo_train encode` first")
+        raise SystemExit("the VAE checkpoint has no latent stats: run `python -m nano_everything.rvideo.train encode` first")
     dit, ck = load_dit(dit_path, device)
     codec = R.TextCodec(VOCAB, MERGES, text_len=dit.cfg.text_len)
     return R.LatentVideoModel(vae, stats, dit, codec)
@@ -299,7 +299,7 @@ def train_dit(args):
     vae_path = os.path.join(str(run_dir("rvideo", args.vae_run)), "ckpt.pt") if args.vae_run else args.vae
     vae, stats, vck = load_vae(vae_path, device)
     if stats is None:
-        raise SystemExit("the VAE checkpoint has no latent stats: run `rvideo_train encode` first")
+        raise SystemExit("the VAE checkpoint has no latent stats: run `python -m nano_everything.rvideo.train encode` first")
     lat_file = data_dir("rvideo") / "train_latents.pt"
     require_file(lat_file, "encoded train latents", "python -m nano_everything.rvideo.train encode --vae-run <run>")
     lat = torch.load(lat_file)
@@ -569,7 +569,7 @@ def load_first_frame(spec: str, test: R.ClipDataset | None) -> tuple[torch.Tenso
     ``test:<id>`` or a bare integer picks a held-out clip; anything else is an image file (centre-cropped, resized)."""
     if spec.startswith("test:") or spec.isdigit():
         if test is None:
-            raise SystemExit("held-out clips not found; run rvideo_prepare, or pass an image file")
+            raise SystemExit("held-out clips not found; run `python -m nano_everything.rvideo.prepare`, or pass an image file")
         i = int(spec.split(":")[-1])
         if not 0 <= i < len(test):
             raise SystemExit(f"test clip id must be in 0..{len(test) - 1}")

@@ -74,7 +74,8 @@ class VectorQuantizer(nn.Module):
     """One codebook ``(size, dim)`` of **unit vectors**, trained by exponential moving averages.
 
     ViT-VQGAN (Yu et al. 2022) and LlamaGen (Sun et al. 2024) made two changes to the VQGAN codebook
-    that together push usage from ~30% to ~100%: a *low* code dimension (8 instead of 256) and
+    that together push usage of a 16,384 codebook from 0.29% to 97% (LlamaGen Table 2a): a *low*
+    code dimension (8 instead of 256) and
     *l2-normalisation* of both the encoder output and the codebook, so the lookup is a cosine
     similarity. Both are here. The codebook is updated by EMA (van den Oord 2017, App. A.1; EnCodec;
     Module 11) rather than by gradient; LlamaGen uses the gradient codebook loss instead (Appendix A).

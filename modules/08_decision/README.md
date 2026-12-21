@@ -970,7 +970,7 @@ python -m nano_everything.decision.play --method bc --random --seed 3
 python -m nano_everything.decision.play --method dt --random --seed 3 --target-return bfsx1.5
 python -m nano_everything.decision.play --method diffusion --start 2,0 --goal 5,7 --sample-steps 16
 python -m nano_everything.decision.play --method cem --random --seed 3 --world-model fallback
-python -m nano_everything.decision.play --method cem --random --seed 3 --world-model jepa   # needs Module 7's checkpoint
+python -m nano_everything.decision.play --method cem --random --seed 3 --world-model jepa   # needs Module 7's checkpoint; about 9 min on CPU, 7 s on a GPU
 python -m nano_everything.decision.play --method all --random --seed 3                      # the four policies, one stacked strip
 ```
 
@@ -982,13 +982,24 @@ so the flag is a no-op there and says so), and for `cem` `--horizon` and `--worl
 fallback | jepa | mds | coords | onehot` (the last three are the oracle-dynamics latents of
 §6). `onehot` is the *flat-cost* latent: every non-goal state is equally far from the goal,
 so CEM gets a signal only from samples that land exactly on the goal within the horizon.
-While the goal is inside the horizon a 512-sample search usually finds one, so on the
-seed-3 pair above (BFS 7, horizon 10) `onehot` succeeds in 7 or 8 steps (CPU, `--seed 0,
-1, 2`); as soon as the goal is more than a horizon away the cost is flat everywhere and it
-fails: `--start 0,0 --goal 7,7` (BFS 14) runs out of its 28-step budget for every seed we
-tried at horizon 10, succeeds only with `--horizon 14` (24 steps, 1.7 x BFS), and `mds` takes
-the optimal 14 at horizon 10. That is the one-hot row of the probe table (correlation +0.23)
-turned into episodes. `--help` lists every flag.
+While the goal is inside the horizon a 512-sample search usually finds one: on the seed-3
+pair above (BFS 7, horizon 10) `--world-model onehot` arrives in 7 to 9 steps (`--start 3,6
+--goal 3,1 --seed 0`, `1`, `2`: 8 / 8 / 7 steps on CPU, 9 / 8 / 7 on a GPU, whose random
+stream differs; `--random --seed 3` itself takes 7 on CPU and 8 on the GPU). Once the goal
+is more than a horizon away the cost is flat everywhere and the planner mostly wanders out
+its budget: `--start 0,0 --goal 7,7` (BFS 14, budget 28) at horizon 10 fails for all of
+`--seed 0` to `5` on CPU and for five of the six on the GPU, where seed 0 scrapes in at 27
+steps (1.93 x BFS), one step inside the budget. With `--horizon 14`, so that a rollout can
+reach the goal from the first step, it arrives in 24 / 25 / 27 steps for seeds 0–2 on CPU
+and in 27 / fail / 23 on the GPU; `mds` takes the optimal 14 at horizon 10 on both. That is
+the one-hot row of the probe table (correlation +0.23) turned into episodes: success depends
+on whether a sampled rollout happens to hit the goal, not on the metric. `--help` lists
+every flag.
+
+BC and the DT act by argmax, and every BC / DT episode quoted below is identical on CPU and
+GPU. The flow sampler and CEM draw from a `torch.Generator` seeded by `--seed`, and CPU and
+CUDA generators produce different streams, so those episodes can differ by device; where
+they did, the text gives both.
 
 Example output (`--method dt --random --seed 3 --target-return bfsx1.5`):
 
@@ -1028,18 +1039,21 @@ learned the joint distribution of (return, behaviour) and samples the behaviour 
 walks `left` into the wall at (3, 4) until the budget runs out (`FAIL in 14 steps`).
 
 The same pair with BC is solved in the optimal 7 steps (`left left down left left left up`),
-the flow policy takes the same route, and CEM in the fallback latent also takes 7 (`left
-left down left left up left`, a different optimal route). With the JEPA latent the planner
-steps right to (3, 7) (and once more into the border), up to (2, 7), and then presses `left`
-into the wall at (2, 6) eleven times until the budget is gone (`FAIL in 14 steps`): the
-latent cost says the goal is "that way" and the dynamics prediction for a blocked move is
-wrong, the §6 lesson in one episode. `--method all` runs the four policies on the pair and
+the flow policy takes the same route on a GPU (Figure 9; on CPU the same command's seeded
+noise differs and it takes 10 steps, detouring through (2, 4) and (3, 2)), and CEM in the
+fallback latent also takes 7 (`left left down left left up left`, a different optimal route,
+on both devices). With the JEPA latent the planner steps right to (3, 7) (and once more into
+the border), up to (2, 7), and then presses `left` into the wall at (2, 6) eleven times until
+the budget is gone (`FAIL in 14 steps`, the same actions on CPU and GPU): the latent cost says
+the goal is "that way" and the dynamics prediction for a blocked move is wrong, the §6 lesson
+in one episode. `--method all` runs the four policies on the pair and
 stacks their strips, one row each (the animated version plays the four episodes side by side):
 
 ![Figure 9](results/play_all_3-6_to_3-1_strip.png)
 
 *Figure 9. The four released policies on the same pair, one row each (BC, DT at
-`bfsx1.5`, flow policy at 16 steps, CEM in the fallback latent).*
+`bfsx1.5`, flow policy at 16 steps, CEM in the fallback latent); a GPU run, which is where
+the flow row's 7 steps come from.*
 
 ![the four policies animated](results/play_all_3-6_to_3-1.gif)
 
