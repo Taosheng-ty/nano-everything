@@ -85,7 +85,19 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
         return f"]({p})"
 
     body = re.sub(r"\]\(([^)\s]+\.(?:gif|png|jpg|jpeg|svg))\)", fix_img, body, flags=re.I)
+    body = greek_to_math(body)
     return body, meta
+
+
+def greek_to_math(body: str) -> str:
+    """Literal Greek letters in prose → math mode. DejaVu Serif's upright π reads as Cyrillic п
+    in print (π0 looked like п0), so prose π / π0 / π₀ become $\\pi$ / $\\pi_0$. Code spans,
+    code blocks and existing math are left alone."""
+    parts = re.split(r"(```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]+\$)", body, flags=re.S)
+    for i in range(0, len(parts), 2):          # even indices are prose
+        parts[i] = re.sub(r"π(?:₀|0(?![\d.]))", r"$\\pi_0$", parts[i])
+        parts[i] = re.sub(r"π", r"$\\pi$", parts[i])
+    return "".join(parts)
 
 
 def build(module_dir: pathlib.Path, out_pdf: pathlib.Path) -> None:
