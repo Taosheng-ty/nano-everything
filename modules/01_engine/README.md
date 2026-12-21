@@ -466,9 +466,11 @@ batch: every empty slot in the batch is a free token not generated.
    `allocate`, mark RUNNING, $n = \min(\text{remaining prompt}, \text{budget})$. Stop at the first
    sequence that `can_allocate` rejects (head-of-line blocking, like vLLM).
 
-`Scheduler.postprocess(batch, logits)` with `logits[i]: (num_scheduled[i], V)`:
-`num_computed += n`; `cache_full_blocks`; if `num_computed < num_tokens` the prompt is
-still incomplete, no token; else sample from the last row, append, and finish through
+`Scheduler.postprocess(batch, logits, generator)` with `logits[i]: (num_scheduled[i], V)`:
+`num_computed += n`; if `num_computed < num_tokens` the prompt is still incomplete:
+`cache_full_blocks` and no token; else sample from the last row, append, then
+`cache_full_blocks` (after the append, and in §7 after the rollback, so a block is never
+hashed while it still holds unverified drafts), and finish through
 `_finish(seq, reason)`, which sets `seq.finish_reason` to `"eos"` (the new token is
 `eos_id`), `"length"` (`len(output_ids) >= max_new_tokens`) or `"max_model_len"`
 (`num_tokens >= max_model_len`, the RoPE table is exhausted) and frees the blocks. The
@@ -697,8 +699,9 @@ In `postprocess`, when `num_draft_tokens > 0`: row $j$ of the logits predicts th
 at $\text{base} + j$ where $\text{base} = \text{num\_tokens} - k$ is the first draft. Accept while
 `argmax(row_j) == draft_j`. Truncate `token_ids` to $\text{base} + \text{accepted}$, set
 `num_computed_tokens = base + accepted`, `seq.num_accepted_drafts += accepted` (graded),
-`trim` the block table, then append the bonus token `argmax(row_accepted)`. If an
-accepted draft is `eos`, stop there.
+`trim` the block table, then append the bonus token `argmax(row_accepted)` and only then
+`cache_full_blocks`: a block that still held rejected drafts would otherwise be hashed under
+the wrong tokens and served to a later request. If an accepted draft is `eos`, stop there.
 
 > **Problem (speculative): n-gram drafts, greedy verification, rollback (3 + 1 points)**
 >
@@ -1173,7 +1176,7 @@ python -m nano_everything.engine.play chat --engine skeleton --prompt "The dog r
 Every run starts with a one-token warm-up (`warming up (Triton compile, not timed) ... 0.7s`)
 so the tokens/s you see are steady-state numbers, not the kernel compile. With
 `--engine skeleton` the first unimplemented function stops the run with one line, e.g.
-`not implemented yet: Scheduler.schedule (nano_everything/engine/skeleton.py:540). See §4 of
+`not implemented yet: Scheduler.schedule (nano_everything/engine/skeleton.py:916). See §4 of
 modules/01_engine/README.md, then rerun.` Prompts longer than the 256-token context are
 rejected up front; a `--max-tokens` that would run past the context prints a note and stops
 at the limit. `--help` on either subcommand lists every flag.
@@ -1213,9 +1216,10 @@ prompt; the `chat` run above took 116 steps for 123 tokens with 7 accepted draft
 4-layer model the forward pass is trivial, so most of what batching removes is Python and
 kernel-launch overhead, which is §10's point in miniature. The text is identical, which is
 the exactness property the whole handout is built on. And the second batch gets exactly
-one block of the shared system prompt from the cache: the prefix is about 22 tokens and
-the block size is 16, so by eq. 9 only the first full block is reusable, which is §6's
-granularity lesson in one line.
+one block of the shared system prompt from the cache: the four prompts share 25 leading
+tokens (the system prompt is 26 tokens and its last one merges with the first word of each
+question) and the block size is 16, so by eq. 9 only the first full block is reusable, which
+is §6's granularity lesson in one line.
 
 Six more prompts, picked from 16 by one objective check (the engine's token ids must equal
 the naive loop's, greedy, 64 new tokens; 16/16 passed), stream below: the engine takes all
@@ -1273,7 +1277,7 @@ Where to read the real code, by section:
 | §1 | `transformers/cache_utils.py` (`StaticCache` vs `DynamicCache`) |
 | §2, §5, §6 | vLLM `v1/core/block_pool.py`, `v1/core/kv_cache_manager.py`, `v1/core/kv_cache_utils.py` (`hash_block_tokens`, `get_kv_cache_config`); the PagedAttention paper [1] §4; nano-vllm `block_manager.py` [35] |
 | §3 | vLLM `v1/worker/gpu_model_runner.py` (`_prepare_inputs`), `v1/attention/backends/` (the `slot_mapping` / `query_start_loc` contract) |
-| §4 | vLLM `v1/core/sched/scheduler.py`; Orca [2] §4; Sarathi-Serve [10] §3; SGLang `managers/scheduler.py` |
+| §4 | vLLM `v1/core/sched/scheduler.py`; Orca [2] §3 (iteration-level scheduling) and §4.2 (the algorithm); Sarathi-Serve [10] §4 (chunked prefills, token budget); SGLang `managers/scheduler.py` |
 | §7, §14 | vLLM `v1/spec_decode/ngram_proposer.py`, `v1/sample/rejection_sampler.py`; Leviathan et al. [4] Alg. 1; EAGLE [13] |
 | §8 | SGLang `mem_cache/radix_cache.py`; the SGLang paper [3] §3 |
 | §9, §13 | Triton tutorial `06-fused-attention.py`; FlashAttention [6] Alg. 1 and FlashAttention-2 [7]; Flash-Decoding [8]; FlashInfer [32] |
@@ -1563,7 +1567,7 @@ $p(y) + 0 = p(y)$. The output is again exactly $p$, which is what
 35. GeeeekExplorer. *Nano-vLLM: A Lightweight vLLM Implementation Built from Scratch.* GitHub repository, 2025. https://github.com/GeeeekExplorer/nano-vllm
 36. vLLM Team. *vLLM V1: A Major Upgrade to vLLM's Core Architecture.* Blog post, January 2025. https://vllm.ai/blog/2025-01-27-v1-alpha-release
 37. J. Yao, H. Li, Y. Liu, S. Ray, Y. Cheng, Q. Zhang, K. Du, S. Lu, J. Jiang. *CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion.* EuroSys 2025. https://arxiv.org/abs/2405.16444
-38. LMCache Team. *LMCache: Redis for LLMs, a KV cache layer for serving engines.* GitHub repository, 2024–. https://github.com/LMCache/LMCache
+38. LMCache Team. *LMCache: A KV Cache Management Layer for Scalable LLM Inference.* GitHub repository, 2024–. https://github.com/LMCache/LMCache
 39. M. Milakov, N. Gimelshein. *Online Normalizer Calculation for Softmax.* arXiv:1805.02867, 2018. https://arxiv.org/abs/1805.02867
 40. M. N. Rabe, C. Staats. *Self-attention Does Not Need O(n²) Memory.* arXiv:2112.05682, 2021. https://arxiv.org/abs/2112.05682
 41. R. Y. Aminabadi, S. Rajbhandari, M. Zhang, A. A. Awan, C. Li, D. Li, E. Zheng, J. Rasley, S. Smith, O. Ruwase, Y. He. *DeepSpeed Inference: Enabling Efficient Inference of Transformer Models at Unprecedented Scale.* SC 2022. https://arxiv.org/abs/2207.00032
