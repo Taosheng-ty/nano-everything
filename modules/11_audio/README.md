@@ -206,7 +206,7 @@ on the left by
 
 $$
 p = d\,(k - 1) - (s - 1), \qquad N_\text{out} = \frac{N_\text{in}}{s}, \qquad
-\text{output } t \text{ depends on inputs } \le t\,s .
+\text{output } t \text{ depends on inputs } \le t\,s + s - 1 .
 \tag{1}
 $$
 
@@ -225,7 +225,8 @@ codec is one frame (the encoder cannot emit frame $t$ before sample $320 t + 319
 independent of the receptive field.
 
 **Spec.** `CausalConv1d(in, out, kernel, stride, dilation)`: left-pad by eq. 1 so output `t`
-depends on inputs `≤ t·stride` and the length divides exactly. `CausalConvTranspose1d(in, out,
+depends on inputs `≤ t·stride + stride − 1` (the whole of frame `t`, nothing later) and the
+length divides exactly. `CausalConvTranspose1d(in, out,
 stride)`: kernel `2·stride`, trim the trailing `kernel − stride` samples. `ResidualUnit(ch,
 dilation)`: `x + conv1x1(ELU(conv7_dilated(ELU(x))))`. `Encoder`: `conv7(1→C)`, one
 `EncoderBlock` per stride (3 residual units with dilations 1, 3, 9, then a strided conv that
@@ -268,7 +269,7 @@ mostly that frame.
 ## §2 Residual vector quantisation
 
 **Background.** A single codebook of 1024 vectors gives 10 bits per frame, 500 bps: too coarse.
-Making the codebook larger is exponential in cost. RVQ (SoundStream §3.2 [1]) makes it
+Making the codebook larger is exponential in cost. RVQ (SoundStream §3.3 [1]) makes it
 *additive*: quantizer 0 codes the latent, quantizer 1 codes the residual left by quantizer 0,
 and so on; the reconstruction is the sum of the chosen entries,
 
@@ -298,11 +299,12 @@ $$
 
 The encoder is trained through the straight-through estimator [12] (the decoder sees the
 quantised vector, the encoder gets the identity gradient) plus a *commitment loss* that pulls
-each residual toward the entry it chose (EnCodec's per-layer form):
+each residual toward the entry it chose (EnCodec's per-layer form, eq. 3 of [2]; the mean is
+over the $B T D$ elements, as `F.mse_loss` takes it):
 
 $$
 \hat z^{\text{st}} = z + \operatorname{sg}\!\big(\hat z - z\big), \qquad
-\mathcal{L}_w = \frac{1}{K} \sum_{k=0}^{K-1} \big\lVert r_k - \operatorname{sg}(q_k) \big\rVert^2 .
+\mathcal{L}_w = \frac{1}{K} \sum_{k=0}^{K-1} \operatorname{mean}\big( r_k - \operatorname{sg}(q_k) \big)^2 ,
 \tag{5}
 $$
 
@@ -459,8 +461,8 @@ report SNR, it is either a waveform-domain model or a bug.
 
 **Background.** A frame is now 8 integers. Flattening them makes the LM's sequence 8× longer
 (400 steps per second). VALL-E [6] trains two models instead: an autoregressive one for
-codebook 0 and a non-autoregressive one for codebooks 1–7. Moshi and the Qwen-Omni Talker use
-an *RQ-Transformer*: a small *depth* Transformer runs over the K codebooks of one frame,
+codebook 0 and a non-autoregressive one for codebooks 1–7. Moshi [3] uses an
+*RQ-Transformer*: a small *depth* Transformer runs over the K codebooks of one frame,
 conditioned on the big *temporal* Transformer's state. MusicGen [5] found a simpler third
 option that we use: the **delay pattern**. Shift codebook $k$ right by $k$ steps,
 
@@ -531,8 +533,8 @@ $$
 
 with $h_s$ the final hidden state. Nothing else about the Transformer changes: the blocks are
 the base model's `TransformerBlock`, and the TTS and speech LMs start from the TinyStories
-checkpoint (CosyVoice [7] starts from a text LLM for the same reason: the text stream arrives
-already understood). The loss is next-step cross-entropy on each stream, averaged over the
+checkpoint (CosyVoice 2 [19] starts from the Qwen2.5-0.5B text LLM for the same reason: the text
+stream arrives already understood). The loss is next-step cross-entropy on each stream, averaged over the
 positions a mask selects, and over the $K$ codebooks for audio,
 
 $$
@@ -581,7 +583,7 @@ Moshi's word timing comes from (its `PAD`/`EPAD` tokens). Compare the VLM of Mod
 layout depends on whether the modalities share a clock. Part (b) has a second lesson: at
 this scale three fifths of the model is lookup tables, because nine vocabularies of a few
 thousand entries each cost as much as the four blocks; Moshi's 7B Helium has the same nine
-tables at $d = 4096$ and they are a rounding error.
+tables (and eight more for the user's audio stream) at $d = 4096$, and they are a rounding error.
 
 ---
 
@@ -674,7 +676,7 @@ is frame $c - k$) is teacher-forced from the prompt and the rest are sampled, wh
 stream is sampled from the first step after the prompt's known text.
 
 For a prefix model trained with the text replaced by a null token part of the time,
-classifier-free guidance [9] (MusicGen §2.2 uses it with condition dropout 0.2 and scale 3)
+classifier-free guidance [9] (MusicGen §3.1 uses it with condition dropout 0.2 and scale 3)
 sharpens the dependence on the text at sampling time:
 
 $$
@@ -843,7 +845,8 @@ Module 6's recogniser, WER 0.057 on the 504 held-out clips):
   without a 4× loss weight on codebook 0) and *still* did not use its prefix after 10k steps
   (WER 1.39 on 20 sentences). The information is there but a 4-layer model on 24 hours does not
   find the alignment in this budget. Three facts point the same way: VALL-E learned it with
-  60k hours [6], CosyVoice with purely semantic tokens and a 0.5B LLM [7], and Module 6's
+  60k hours [6], CosyVoice with purely semantic tokens and a 300M LM trained from scratch [7]
+  (a 0.5B pretrained Qwen2.5 in CosyVoice 2 [19]), and Module 6's
   prefix TTS learned it in 40k steps because a mel frame is a far richer target than a 10-bit
   code. **The released TTS is therefore Moshi's TTS mode of the speech LM** (§7): the inner
   monologue is forced to the script. There the alignment is given, not learned, which is
@@ -1064,18 +1067,18 @@ the real system has a component with no counterpart here (why).
 | Component | This module (`audio/reference.py`) | Real system | Verdict |
 |---|---|---|---|
 | Codec data | LJSpeech, 24 h, one speaker, resampled to 16 kHz | EnCodec: speech, noisy speech and music at 24 / 48 kHz; Mimi: 7M hours of mostly English speech at 24 kHz (`moshi/models/compression.py`) | SIMPLIFIED (one speaker, one domain) |
-| Codec encoder / decoder | causal conv, residual units of kernel 7 with dilations 1, 3, 9, strides 2, 4, 5, 8, C = 32, ELU; mirror decoder with transposed convs | SoundStream §3.1 Fig. 3: exactly this stack; EnCodec (`encodec/modules/seanet.py`): same strides and C = 32 but one kernel-3 residual unit per block plus a 2-layer LSTM in the bottleneck; Mimi: strides 4, 5, 6, 8 plus a stride-2 conv and an 8-layer Transformer in the bottleneck | SAME (SoundStream); SIMPLIFIED (no LSTM / Transformer bottleneck: too little data) |
+| Codec encoder / decoder | causal conv, residual units of kernel 7 with dilations 1, 3, 9, strides 2, 4, 5, 8, C = 32, ELU; mirror decoder with transposed convs | SoundStream §3.1–3.2, Fig. 3: exactly this stack; EnCodec (`encodec/modules/seanet.py`): same strides and C = 32 but one kernel-3 residual unit per block plus a 2-layer LSTM in the bottleneck; Mimi: strides 4, 5, 6, 8 plus a stride-2 conv and an 8-layer Transformer in the bottleneck | SAME (SoundStream); SIMPLIFIED (no LSTM / Transformer bottleneck: too little data) |
 | Frame rate | 50 Hz (stride 320 at 16 kHz) | SoundStream and EnCodec 75 Hz (stride 320 at 24 kHz); MusicGen's EnCodec 50 Hz (stride 640 at 32 kHz); Mimi 12.5 Hz (stride 1920 at 24 kHz) | SAME (the stride is SoundStream's; the sample rate differs) |
-| Quantiser | RVQ 8 × 1024, EMA codebooks (decay 0.99), k-means init on the first batch, dead-code reset, quantizer dropout, commitment loss | SoundStream §3.2; EnCodec `quantization/core_vq.py` (`kmeans_init`, `threshold_ema_dead_code = 2`, up to 32 codebooks); Mimi `quantization/vq.py` (8 × 2048) | SAME |
+| Quantiser | RVQ 8 × 1024, EMA codebooks (decay 0.99), k-means init on the first batch, dead-code reset, quantizer dropout, commitment loss | SoundStream §3.3 and Algorithm 1; EnCodec `quantization/core_vq.py` (`kmeans_init`, `threshold_ema_dead_code = 2`, up to 32 codebooks); Mimi `quantization/vq.py` (8 × 2048) | SAME |
 | Semantic codebook | split RVQ, cosine distillation of codebook 0 from Module 6's CTC encoder (25 Hz, supervised) | Mimi §3.3.2: `SplitResidualVectorQuantizer`, teacher WavLM (self-supervised, 50 Hz at 16 kHz, averaged to 12.5 Hz); SpeechTokenizer distils HuBERT into codebook 0 | SIMPLIFIED (supervised 384-d teacher instead of a 1024-d self-supervised one) |
-| Reconstruction loss | multi-scale log-mel, windows $2^7$–$2^{11}$, L1 + L2, plus 0.1 × time L1 and the commitment loss | EnCodec eq. 1: windows $2^5$–$2^{11}$, 64 mel bins, the same L1 + L2 form; time L1 | SAME (scale set trimmed to what 16 kHz resolves) |
+| Reconstruction loss | multi-scale log-mel, windows $2^7$–$2^{11}$, L1 + L2, plus 0.1 × time L1 and the commitment loss | EnCodec eq. 1: windows $2^5$–$2^{11}$, 64 mel bins, the same L1 + L2 form (written on the linear mel spectrogram; audiocraft's `MultiScaleMelSpectrogramLoss` takes the log, as here); time L1 | SAME (scale set trimmed to what 16 kHz resolves) |
 | Adversarial loss | none | EnCodec: multi-scale STFT discriminator with hinge and feature-matching losses and a gradient balancer; Mimi: adversarial and feature losses only, no reconstruction term | OMITTED (doubles training cost and adds a GAN to debug; the cost is breathy reconstructions, §8) |
 | Codec evaluation | mel distance, judge WER vs. the original, per bit rate, SNR | ViSQOL / MUSHRA listening tests; Moshi §5.2: ABX and WER of the reconstruction, MOS | SIMPLIFIED (no listening test; the recogniser stands in) |
-| Codebook interleaving | MusicGen delay pattern | MusicGen §2.2 (`audiocraft/modules/codebooks_patterns.py`, `DelayedPatternProvider`); VALL-E: AR codebook 0 + NAR codebooks 1–7; Moshi and the Qwen2.5-Omni Talker: RQ / depth Transformer with an acoustic delay of 1–2 steps | SAME (MusicGen); OMITTED (depth Transformer, Appendix B) |
+| Codebook interleaving | MusicGen delay pattern | MusicGen §2.2 (`audiocraft/modules/codebooks_patterns.py`, `DelayedPatternProvider`); VALL-E: AR codebook 0 + NAR codebooks 1–7; Moshi: RQ / depth Transformer (§3.4.1) with an acoustic delay of 1–2 steps (§3.4.2); the Qwen2.5-Omni Talker: a single stream of `qwen-tts-tokenizer` codes | SAME (MusicGen); OMITTED (depth Transformer, Appendix B) |
 | LM input | text embedding + Σ_k codebook embeddings | Moshi §3.4.1 (`moshi/models/lm.py`, `LMModel.forward_text` / `forward_audio`); MusicGen `LMModel.emb` | SAME |
-| LM body | base TinyStories Transformer, 4 × 512, from the released checkpoint | CosyVoice: Qwen2.5-0.5B; Moshi: Helium 7B pre-trained on 2.1T text tokens; Qwen2.5-Omni Talker: a 2B Transformer conditioned on the Thinker's hidden states | SIMPLIFIED (scale) |
+| LM body | base TinyStories Transformer, 4 × 512, from the released checkpoint | CosyVoice: a 14-layer, d = 1024 Transformer trained from scratch (about 300M); CosyVoice 2: Qwen2.5-0.5B [19]; Moshi: Helium 7B pre-trained on 2.1T text tokens; Qwen2.5-Omni Talker: a dual-track autoregressive Transformer conditioned on the Thinker's hidden states | SIMPLIFIED (scale) |
 | Text tokens | 10k TinyStories BPE on normalised text; characters for the TTS prefix | VALL-E: phonemes; CosyVoice / Moshi: the LLM's BPE on raw text (Moshi: 32k SentencePiece) | SIMPLIFIED (tokenizer) |
-| TTS layout | `[BOS text EOS]` prefix, then delayed codes, `AUDIO_EOS` on codebook 0 | VALL-E §4 (phoneme prefix, AR codebook 0 with EOS); CosyVoice (`cosyvoice/llm/llm.py`: text → speech tokens → flow-matching decoder) | SAME (layout); SIMPLIFIED (token decoder instead of flow matching) |
+| TTS layout | `[BOS text EOS]` prefix, then delayed codes, `AUDIO_EOS` on codebook 0 | VALL-E §4.2 (phoneme prefix, AR codebook 0 with EOS); CosyVoice (`cosyvoice/llm/llm.py`: text → speech tokens → flow-matching decoder) | SAME (layout); SIMPLIFIED (token decoder instead of flow matching) |
 | Speaker conditioning | none (one speaker) | VALL-E: 3 s acoustic prompt; CosyVoice: speaker embedding | OMITTED (needs a multi-speaker corpus) |
 | Inner monologue | aligned text stream, `PAD` elsewhere, text 10 frames (200 ms) ahead | Moshi §3.4.4: `PAD` / `EPAD` tokens, text first within each step; a 2 s text / audio offset for its streaming TTS and ASR modes; alignment from Whisper timestamps | SAME (mechanism); SIMPLIFIED (no `EPAD`, alignment from Module 6's CTC) |
 | Forced alignment | Viterbi over Module 6's CTC posteriors | `torchaudio.functional.forced_align` (the test oracle); WhisperX; Montreal Forced Aligner | SAME |
@@ -1087,8 +1090,8 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 codec | SoundStream §3.1 and Fig. 3; `encodec/modules/seanet.py` (`SEANetEncoder`, causal padding in `modules/conv.py`); `moshi/modules/seanet.py` |
-| §2 RVQ | SoundStream §3.2 and Algorithm 1; `encodec/quantization/core_vq.py` (`EuclideanCodebook`: `kmeans_init`, `expire_codes_`, EMA); Mimi `quantization/vq.py` (`SplitResidualVectorQuantizer`) |
+| §1 codec | SoundStream §3.1–3.2 and Fig. 3; `encodec/modules/seanet.py` (`SEANetEncoder`, causal padding in `modules/conv.py`); `moshi/modules/seanet.py` |
+| §2 RVQ | SoundStream §3.3 and Algorithm 1; `encodec/quantization/core_vq.py` (`EuclideanCodebook`: `kmeans_init`, `expire_codes_`, EMA); Mimi `quantization/vq.py` (`SplitResidualVectorQuantizer`) |
 | §3 losses | EnCodec §3.4 eqs. 1–4 and `encodec/losses` (`MelSpectrogramL1Loss`, balancer); Moshi §3.3.2 (distillation) |
 | §4 delay pattern | MusicGen §2.2 and `audiocraft/modules/codebooks_patterns.py`; Moshi §3.4.2 (acoustic delay) |
 | §5 streams | `moshi/models/lm.py` (`LMModel`: `text_emb`, `emb` per codebook, `forward_text` / `forward_depformer`); `audiocraft/models/lm.py` (`LMModel.emb`, `linears`) |
@@ -1097,7 +1100,7 @@ Where to read the real code, by section:
 
 ## Appendix B: extensions
 
-- **Two-stage TTS over supervised semantic tokens** (CosyVoice [7], SpeechTokenizer [10]): §8's
+- **Two-stage TTS over supervised semantic tokens** (CosyVoice [7, 19], SpeechTokenizer [10]): §8's
   two-stage attempt used the codec's codebook 0 as the semantic token and learned length and
   onset only. CosyVoice's first stage predicts tokens *k-means-quantised from an ASR encoder*
   (here Module 6's, 25 Hz), which carry phones and little else; build that tokenizer, retrain
@@ -1114,7 +1117,7 @@ Where to read the real code, by section:
 - **12.5 Hz with a bottleneck Transformer** (Mimi [3]): strides 4, 5, 6, 8 plus a stride-2
   convolution at 24 kHz and an 8-layer causal Transformer before and after the quantiser; the
   LM sequence shrinks 4× and the latency grows to 80 ms (§1's written part).
-- **RQ-Transformer** (Moshi, Qwen2.5-Omni Talker): replace the delay pattern by a small depth
+- **RQ-Transformer** (Moshi §3.4.1): replace the delay pattern by a small depth
   Transformer over the K codebooks of one frame, with Moshi's acoustic delay of one step;
   compare the per-codebook losses.
 - **Speaker prompting** (VALL-E [6]): train on a multi-speaker corpus (LibriTTS) and prefix 3 s
@@ -1226,9 +1229,9 @@ checks against a hand sum of $\operatorname{MSE}(r_0, q_0)$ and $\operatorname{M
 $x - \hat x = \sin \omega t - \sin(\omega t + \varphi) = -2 \sin(\varphi / 2) \cos(\omega t +
 \varphi / 2)$, so over whole periods $\lVert x - \hat x \rVert^2 = 4 \sin^2(\varphi / 2) \cdot
 \tfrac{1}{2} N = 2 (1 - \cos \varphi) \cdot \tfrac{1}{2} N$ while $\lVert x \rVert^2 = \tfrac{1}{2}
-N$. Therefore $\text{SNR} = 10 \log_{10} \frac{1}{2 (1 - \cos \varphi)} = -10 \log_{10} \big(2 (1
-- \cos \varphi)\big)$. At $\varphi = \pi / 2$: $-10 \log_{10} 2 = -3.0$ dB. At $\varphi = \pi$:
-$-10 \log_{10} 4 = -6.0$ dB. The SNR is positive only while $2 (1 - \cos \varphi) < 1$, i.e.
+N$. Therefore $\text{SNR} = 10 \log_{10} \frac{1}{2 (1 - \cos \varphi)} =
+-10 \log_{10} \big(2 (1 - \cos \varphi)\big)$. At $\varphi = \pi / 2$: $-10 \log_{10} 2 = -3.0$ dB.
+At $\varphi = \pi$: $-10 \log_{10} 4 = -6.0$ dB. The SNR is positive only while $2 (1 - \cos \varphi) < 1$, i.e.
 $\cos \varphi > 1/2$, $|\varphi| < 60°$. The two signals have identical magnitude spectra at
 every window, so every $\Delta_s$ in eq. 7 is zero and $\mathcal{L}_f = 0$: the loss is
 satisfied by a reconstruction whose SNR can be anywhere down to $-6$ dB. The measured $-2.4$
@@ -1294,3 +1297,4 @@ $d = 4096$ the same tables and heads (32k text, 8 × 2048 audio, each with its h
 16. P. Esser, R. Rombach, B. Ommer. *Taming Transformers for High-Resolution Image Synthesis.* CVPR 2021; arXiv:2012.09841, 2020. https://arxiv.org/abs/2012.09841
 17. A. Graves, S. Fernández, F. Gomez, J. Schmidhuber. *Connectionist Temporal Classification: Labelling Unsegmented Sequence Data with Recurrent Neural Networks.* ICML 2006. https://www.cs.toronto.edu/~graves/icml_2006.pdf
 18. K. Ito, L. Johnson. *The LJ Speech Dataset.* 2017. https://keithito.com/LJ-Speech-Dataset/
+19. Z. Du, Y. Wang, Q. Chen, X. Shi, X. Lv, T. Zhao, Z. Gao, Y. Yang, C. Gao, H. Wang, F. Yu, H. Liu, Z. Sheng, Y. Gu, C. Deng, W. Wang, S. Zhang, Z. Yan, J. Zhou. *CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models.* arXiv:2412.10117, 2024. https://arxiv.org/abs/2412.10117

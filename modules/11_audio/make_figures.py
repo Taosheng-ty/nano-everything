@@ -114,8 +114,6 @@ def fig_codec_rvq() -> None:
             "the encoder gets  ∂(Σq)/∂z := I  (straight-through) plus the commitment pull  mean_k ‖r_k − sg(q_k)‖²;  "
             "quantizer dropout trains with a random n_q ∈ {1..8} so the prefix of codebooks is a complete codec at every bitrate",
             ha="center", va="center", fontsize=6.8, color=MUTED, wrap=True)
-    fig.suptitle("Figure 1. The codec and its residual vector quantiser, with shapes at this module's settings (C = 32, D = 128, K = 8 × 1024, 50 Hz)",
-                 fontsize=10.5, color=INK, y=0.97)
     fig.savefig(OUT / "fig_codec_rvq.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
@@ -178,23 +176,21 @@ def fig_delay_pattern() -> None:
     ax.text(K * T / 2, 1.15, "decoder step →", ha="center", va="top", fontsize=7.5, color=INK)
     ax.text(K * T / 2, 1.9, "K× longer; at 50 Hz and K = 8 that is 400 steps per second\ninstead of 50 (+7 per utterance)",
             ha="center", va="top", fontsize=7.5, color=MUTED)
-    fig.suptitle("Figure 2. MusicGen's delay pattern: the coarse code of a frame is in the input one step before its finer codes are drawn",
-                 fontsize=10.5, color=INK, y=0.98)
     fig.savefig(OUT / "fig_delay_pattern.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
 def fig_stream_layouts() -> None:
     K, T, lead = 2, 3, 2
-    fig, axes = plt.subplots(2, 1, figsize=(12, 5.6), gridspec_kw={"hspace": 0.9})
+    fig, axes = plt.subplots(2, 1, figsize=(9, 7.2), gridspec_kw={"hspace": 0.35})
     colors_cb = ["#bfdbfe", "#bbf7d0"]
     TXT, SPC = "#fde68a", "#f5d0fe"
 
     def draw(ax, title, rows, masks, note):
         S = len(rows[0][1])
         ax.set_xlim(-2.6, S + 6.5)
-        ax.set_ylim(len(rows) + len(masks) + 0.4, -0.2)
-        ax.set_aspect("equal")
+        ax.set_ylim(len(rows) + len(masks) + 1.6, -0.9)
+        ax.set_aspect("equal", adjustable="box")
         ax.axis("off")
         ax.set_title(title, fontsize=9.5, color=INK, loc="left")
         for r, (name, cells) in enumerate(rows):
@@ -255,8 +251,6 @@ def fig_stream_layouts() -> None:
                  ha="left", va="center", fontsize=6.8, color=ACCENT2)
     axes[0].text(S1 + 0.3, 1.0, "the text is a prefix: the model must\nlearn where in the audio each token lands",
                  ha="left", va="center", fontsize=6.8, color=MUTED)
-    fig.suptitle("Figure 3. The two stream layouts one AudioLM is trained on; every token's position is fixed by the layout, not learned",
-                 fontsize=10.5, color=INK, y=1.0)
     fig.savefig(OUT / "fig_stream_layouts.png", dpi=160, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
