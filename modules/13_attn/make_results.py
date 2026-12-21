@@ -2,13 +2,13 @@
 
 Reads ``data/attn/runs/<run>/{metrics.jsonl,final.json,config.json}`` for the matched runs
 (mha, gqa, mla, swa, gdn, hybrid), the conversion pair (gqa_uptrain, mha_cont) and
-``data/attn/runs/bench.json`` from ``attn_train bench``; writes
+``data/attn/runs/bench.json`` from ``python -m nano_everything.attn.train bench``; writes
 
   modules/13_attn/results/val_loss_vs_steps.png      training curves, one colour per variant
   modules/13_attn/results/length_extrapolation.png   val loss at 256 / 512 / 1024 context per variant
   modules/13_attn/results/decode_speed.png           ms per cached decode step at batch 1 and 64
   modules/13_attn/results/conversion.png             MHA → GQA mean-pooled conversion: uptraining vs continued MHA
-  modules/13_attn/results/cache_vs_context.png       (shared with make_attn_showcase.py)
+  modules/13_attn/results/cache_vs_context.png       (shared with make_showcase.py)
   modules/13_attn/results.md                         the tables
 
     python modules/13_attn/make_results.py
@@ -27,12 +27,12 @@ import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_attn_showcase import LABEL, SERIES, render_cache_figure  # noqa: E402
+from make_showcase import LABEL, SERIES, render_cache_figure  # noqa: E402
 
-from cs336_basics.attn_reference import AttnConfig, cache_bytes  # noqa: E402
-from cs336_basics.paths import data_dir  # noqa: E402
+from nano_everything.attn.reference import AttnConfig, cache_bytes  # noqa: E402
+from nano_everything.core.paths import data_dir  # noqa: E402
 
 OUT = ROOT / "modules" / "13_attn" / "results"
 RUNS = data_dir("attn") / "runs"
@@ -173,7 +173,7 @@ def main():
          "(500 warmup), AdamW (β 0.9/0.95, wd 0.01), fp32, seed 42, one H200 (shared host, so tok/s are indicative). Only "
          "`layer.attn` differs; embeddings, FFNs and depth are the base model's. Validation loss uses a fixed seeded set of "
          "windows holding 1.6M tokens, identical for every run and every context length. Decode speed is the eager-PyTorch "
-         "cached loop in `attn_reference.generate` (prefill 128 random tokens, 128 decode steps), measured on a GPU that was "
+         "cached loop in `nano_everything.attn.reference.generate` (prefill 128 random tokens, 128 decode steps), measured on a GPU that was "
          "shared with a serving job at the time, so the ms/step numbers carry about ±2 ms of noise; the batch-1 numbers are "
          "all launch-bound (about 9 ms for 4 layers of small kernels) and should be read as equal.", "",
          "## Matched-budget table", "",

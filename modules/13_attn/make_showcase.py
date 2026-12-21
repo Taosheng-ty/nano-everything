@@ -306,7 +306,7 @@ def main():
              f"{len(PROMPTS) * len(SEEDS)} continuations per variant ({len(PROMPTS)} prompts × {len(SEEDS)} seeds, "
              f"{MAX_NEW} new tokens, temperature {TEMPERATURE}, top-p {TOP_P}, the same seed for every variant) with the "
              f"released checkpoints `data/attn/ckpt/<variant>.pt`, decoded through each variant's own inference cache "
-             f"(`attn_reference.generate`; MLA on its absorbed path).", "",
+             f"(`nano_everything.attn.reference.generate`; MLA on its absorbed path).", "",
              "A continuation **passes** when (a) at least 95% of its words occur in the TinyStories validation split and "
              "(c) no word 3-gram appears twice in it (and it is at least 8 tokens long). Per-token NLL under the model that "
              "produced it is reported, not thresholded, and is not comparable across variants as a quality measure. The "

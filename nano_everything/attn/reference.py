@@ -274,7 +274,7 @@ def cache_bytes(cfg: AttnConfig, num_layers: int, d_model: int, tokens: int, bat
     Pitfalls:
         SWA is bounded by ``min(tokens, W)``; GDN does not depend on ``tokens`` at all.
         ``test_cache_bytes_ordering_at_long_context`` checks the ordering
-        MHA > GQA > MLA > hybrid > SWA > GDN at 32k tokens.
+        MHA > GQA > MLA > SWA > GDN at 32k tokens.
     """
     d_h = d_model // cfg.num_heads
     total = 0
@@ -412,7 +412,7 @@ class GroupedQueryAttention(nn.Module):
 
 
 def convert_mha_to_gqa(state_dict: dict[str, torch.Tensor], num_heads: int, num_kv_heads: int) -> dict[str, torch.Tensor]:
-    """Ainslie et al. (2023) §3.2: turn an MHA checkpoint into a GQA one by *mean-pooling* the
+    """Ainslie et al. (2023) §2.1: turn an MHA checkpoint into a GQA one by *mean-pooling* the
     K and V projection heads of each group (query heads ``g·r … g·r+r-1`` → KV head ``g``).
     Only ``k_proj`` / ``v_proj`` weights change; with ``num_kv_heads == num_heads`` the
     result equals the input. The converted model needs a short "uptraining" to recover
@@ -597,8 +597,8 @@ def delta_rule_sequential(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, log
 
     Shapes: ``q, k (B, L, H, d_k)`` (k unit-norm, q unit-norm times ``d_k^-0.5``), ``v (B, L, H, d_v)``,
     ``log_alpha (B, L, H)`` ≤ 0 (log of the gate α_t), ``beta (B, L, H)`` in (0, 1). Per head the
-    state ``S ∈ R^{d_k × d_v}`` follows (Gated DeltaNet eq. 6, Schlag et al. 2021 for β, Yang et al.
-    2024 for α):
+    state ``S ∈ R^{d_k × d_v}`` follows (Gated DeltaNet §3.1 eq. 10, which writes the transposed
+    ``d_v × d_k`` state; Schlag et al. 2021 for β, Yang et al. 2024 for α):
 
         S_t = α_t (I − β_t k_t k_tᵀ) S_{t-1} + β_t k_t v_tᵀ         written as
         u_t = β_t (v_t − α_t S_{t-1}ᵀ k_t)        the *error* between the new value and what the (decayed) state already predicts for k_t
@@ -636,7 +636,7 @@ def delta_rule_sequential(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, log
 
 def delta_rule_step(q_t: torch.Tensor, k_t: torch.Tensor, v_t: torch.Tensor, log_alpha_t: torch.Tensor,
                     beta_t: torch.Tensor, S: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """One decode step of the recurrence above (eq. 6 of Gated DeltaNet).
+    """One decode step of the recurrence above (eq. 10 of Gated DeltaNet).
 
     Args:
         q_t, k_t: ``(B, H, d_k)`` for one token (``k_t`` unit-norm, ``q_t`` scaled).
@@ -664,7 +664,7 @@ def delta_rule_step(q_t: torch.Tensor, k_t: torch.Tensor, v_t: torch.Tensor, log
 
 def delta_rule_chunked(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, log_alpha: torch.Tensor, beta: torch.Tensor,
                        chunk: int = 64, initial_state: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """The chunked parallel form of the gated delta rule (Yang et al. 2024 §4, the "WY representation";
+    """The chunked parallel form of the gated delta rule (Yang et al. 2024 §3.3 and Appendix A, the "WY representation";
     ``fla.ops.gated_delta_rule.chunk_gated_delta_rule``): same math as :func:`delta_rule_sequential`,
     computed with matmuls over chunks of ``chunk`` tokens plus one small recurrence over chunk boundaries.
 
