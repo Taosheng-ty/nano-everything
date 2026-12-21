@@ -1,8 +1,9 @@
 """Vision-Language-Action on BlockWorld — SKELETON for ``modules/15_vla/README.md``.
 
-Fill in every ``raise NotImplementedError``; the docstrings are the spec and
-``VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py`` is the grader.
-Solution: ``vla/reference.py``.
+Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,
+shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and
+the grader that scores it; ``VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py``
+runs everything. Solution: ``vla/reference.py`` (resist peeking until a section passes).
 
 Two ways of turning *pixels and an instruction* into actions, both built on Module 2's
 vision-language model (``vlm_reference.VLM``: ViT with 2-D RoPE → 2×2 merger → the base
@@ -28,18 +29,19 @@ keys/values for the action expert, and continue the position counter for action 
 
 from __future__ import annotations
 
-import math
+import math  # noqa: F401
+import re  # noqa: F401
 from dataclasses import dataclass, field
 
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-from einops import rearrange
+import torch.nn.functional as F  # noqa: F401
+from einops import rearrange  # noqa: F401
 
 from nano_everything.vlm import reference as V
 from nano_everything.core.blockworld import ACTION_NAMES, BlockWorld
-from nano_everything.core.modules import Linear, RMSNorm, SwiGLU, Tokenizer, TransformerLM, scaled_dot_product_attention
+from nano_everything.core.modules import Linear, RMSNorm, SwiGLU, Tokenizer, TransformerLM, scaled_dot_product_attention  # noqa: F401
 from nano_everything.core.paths import TOKENIZER_MERGES, TOKENIZER_VOCAB, ckpt_path
 
 NUM_ACTIONS = BlockWorld.NUM_ACTIONS
@@ -121,24 +123,83 @@ class Scene:
 
 
 def region_of(cell: tuple[int, int], size: int = 8) -> str:
-    """Quadrant name of a cell: rows ``< size/2`` are "top", columns ``< size/2`` are "left"."""
-    # TODO
-    raise NotImplementedError
+    """Quadrant name of a cell: rows ``< size/2`` are "top", columns ``< size/2`` are "left".
+
+    The four names are the ``REGIONS`` tuple ("top left", "top right", "bottom left",
+    "bottom right"); ``fill_template`` and ``resolve_instruction`` must agree on them.
+
+    Args:
+        cell: ``(row, col)`` 0-based grid cell.
+        size: grid side (8 for BlockWorld); the split is at ``size // 2``.
+    Returns:
+        One of the four strings in ``REGIONS``.
+    Steps:
+        1. ``r, c = cell``.
+        2. Vertical word: "top" if ``r < size // 2`` else "bottom".
+        3. Horizontal word: "left" if ``c < size // 2`` else "right"; join with a space.
+    Pitfalls:
+        Row 3 is "top" and row 4 is "bottom" (``test_regions_and_templates_round_trip`` checks
+        ``(3, 7)`` → "top right" and ``(4, 0)`` → "bottom left").
+    """
+    r, c = cell
+    return ("top " if r < size // 2 else "bottom ") + ("left" if c < size // 2 else "right")
 
 
 def fill_template(template: str, objects, target: int, size: int = 8) -> str:
-    """Instantiate a template for ``objects[target]``: its colour name, 0-based row/column,
-    and quadrant."""
-    # TODO
-    raise NotImplementedError
+    """Instantiate an instruction template for the square ``objects[target]``.
+
+    Templates (``TRAIN_TEMPLATES`` / ``HELDOUT_TEMPLATES``) contain any of the fields
+    ``{colour}``, ``{row}``, ``{col}``, ``{region}``; every field is filled from the target
+    square so one call works for all three instruction kinds.
+
+    Args:
+        template: a format string, e.g. ``"go to the {colour} square"``.
+        objects: tuple of ``(colour_index, (row, col))`` for the squares in the scene.
+        target: index into ``objects`` of the square the instruction means.
+        size: grid side, passed to :func:`region_of`.
+    Returns:
+        The lower-case instruction string with every field filled.
+    Steps:
+        1. ``k, (r, c) = objects[target]``.
+        2. ``template.format(colour=COLOUR_NAMES[k], row=r, col=c, region=region_of((r, c), size))``.
+    Pitfalls:
+        Rows and columns are 0-based, as the ``play`` map prints them; the test expects
+        ``"row 6 column 5 blue bottom right"`` for the square at ``(6, 5)``.
+    """
+    k, (r, c) = objects[target]
+    return template.format(colour=COLOUR_NAMES[k], row=r, col=c, region=region_of((r, c), size))
 
 
 def resolve_instruction(text: str, objects, size: int = 8) -> int | None:
-    """Parse an instruction back to the index of the object it refers to (the inverse of
-    :func:`fill_template`, used by ``play`` to grade a free-text instruction): a colour word,
-    "row R ... column C", or a quadrant phrase. Returns ``None`` when nothing matches a
-    single object."""
-    # TODO
+    """Parse an instruction back to the index of the square it refers to.
+
+    The inverse of :func:`fill_template`, used by ``play`` to grade a free-text instruction
+    against a definite square. Three ways of naming a square are recognised, tried in this
+    order: coordinates ("row R ... column C"), a quadrant phrase, a colour word.
+
+    Args:
+        text: the instruction (any case).
+        objects: tuple of ``(colour_index, (row, col))``.
+        size: grid side, for :func:`region_of`.
+    Returns:
+        The index of the single matching square, or ``None`` when no square or more than one
+        square matches.
+    Pitfalls:
+        Keep the order coordinates → quadrant → colour and match whole phrases / whole words:
+        a quadrant instruction names no colour, and the ``\\b`` guards keep a colour word from
+        matching inside another word. Two squares in the same quadrant make a quadrant
+        instruction unresolvable, and a colour no square has must give ``None``, not an index
+        (``test_regions_and_templates_round_trip`` checks both).
+    """
+    # TODO — Problem (scenes_and_language), §1, 3 points. Steps:
+    #   1. Lower-case the text.
+    #   2. Coordinates: ``re.search(r"row\\s+(\\d+)\\D+column\\s+(\\d+)")``; if it matches, return the
+    #   index of the one square at that cell (``None`` if zero or several).
+    #   3. Quadrant: for each name in ``REGIONS`` contained in the text, return the index of the
+    #   one square whose :func:`region_of` equals it (``None`` if not exactly one).
+    #   4. Colour: for each square in order, return its index if ``\\b<colour>\\b`` occurs in the text.
+    #   5. Otherwise return ``None``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "regions or render_scene or sampling or expert_episode"
     raise NotImplementedError
 
 
@@ -187,11 +248,32 @@ def make_scene_set(env: BlockWorld, num: int, seed: int, num_objects: int, templ
 
 
 def render_scene(env: BlockWorld, pos: tuple[int, int], objects, cell_px: int = CELL_PX) -> np.ndarray:
-    """``(3, size·cell_px, size·cell_px)`` uint8: background, walls, each object as a full cell of
-    its colour, the agent as a ``(cell_px − 2·AGENT_MARGIN)``-square inside its cell (drawn last,
-    so a square it stands on remains visible as a frame). Deterministic; the tensor renderer
-    :func:`render_batch` must reproduce it exactly."""
-    # TODO
+    """Draw one scene as the frame the policy sees (numpy, used by the simulator and ``play``).
+
+    One grid cell is one ``cell_px × cell_px`` block, so at ``cell_px = 14`` the 8×8 grid is a
+    112×112 image and each cell is exactly one ViT patch. Layers, back to front: background,
+    walls, the coloured squares (full cells), the agent (drawn last as a smaller square inset
+    by ``AGENT_MARGIN`` so that a square it stands on stays visible as a frame).
+
+    Args:
+        env: the ``BlockWorld`` whose ``size`` and ``walls`` are drawn.
+        pos: ``(row, col)`` of the agent.
+        objects: tuple of ``(colour_index, (row, col))`` squares.
+        cell_px: pixels per cell (``CELL_PX = 14``).
+    Returns:
+        ``(3, size·cell_px, size·cell_px)`` uint8 array, channels first, C-contiguous.
+    Pitfalls:
+        Draw the agent after the squares and inset it, or
+        ``test_render_scene_matches_tensor_renderer_and_is_invertible`` (which reads the square's
+        colour at the cell corner and the agent's at ``(+7, +7)``) fails.
+    """
+    # TODO — Problem (scenes_and_language), §1, 3 points. Steps:
+    #   1. ``img = empty((n·cell_px, n·cell_px, 3), uint8)`` filled with ``BG``.
+    #   2. For each wall cell paint its ``cell_px``-block with ``WALL``.
+    #   3. For each ``(k, (r, c))`` in ``objects`` paint the block with ``PALETTE[k]``.
+    #   4. Paint the agent block shrunk by ``AGENT_MARGIN`` on every side with ``AGENT``.
+    #   5. Return ``ascontiguousarray(img.transpose(2, 0, 1))``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "regions or render_scene or sampling or expert_episode"
     raise NotImplementedError
 
 
@@ -204,11 +286,35 @@ def walls_mask(env: BlockWorld, device=None) -> torch.Tensor:
 
 def render_batch(walls: torch.Tensor, pos: torch.Tensor, obj_cells: torch.Tensor, obj_colours: torch.Tensor,
                  cell_px: int = CELL_PX) -> torch.Tensor:
-    """Tensor renderer (runs on the GPU inside the training loop, so no frames are stored).
-    ``walls (n, n) bool``, ``pos (B, 2)``, ``obj_cells (B, M, 2)``, ``obj_colours (B, M)`` (−1 = no
-    object in that slot) → ``(B, 3, n·cell_px, n·cell_px) uint8``, pixel-identical to
-    :func:`render_scene`."""
-    # TODO
+    """Tensor renderer: a whole batch of frames from cell coordinates, pixel-identical to
+    :func:`render_scene`.
+
+    Runs on the training device inside the loop, so the dataset stores positions and colour
+    indices (a few bytes per row) instead of frames. The trick is to draw at *cell* resolution
+    ``(B, n, n, 3)`` and up-sample by ``repeat_interleave``; only the inset agent needs pixel
+    coordinates.
+
+    Args:
+        walls: ``(n, n)`` bool, True at wall cells.
+        pos: ``(B, 2)`` agent cells.
+        obj_cells: ``(B, M, 2)`` square cells; ``M`` slots per scene.
+        obj_colours: ``(B, M)`` colour indices, ``−1`` = empty slot.
+        cell_px: pixels per cell.
+    Returns:
+        ``(B, 3, n·cell_px, n·cell_px)`` uint8 on ``pos.device``.
+    Pitfalls:
+        Empty slots must be skipped, not drawn at ``(−1, −1)`` (the test renders a one-square
+        scene with a ``−1`` slot and compares with :func:`render_scene`).
+    """
+    # TODO — Problem (scenes_and_language), §1, 3 points. Steps:
+    #   1. ``grid = empty(B, n, n, 3, uint8)`` filled with ``BG``; ``grid[:, walls] = WALL``.
+    #   2. For each slot ``m``: ``ok = obj_colours[:, m] >= 0``; write ``PALETTE[colour]`` at
+    #   ``grid[b[ok], row, col]`` with advanced indexing.
+    #   3. ``img = grid.repeat_interleave(cell_px, 1).repeat_interleave(cell_px, 2)`` → ``(B, H, W, 3)``.
+    #   4. Pixel ranges of the agent: ``rows = (px >= r0 + m) & (px < r0 + cell_px − m)`` per batch
+    #   row, same for columns; ``agent = rows[:, :, None] & cols[:, None, :]``; ``img[agent] = AGENT``.
+    #   5. ``img.permute(0, 3, 1, 2).contiguous()``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "regions or render_scene or sampling or expert_episode"
     raise NotImplementedError
 
 
@@ -232,9 +338,25 @@ def expert_episode(env: BlockWorld, scene: Scene) -> tuple[list[int], list[tuple
 
 
 def chunk_targets(actions: list[int], t: int, chunk: int) -> list[int]:
-    """The ``chunk`` actions the expert takes from step ``t``: ``actions[t:t+chunk]`` padded with
-    ``STAY`` past the end of the path (the expert parks on the goal, as ACT's "hold" does)."""
-    # TODO
+    """The ``chunk`` expert actions from step ``t``, padded with ``STAY`` past the goal.
+
+    This is the label of one training row: the next ``K`` actions of the BFS path, with the
+    expert parking on the goal once it arrives (ACT's "hold" at the end of an episode).
+
+    Args:
+        actions: the expert's full action list for the episode.
+        t: the step the row is taken at, ``0 ≤ t ≤ len(actions)``.
+        chunk: ``K``, the number of actions per label.
+    Returns:
+        A list of exactly ``chunk`` action ids.
+    Pitfalls:
+        ``chunk_targets([1, 2, 3], 3, 3)`` is ``[0, 0, 0]``: the row standing on the goal is all
+        ``STAY`` (``test_expert_episode_and_chunks``).
+    """
+    # TODO — Problem (scenes_and_language), §1, 3 points. Steps:
+    #   1. ``out = actions[t:t + chunk]``.
+    #   2. Append ``STAY`` until ``len(out) == chunk``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "regions or render_scene or sampling or expert_episode"
     raise NotImplementedError
 
 
@@ -292,41 +414,65 @@ class VLAConfig(V.VLMConfig):
 
     @property
     def action_start_id(self) -> int:
-        # TODO
-        raise NotImplementedError
+        return self.base_vocab_size + len(V.SPECIAL_TOKENS)
 
     @property
     def first_action_id(self) -> int:
-        # TODO
-        raise NotImplementedError
+        return self.action_start_id + 1
 
     def action_id(self, a: int) -> int:
-        # TODO
-        raise NotImplementedError
+        return self.first_action_id + int(a)
 
     @property
     def vocab_size(self) -> int:
-        # TODO
-        raise NotImplementedError
+        return self.base_vocab_size + len(V.SPECIAL_TOKENS) + 1 + self.num_actions
 
 
 def build_batch(instr: torch.Tensor, actions: torch.Tensor | None, cfg: VLAConfig, num_image_tokens: int,
                 history: int = 1, chunk: int = 4, decode: str = "ar", use_text: bool = True,
                 action_start: bool = True) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Token layout of one training/decoding sequence, built for a whole batch at once:
+    """Token layout of one training / decoding sequence, built for a whole batch at once.
+
+    The sequence is (eq. 3 of the handout)
 
         [<|vision_start|> <|image_pad|>×n <|vision_end|>] × history  instruction  <|action|>  a_1 … a_K
 
-    ``instr (B, L)`` holds instruction ids padded with −1 (ignored entirely when ``use_text`` is
-    False, the vision-only baseline); ``actions (B, K)`` or ``None``. Rows are right-padded with
-    eos. Returns ``(input_ids, labels, prefix_len)`` where ``labels`` is ``IGNORE_INDEX`` except at
-    the K action-token positions (so the loss covers actions only) and ``prefix_len[b]`` is the
-    index of the first action slot (= ``len(prefix)`` incl. ``<|action|>`` if ``action_start``).
-    ``decode="ar"``: the action inputs are the teacher-forced action tokens (RT-2 / OpenVLA).
-    ``decode="parallel"``: every action input after ``<|action|>`` is the ``<|action|>`` placeholder,
-    so the K logits are produced in one forward pass (OpenVLA-OFT's parallel decoding, with the
-    LM's causal mask kept)."""
-    # TODO
+    right-padded with ``eos``. ``labels`` is ``IGNORE_INDEX`` everywhere except the K action
+    slots, so the loss covers actions only (OpenVLA's rule). ``decode="ar"`` feeds the
+    teacher-forced action tokens as inputs (RT-2 / OpenVLA); ``decode="parallel"`` feeds the
+    ``<|action|>`` placeholder at every action slot so all K logits come out of one forward pass
+    (OpenVLA-OFT's parallel decoding, with the LM's causal mask kept).
+
+    Args:
+        instr: ``(B, L)`` long instruction ids, right-padded with ``−1``.
+        actions: ``(B, K)`` action ids (labels), or ``None`` for a decoding prefix.
+        cfg: :class:`VLAConfig` (special ids, ``eos_id``, ``first_action_id``).
+        num_image_tokens: ``n``, merged image tokens per frame (16 here).
+        history: frames per sequence; each gets its own image block, oldest first.
+        chunk: ``K``.
+        decode: ``"ar"`` or ``"parallel"``.
+        use_text: False drops the instruction entirely (the vision-only baseline).
+        action_start: whether the ``<|action|>`` boundary token ends the prefix.
+    Returns:
+        ``(input_ids (B, T), labels (B, T), prefix_len (B,))``; ``prefix_len[b]`` is the index of
+        row ``b``'s first action slot, i.e. the prefix length including ``<|action|>``.
+    Pitfalls:
+        Slot ``prefix_len + j`` holds *label* ``a_{j+1}``; the input that predicts it sits one position
+        earlier (``<|action|>`` predicts ``a_1``), which is what ``VLM.loss``'s shift reads.
+        ``test_build_batch_layout_ar_parallel_and_vision_only`` pins every id of two rows of
+        different lengths in both modes, with two frames, without text and without actions.
+    """
+    # TODO — Problem (action_tokens), §2, 4 points. Steps:
+    #   1. ``lengths = (instr >= 0).sum(1)`` (zeros when ``use_text`` is False); ``L = max``.
+    #   2. ``block = [vision_start] + [image_pad] × n + [vision_end]``; ``P = len(block) · history``;
+    #   ``K = chunk`` if ``actions`` is given or ``decode == "parallel"`` else 0;
+    #   ``T = P + L + action_start + K``.
+    #   3. ``ids = full((B, T), eos)``, ``labels = full((B, T), IGNORE_INDEX)``; write the image
+    #   block(s) at ``[:P]`` and the instruction ids at ``[P:P+L]`` (``−1`` → ``eos``).
+    #   4. ``prefix_len = P + lengths + action_start``; if ``action_start``, ``ids[b, P + lengths[b]] = action_start_id``.
+    #   5. If ``K``: ``cols = prefix_len[:, None] + arange(K)``; ``labels[b, cols] = first_action_id + actions``
+    #   when given; inputs at ``cols`` are ``action_start_id`` (parallel) or the action tokens (ar).
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "config or build_batch or token_loss or backbone or decode_actions"
     raise NotImplementedError
 
 
@@ -364,7 +510,7 @@ class ExpertBlock(nn.Module):
     tokens, computed by the LM's own projections) and its own keys/values (the K action tokens,
     bidirectional). Its q/k/v projections map the expert width ``d`` to the LM's attention width
     (``num_heads × d_head`` of the LM) so that heads line up; ``output_proj`` maps back to ``d``.
-    This is π0's "two experts in one attention" layout (PaliGemma 2B + a 300M action expert).
+    This is π0's "two experts in one attention" layout (PaliGemma 3B + a 300M action expert).
 
     ``forward(x (B, K, d), cos, sin (B, K, d_head/2), k_pre, v_pre (B, H, T, d_head), key_mask (B, T))``."""
 
@@ -378,7 +524,33 @@ class ExpertBlock(nn.Module):
         self.ffn = SwiGLU(d, d_ff)
 
     def forward(self, x, cos, sin, k_pre, v_pre, key_mask):
-        # TODO
+        """One expert layer: attention over ``[prefix keys ; own keys]`` with a key-padding mask,
+        then the SwiGLU residual (eq. 8 of the handout).
+
+        Args:
+            x: ``(B, K, d)`` the expert's action tokens.
+            cos, sin: ``(B, K, d_head/2)`` RoPE tables for the K action positions (the text
+                counter continued).
+            k_pre, v_pre: ``(B, H, T, d_head)`` this LM layer's rotated keys and values of the prefix.
+            key_mask: ``(B, T)`` bool, True where the prefix position is real (not padding or an
+                action slot).
+        Returns:
+            ``(B, K, d)`` the updated action tokens.
+        Pitfalls:
+            The K action tokens attend to each other with no causal mask (bidirectional), and
+            masked prefix positions must have no effect at all
+            (``test_expert_block_attends_to_prefix_and_respects_key_mask`` adds 100 to them).
+        """
+        # TODO — Problem (action_expert), §4, 4 points. Steps:
+        #   1. ``h = ln1(x)``; ``q, k, v`` = the three projections rearranged to ``(B, H, K, d_head)``.
+        #   2. Rotate ``q`` and ``k`` with ``V.rotate_interleaved`` (``cos, sin`` unsqueezed over heads,
+        #   cast to ``q.dtype``).
+        #   3. ``keys = cat([k_pre, k], dim=2)``, ``vals = cat([v_pre, v], dim=2)``; ``mask = cat([key_mask,
+        #   ones(B, K)], 1)`` → ``(B, 1, 1, T + K)``.
+        #   4. ``out = scaled_dot_product_attention(q, keys, vals, mask)``; merge heads;
+        #   ``x = x + output_proj(out)``.
+        #   5. ``return x + ffn(ln2(x))``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
@@ -393,8 +565,9 @@ class ActionExpert(nn.Module):
     ``forward(x_t (B, K, A), t (B,), kvs [(k, v)] per LM layer, key_mask (B, T), cos, sin (B, K, d_head/2),
     readout (B, d_lm) | None)``. With ``d_readout`` set, ``readout`` is the LM's final hidden state at
     the ``<|action|>`` readout position (Octo's readout token) and ``readout_in(readout)`` is added to
-    every action token after the time MLP; the §4 Notice says why the per-layer keys/values alone
-    were not enough here."""
+    every action token after the time MLP; the §4 Notice reports that, on this grid, neither the
+    readout token nor its embedding changes the result within noise: the per-layer keys/values
+    alone carry what the expert needs."""
 
     def __init__(self, d_lm: int, num_heads: int, num_layers: int, d: int = 256, d_ff: int = 688,
                  num_actions: int = NUM_ACTIONS, d_readout: int | None = None) -> None:
@@ -409,16 +582,54 @@ class ActionExpert(nn.Module):
         self.action_out = Linear(d, num_actions)
 
     def forward(self, x_t, t, kvs, key_mask, cos, sin, readout=None):
-        # TODO
+        """The velocity ``v(x_t, t | prefix)`` of the flow over an action chunk.
+
+        Args:
+            x_t: ``(B, K, A)`` noisy actions at flow time ``t``.
+            t: ``(B,)`` flow times in ``[0, 1]``.
+            kvs: list of ``(k, v)`` per LM layer, each ``(B, H, T, d_head)``.
+            key_mask: ``(B, T)`` bool prefix mask.
+            cos, sin: ``(B, K, d_head/2)`` RoPE tables for the action positions.
+            readout: ``(B, d_lm)`` LM final hidden state at the readout token, or ``None``.
+        Returns:
+            ``(B, K, A)`` predicted velocity.
+        Pitfalls:
+            Concatenate the time embedding (openpi's ``embed_suffix``), do not add it; the MLP
+            input width is ``2d``. ``test_flow_head_shapes_and_conditioning`` requires the output to
+            change with ``t``, with the image and with the text.
+        """
+        # TODO — Problem (action_expert), §4, 4 points. Steps:
+        #   1. ``te = posemb_sincos(t, d)`` → ``(B, d)``, broadcast to ``(B, K, d)``.
+        #   2. ``h = cat([action_in(x_t), te], -1)`` → ``(B, K, 2d)``; ``h = time_mlp_out(silu(time_mlp_in(h)))``.
+        #   3. If ``readout`` is given: ``h = h + readout_in(readout)[:, None, :]``.
+        #   4. For each ``(blk, (k, v))`` in ``zip(blocks, kvs)``: ``h = blk(h, cos, sin, k, v, key_mask)``.
+        #   5. ``return action_out(ln_final(h))``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
 def sample_flow_time(n: int, generator: torch.Generator | None = None, device=None) -> torch.Tensor:
-    """π0's training-time distribution: ``t ~ Beta(1.5, 1)`` mapped to ``[0.001, 1)`` as
-    ``0.999·t + 0.001``. ``Beta(α, 1)`` has CDF ``t^α``, so ``t = u^(1/α)`` with ``u ~ U(0, 1)``
-    drawn from ``generator`` (one ``torch.rand`` call). More mass near ``t = 1`` (the noise end),
-    where the velocity is hardest to learn; Module 8 used ``U(0, 1)``."""
-    # TODO
+    """π0's training-time distribution of the flow time (eq. 7 of the handout).
+
+    ``t ~ Beta(1.5, 1)`` mapped to ``[0.001, 1)`` as ``0.999·t + 0.001``. ``Beta(α, 1)`` has CDF
+    ``t^α``, so inverse-CDF sampling is ``t = u^(1/α)`` with ``u ~ U(0, 1)``. The density
+    ``1.5·√t`` puts more mass near ``t = 1``, the noise end, where the velocity is hardest to
+    learn; Module 8 used ``U(0, 1)``.
+
+    Args:
+        n: number of samples.
+        generator: ``torch.Generator`` for the single ``torch.rand`` draw (replayed by the tests).
+        device: target device.
+    Returns:
+        ``(n,)`` float times in ``[0.001, 1)``.
+    Pitfalls:
+        Exactly one ``rand`` call of size ``n``, nothing else drawn from the generator:
+        ``test_flow_time_is_pi0_beta_and_replayable`` replays it and checks the mean is 0.6.
+    """
+    # TODO — Problem (action_expert), §4, 4 points. Steps:
+    #   1. ``u = torch.rand(n, generator=generator, device=device)``.
+    #   2. ``return 0.999 · u ** (1 / 1.5) + 0.001``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
     raise NotImplementedError
 
 
@@ -434,15 +645,8 @@ class VLA(nn.Module):
     whose forward this class re-implements so that it can take ``history`` frames per sequence
     and hand the per-layer keys/values to the expert.
 
-    Forward spec for ``backbone(ids (B, T), frames (B, history, 3, 112, 112) uint8)``:
-      1. ``x = lm.token_embeddings(ids)``; ``img = merger(vit(patches))`` for every frame,
-         ``(B, history·n, d)`` with the oldest frame first; scatter into the ``<|image_pad|>`` slots.
-      2. position ids = Module 2's ``get_mrope_position_ids`` with one merged grid per frame (every
-         row has the same layout, so one template row serves the batch); ``cos, sin = mrope(pos)``.
-      3. per LM layer: ``h = ln1(x)``, q/k/v from the layer's own projections, rotate q and k,
-         causal attention, ``output_proj``, residual, FFN residual; keep the rotated ``(k, v)``.
-      4. return ``(ln_final(x), [(k, v)] per layer, position ids)``.
-    With ``history == 1`` the logits ``lm_head(ln_final(x))`` equal ``VLM.forward`` exactly."""
+    The LM forward lives in :meth:`backbone`; with ``history == 1`` its logits equal
+    ``VLM.forward`` exactly (``test_backbone_matches_module2_vlm_forward_exactly``)."""
 
     def __init__(self, lm: TransformerLM, cfg: VLAConfig, head: str = "tokens", chunk: int = 4, history: int = 1,
                  decode: str = "ar", use_text: bool = True, expert_d: int = 256, expert_d_ff: int = 688,
@@ -486,7 +690,37 @@ class VLA(nn.Module):
         return attn.output_proj(rearrange(out, "b h t d -> b t (h d)")), (k, v)
 
     def backbone(self, ids: torch.Tensor, frames: torch.Tensor):
-        # TODO
+        """The VLM forward, re-implemented so that it takes several frames and exposes per-layer
+        keys and values.
+
+        This is Module 2's ``VLM.forward`` (embed, scatter image embeddings into the pad slots,
+        M-RoPE, the LM's blocks) with two additions: ``history`` image blocks per sequence, and
+        the rotated ``(k, v)`` of every layer returned for the action expert (§4). With one frame
+        the logits ``lm_head(ln_final(x))`` must equal ``VLM.forward`` to float precision.
+
+        Args:
+            ids: ``(B, T)`` long token ids from :func:`build_batch` (same layout in every row).
+            frames: ``(B, history, 3, 112, 112)`` uint8, oldest frame first.
+        Returns:
+            ``(h, kvs, pos)``: ``h`` ``(B, T, d_model)`` after ``ln_final``; ``kvs`` a list with one
+            ``(k, v)`` pair per LM layer, each ``(B, H, T, d_head)`` with RoPE already applied to
+            ``k``; ``pos`` ``(B, 3, T)`` M-RoPE position ids.
+        Pitfalls:
+            Each frame is a separate image for M-RoPE (its own ``(mh, mw)`` grid, so the position
+            counter advances by ``max(mh, mw)`` per frame). Positions are computed from row 0 and
+            broadcast: :func:`build_batch` guarantees the image blocks sit at the same indices in
+            every row.
+        """
+        # TODO — Problem (action_tokens), §2, 4 points. Steps:
+        #   1. ``x = lm.token_embeddings(ids)``; ``img, mgrid = self.encode_frames(frames)`` (merged
+        #   image embeddings ``(B, history·n, d)``).
+        #   2. ``x = V.scatter_image_embeds(x, ids, img, cfg.image_pad_id)``.
+        #   3. ``pos = V.get_mrope_position_ids(ids[0].cpu(), [mgrid] * history, cfg)``; expand to
+        #   ``(B, 3, T)`` (every row has the same layout); ``cos, sin = self.vlm.mrope(pos)``.
+        #   4. For each ``layer`` in ``lm.layers``: ``out, kv = self._attention(layer.attn, layer.ln1(x), cos, sin)``;
+        #   ``x = x + out``; ``x = x + layer.ffn(layer.ln2(x))``; collect ``kv``.
+        #   5. Return ``lm.ln_final(x), kvs, pos``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "config or build_batch or token_loss or backbone or decode_actions"
         raise NotImplementedError
 
     # -- §2/§3 token head ------------------------------------------------------ #
@@ -496,27 +730,86 @@ class VLA(nn.Module):
         return self.vlm.lm.lm_head(h)
 
     def token_loss(self, frames: torch.Tensor, instr: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
-        """Next-token cross-entropy on the action tokens only (``IGNORE_INDEX`` elsewhere)."""
-        # TODO
+        """RT-2 / OpenVLA training loss: next-token cross-entropy on the K action tokens only.
+
+        Args:
+            frames: ``(B, history, 3, 112, 112)`` uint8.
+            instr: ``(B, L)`` instruction ids padded with ``−1``.
+            actions: ``(B, K)`` expert action ids.
+        Returns:
+            Scalar mean cross-entropy over the ``B·K`` action slots (eq. 4 of the handout).
+        Pitfalls:
+            ``test_token_loss_counts_only_action_tokens`` recomputes the loss by hand from the
+            logits at ``prefix_len − 1 + j``: no image, text or padding position may contribute.
+        """
+        # TODO — Problem (action_tokens), §2, 4 points. Steps:
+        #   1. ``ids, labels, _ = build_batch(instr, actions, cfg, num_image_tokens, history, chunk, decode, use_text)``.
+        #   2. ``logits = self(frames, ids)``.
+        #   3. ``return V.VLM.loss(logits, labels)`` (the shifted cross-entropy with ``IGNORE_INDEX``).
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "config or build_batch or token_loss or backbone or decode_actions"
         raise NotImplementedError
 
     @torch.no_grad()
     def decode_actions(self, frames: torch.Tensor, instr: torch.Tensor) -> torch.Tensor:
-        """Greedy chunk ``(B, K)``: ``ar`` runs K forward passes, each taking the argmax over the
-        **action tokens only** (RT-2 / OpenVLA decode in the full vocabulary but the model never
-        emits anything else; constraining removes the failure mode); ``parallel`` reads all K
-        slots from one pass. No KV cache: sequences are about 40 tokens."""
-        # TODO
+        """Greedy action chunk from the token head.
+
+        ``decode == "ar"``: K forward passes, each taking the argmax over the **action tokens
+        only** (RT-2 and OpenVLA decode in the full vocabulary; the model never emits anything
+        else, and constraining removes a failure mode that is not what we measure).
+        ``decode == "parallel"``: one pass over ``<|action|>`` placeholders, all K slots read at
+        once (OpenVLA-OFT). No KV cache: sequences are about 40 tokens.
+
+        Args:
+            frames: ``(B, history, 3, 112, 112)`` uint8.
+            instr: ``(B, L)`` instruction ids padded with ``−1``.
+        Returns:
+            ``(B, K)`` long action ids in ``[0, num_actions)``.
+        Pitfalls:
+            The logit that predicts slot ``j`` is at position ``plen − 1 + j`` (``<|action|>`` predicts
+            ``a_1``). ``test_decode_actions_is_greedy_and_constrained`` teacher-forces the decoded
+            chunk back in and requires every slot's constrained argmax to reproduce it.
+        """
+        # TODO — Problem (action_tokens), §2, 4 points. Steps:
+        #   1. Parallel: ``ids, _, plen = build_batch(instr, None, ..., "parallel", use_text)``; one
+        #   forward; read logits at ``plen − 1 + arange(K)``; slice columns
+        #   ``[first_action_id, first_action_id + num_actions)``; argmax.
+        #   2. AR: ``ids, _, plen = build_batch(instr, None, ..., "ar", use_text)`` (prefix only).
+        #   3. For ``j in range(K)``: forward; take the logits at ``plen − 1 + j``; argmax over the
+        #   action columns → ``a``.
+        #   4. Append one ``eos`` column to ``ids`` and write ``first_action_id + a`` at ``plen + j``.
+        #   5. Stack the K actions along dim 1.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "config or build_batch or token_loss or backbone or decode_actions"
         raise NotImplementedError
 
     # -- §4 flow head ---------------------------------------------------------- #
     def prefix_context(self, frames: torch.Tensor, instr: torch.Tensor):
-        """Run the backbone over image + instruction (plus the ``<|action|>`` readout token when
-        ``self.readout``) and return what the expert needs: per-layer ``(k, v)``, the key-padding mask,
-        ``cos, sin`` for K action positions continuing the text counter right after each row's last
-        real token, and the LM's final hidden state at the readout position (``None`` unless
-        ``self.readout_embed``)."""
-        # TODO
+        """Encode the prefix once for the flow head: the VLM's per-layer keys and values plus
+        everything the expert needs to attend to them.
+
+        Args:
+            frames: ``(B, history, 3, 112, 112)`` uint8.
+            instr: ``(B, L)`` instruction ids padded with ``−1``.
+        Returns:
+            ``(kvs, key_mask, cos, sin, readout)``: ``kvs`` per LM layer ``(k, v)`` of shape
+            ``(B, H, T, d_head)``; ``key_mask`` ``(B, T)`` bool = ``arange(T) < prefix_len``; ``cos, sin``
+            ``(B, K, d_head/2)`` for the K action positions, continuing each row's text counter
+            right after its last real prefix token; ``readout`` ``(B, d_lm)`` the final hidden
+            state at the last prefix position when ``self.readout_embed``, else ``None``.
+        Pitfalls:
+            The mask must cover exactly the image block(s) + instruction (+ ``<|action|>`` when
+            ``readout``) of *each* row, not the padded length
+            (``test_flow_head_shapes_and_conditioning`` checks ``key_mask.sum(1)`` per row).
+        """
+        # TODO — Problem (action_expert), §4, 4 points. Steps:
+        #   1. ``ids, _, plen = build_batch(instr, None, cfg, n_img, history, chunk, "ar", use_text,
+        #   action_start=self.readout)`` (no action slots; ``<|action|>`` only if ``readout``).
+        #   2. ``h, kvs, pos = self.backbone(ids, frames)``.
+        #   3. ``key_mask = arange(T)[None] < plen[:, None]``.
+        #   4. ``last = pos[b, 0, plen[b] − 1]`` (the text counter of the last real token);
+        #   ``apos = last[:, None] + 1 + arange(K)`` → ``(B, K)``; ``cos, sin = self.vlm.mrope(apos
+        #   expanded to (B, 3, K))``.
+        #   5. ``readout = h[b, plen[b] − 1]`` if ``self.readout_embed`` else ``None``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
     def velocity(self, x_t: torch.Tensor, t: torch.Tensor, ctx) -> torch.Tensor:
@@ -524,19 +817,57 @@ class VLA(nn.Module):
 
     def flow_loss(self, frames: torch.Tensor, instr: torch.Tensor, actions: torch.Tensor,
                   generator: torch.Generator | None = None) -> torch.Tensor:
-        """π0's flow-matching loss on the chunk. Draw order from ``generator`` (so a test can
-        replay it): ``ε = randn(B, K, A)``, then ``t = sample_flow_time(B)``. ``x_t = t·ε + (1−t)·x_0``,
-        target ``ε − x_0`` (``t = 1`` is noise, ``t = 0`` is data), MSE over all entries."""
-        # TODO
+        """π0's flow-matching loss on an action chunk (eq. 6 of the handout).
+
+        ``x_0`` is the chunk as centred one-hots in ``{−1, +1}``, ``ε ~ N(0, I)``,
+        ``x_t = t·ε + (1 − t)·x_0`` (``t = 1`` is noise, ``t = 0`` is data), and the target velocity
+        is the constant ``ε − x_0``.
+
+        Args:
+            frames: ``(B, history, 3, 112, 112)`` uint8.
+            instr: ``(B, L)`` instruction ids padded with ``−1``.
+            actions: ``(B, K)`` expert action ids.
+            generator: optional ``torch.Generator``; the draw order is ``ε`` then ``t``.
+        Returns:
+            Scalar MSE between the predicted velocity and ``ε − x_0`` over all ``B·K·A`` entries.
+        Pitfalls:
+            Draw ``ε`` before ``t`` and keep the sign ``ε − x_0``:
+            ``test_flow_loss_is_zero_for_the_true_velocity`` replays the generator, hands an oracle
+            velocity and requires a loss below 1e-10 (and above 1 for the flipped sign).
+        """
+        # TODO — Problem (action_expert), §4, 4 points. Steps:
+        #   1. ``x0 = actions_to_continuous(actions)`` → ``(B, K, A)``.
+        #   2. ``eps = randn(x0.shape, generator)``; ``t = sample_flow_time(B, generator)``.
+        #   3. ``x_t = t[:, None, None] · eps + (1 − t)[:, None, None] · x0``.
+        #   4. ``v = self.velocity(x_t, t, self.prefix_context(frames, instr))``.
+        #   5. ``return mse_loss(v.float(), eps − x0)``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
     @torch.no_grad()
     def sample_actions(self, frames: torch.Tensor, instr: torch.Tensor, steps: int = 10,
                        generator: torch.Generator | None = None) -> torch.Tensor:
-        """Euler integration from ``t = 1`` to ``0``: ``x = randn(B, K, A)`` (from ``generator``), then
-        for ``i = 0..steps−1``: ``t_i = 1 − i/steps``, ``x ← x − (1/steps)·v(x, t_i)``. The prefix is
-        encoded once and reused. Returns continuous ``(B, K, A)``; ``argmax(-1)`` is the chunk."""
-        # TODO
+        """Sample an action chunk by Euler integration of the flow from noise (``t = 1``) to data
+        (``t = 0``) (eq. 9 of the handout).
+
+        Args:
+            frames: ``(B, history, 3, 112, 112)`` uint8.
+            instr: ``(B, L)`` instruction ids padded with ``−1``.
+            steps: number of Euler steps (10 at inference, as π0).
+            generator: optional ``torch.Generator`` for the initial noise.
+        Returns:
+            ``(B, K, A)`` continuous actions; ``argmax(-1)`` is the discrete chunk.
+        Pitfalls:
+            Step *against* the velocity (``v ≈ ε − x_0`` points from data to noise):
+            ``test_sample_actions_direction_and_start`` requires one step with ``v = x_t − x_0`` from
+            ``t = 1`` to land exactly on ``x_0``, and a zero velocity to return the generator's noise.
+        """
+        # TODO — Problem (action_expert), §4, 4 points. Steps:
+        #   1. ``ctx = self.prefix_context(frames, instr)`` once; reuse it for every step.
+        #   2. ``x = randn(B, K, A, generator)``; ``dt = 1 / steps``.
+        #   3. For ``i in range(steps)``: ``t = full((B,), 1 − i·dt)``; ``x = x − dt · self.velocity(x, t, ctx)``.
+        #   4. Return ``x``.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "flow or expert_block or sample_actions or save_and_load"
         raise NotImplementedError
 
 
@@ -693,25 +1024,84 @@ class VLAPolicy(Policy):
         return self.cache[text]
 
     def act(self, frames, idx):
-        # TODO
+        """One environment step for the running scenes: re-plan where the queue is empty, then
+        pop one action per scene.
+
+        Args:
+            frames: ``(n, 3, 112, 112)`` uint8 current frames of the scenes in ``idx``.
+            idx: ``(n,)`` indices into ``self.scenes`` of the scenes still running.
+        Returns:
+            ``(n,)`` int actions, one per scene in ``idx``.
+        Pitfalls:
+            Only scenes with an empty queue are decoded, and all of them in one batched call
+            (``test_vla_policy_executes_chunks_then_replans`` counts the calls: ``execute=2`` must
+            give the pattern 1 2 1 2 1 from exactly three decodes).
+        """
+        # TODO — Problem (chunking_protocol), §3, 3 points. Steps:
+        #   1. ``need = [j for j, i in enumerate(idx) if not self.queues[i]]``.
+        #   2. For each ``j`` in ``need``: stack the last ``model.history`` of ``[prev, cur]`` (``prev``
+        #   is ``self.prev[i]`` or ``cur`` on the first step) → frames ``(len(need), history, 3, H, W)``.
+        #   3. ``instr = pad_instructions([self.instr[idx[j]] for j in need])``; token head:
+        #   ``chunks = model.decode_actions(fr, instr)``; flow head:
+        #   ``model.sample_actions(fr, instr, flow_steps, self.gen).argmax(-1)``.
+        #   4. For each decoded chunk: ``queues[i] = chunk[:execute]``; append the full chunk to ``chunk_log[i]``.
+        #   5. For every ``j``: ``self.prev[idx[j]] = frames[j]``; pop the first queued action.
+        # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "policy or protocol"
         raise NotImplementedError
 
 
 def run_episodes(policy: Policy, env: BlockWorld, scenes: list[Scene], budget_ratio: float = 2.0,
                  min_budget: int = 4) -> list[dict]:
-    """Play every scene to the end in lockstep. Success = the agent stands on the instructed
-    target cell within ``max(min_budget, ceil(budget_ratio × BFS))`` actions (the episode stops
-    there). Per scene: ``opt`` (BFS length), ``steps``, ``success``, ``strict`` (success with
-    ``steps ≤ opt + 2``), ``wrong_goal`` (ended on a distractor square), ``positions``, ``actions``,
-    and ``chunks`` (every chunk a :class:`VLAPolicy` decoded, in order; empty for other policies)."""
-    # TODO
+    """The closed-loop evaluation protocol: play every scene to the end, in lockstep.
+
+    An episode ends when the agent stands on the instructed square or when it has used its
+    budget ``max(min_budget, ceil(budget_ratio · BFS))`` actions (eq. 5 of the handout). Scenes
+    are stepped together so that a batched policy decodes once per step for all of them.
+
+    Args:
+        policy: a :class:`Policy` (``reset(scenes)``, ``act(frames, idx)``).
+        env: the ``BlockWorld`` (``transition``, ``shortest_path``).
+        scenes: the scenes to play.
+        budget_ratio: budget multiplier on the BFS length (2.0).
+        min_budget: the smallest budget (4).
+    Returns:
+        One dict per scene with ``opt`` (BFS length), ``steps``, ``budget``, ``success``,
+        ``strict`` (success with ``steps ≤ opt + 2``), ``wrong_goal`` (ended on a distractor
+        square), ``positions``, ``actions`` and ``chunks`` (the policy's ``chunk_log`` entry, or
+        ``[]`` for policies without one).
+    Pitfalls:
+        Arriving on exactly step ``budget`` counts, step ``budget + 1`` never happens
+        (``test_run_episodes_protocol`` places both). Reaching the target on the way to the wrong
+        square is a success: the protocol stops at the first arrival.
+    """
+    # TODO — Problem (chunking_protocol), §3, 3 points. Steps:
+    #   1. ``policy.reset(scenes)``; ``pos`` = starts; ``opt`` = BFS lengths; ``budget`` per scene.
+    #   2. ``active[i] = pos[i] != target`` (a scene starting on its target is already done).
+    #   3. While any scene is active: render the frames of the active scenes
+    #   (:func:`render_scene`), ``acts = policy.act(frames, idx)``.
+    #   4. For each active scene: ``pos = env.transition(pos, a)``; record the position and action;
+    #   deactivate when on the target or when ``len(actions) >= budget``.
+    #   5. Build the per-scene dicts; ``chunks`` from ``getattr(policy, "chunk_log", ...)``.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "policy or protocol"
     raise NotImplementedError
 
 
 def summarize(details: list[dict]) -> dict[str, float]:
-    """``success`` (within budget), ``strict`` (steps ≤ BFS + 2), ``wrong_goal`` rate, ``length_ratio``
-    (steps / BFS over successes) and ``n``."""
-    # TODO
+    """Reduce a list of :func:`run_episodes` dicts to the rates reported in the results tables.
+
+    Args:
+        details: the per-scene dicts of :func:`run_episodes`.
+    Returns:
+        ``{"success", "strict", "wrong_goal", "length_ratio", "n"}``: three rates over all
+        scenes, the mean ``steps / opt`` over successful scenes (``nan`` if none), and the count.
+    Pitfalls:
+        ``length_ratio`` is over successes only (a failed episode has no meaningful length).
+    """
+    # TODO — Problem (chunking_protocol), §3, 3 points. Steps:
+    #   1. ``n = len(details)``; ``ok`` = the successful ones.
+    #   2. Rates: sum of the boolean field divided by ``n`` for ``success``, ``strict``, ``wrong_goal``.
+    #   3. ``length_ratio = mean(d["steps"] / d["opt"] for d in ok)`` or ``nan`` when ``ok`` is empty.
+    # Grader: VLA_IMPL=skeleton python -m pytest modules/15_vla/test_vla.py -k "policy or protocol"
     raise NotImplementedError
 
 

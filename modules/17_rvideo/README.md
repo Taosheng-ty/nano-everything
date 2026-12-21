@@ -384,8 +384,10 @@ not.
 ## §3 The VAE objective
 
 **Background.** SD's VAE objective is $L_1 + \text{LPIPS} + \lambda_\text{adv} \cdot \text{PatchGAN} +
-10^{-6} \cdot \text{KL}$ [3, 11, 12]; Wan-VAE trains in three stages (L1 + KL, then + LPIPS, then +
-GAN) [4]. LPIPS needs a pretrained VGG and the GAN a discriminator and a second optimiser; this
+10^{-6} \cdot \text{KL}$ [3, 11, 12]; Wan-VAE trains in three stages: a 2-D image VAE first, then the
+inflated 3-D causal VAE with L1 + KL + LPIPS together (weights 3, $3 \cdot 10^{-6}$, 3), then a fine-tune
+that adds a GAN loss from a 3-D discriminator [4, §4.1.2]. LPIPS needs a pretrained VGG and the GAN a
+discriminator and a second optimiser; this
 module trains **no external pretrained weights** and omits both, which is the honest reason its
 reconstructions are soft. What it trains is
 
@@ -705,7 +707,8 @@ SSIM of the mean-latent reconstruction on 256 held-out clips; the bilinear 4×/4
 | PSNR (dB) | 21.8 | 24.2 | 26.2 | 27.7 | 28.6 | 29.3 | 29.8 | **30.0** |
 | SSIM | 0.740 | 0.810 | 0.860 | 0.898 | 0.909 | 0.920 | 0.926 | **0.929** |
 
-The loss terms at the end: L1 0.018, GDL 0.014, KL 4.4 (per element; × β = 4·10⁻⁴ of the total). The
+The loss terms over the last 1,000 steps: L1 0.020, GDL 0.017, KL 4.3 per element (final step 0.022 /
+0.020 / 4.29; × β = 4·10⁻⁴, about 1 % of the 0.039 total). The
 latents came out with per-channel std 0.65–1.43 and means up to 0.36, the numbers `LatentStats`
 normalises away. Reconstructions keep hands, rackets and the golfer's swing; what they lose is
 texture (grass, crowd), the expected signature of L1 without a perceptual term. 22× fewer numbers
@@ -713,14 +716,15 @@ than pixels at +10 dB over the non-learned codec is the headline; a 16-channel l
 roughly another 2 dB at the price of a harder diffusion problem.
 
 **The judge (23 min, 8.8 it/s).** 50.6 % top-1 / 75.4 % top-5 on all 4,656 test clips (chance 1.0 % /
-5.0 %), from 34 % / 62 % after 1,000 steps. For reference, C3D [15] trained from scratch on UCF-101
-at 112² is reported at about 45 % top-1; at 64² with 8M parameters and 20k clips this is the judge
+5.0 %), from 34 % / 62 % after 1,000 steps. For reference, the C3D architecture search [15], trained
+from scratch on UCF-101 split 1 with 16-frame 112² crops, peaks at about 45 % clip accuracy (their
+Figure 2); at 64² with 8M parameters and 20k clips this is the judge
 we have, and every judged number below should be read with "the judge itself is right half the
 time" in mind. It is also why the tables report top-5 and the probability of the asked class, not
 top-1 alone.
 
 **The latent DiT (31M, 40,000 steps × 64 clips, 91 min on a shared H200 ≈ 1.5 GPU-hours).** The
-loss in normalised-latent units went 0.93 → 0.59 (6k) → 0.50 (26k) → 0.49 (40k); like every
+loss (EMA) in normalised-latent units went 0.93 → 0.58 (6k) → 0.49 (26k) → 0.48 (40k); like every
 flow-matching loss it says little by itself (§4 of Module 5). The periodic eval, 64 held-out clips at
 16 Euler steps:
 
@@ -803,12 +807,12 @@ clips, 32 Euler steps, guidance 2; the only changes are 3.6× the parameters and
 | T2V motion | 8.22 | 5.91 | real 8.56 |
 | CFG 1 / 2 / 3 / 5, I2V judge top-1 | 0.44 / 0.53 / 0.58 / 0.61 | 0.51 / 0.59 / 0.63 / 0.68 | |
 | showcase, all criteria (I2V / text only) | 67/160 (42%) / 10/24 (42%) | **75/160 (47%) / 11/24 (46%)** | |
-| showcase, strict top-1 judge (I2V / text only) | 78/160 (49%) / 7/24 (29%) | **93/160 (58%) / 18/24 (75%)** | |
-| training loss (EMA) at step 30k | 0.487 | 0.440 | |
+| showcase, judge top-1 = caption's class (I2V / text only) | 78/160 (49%) / 7/24 (29%) | **93/160 (58%) / 18/24 (75%)** | |
+| training loss (EMA) at step 30k | 0.487 | 0.444 | |
 
 Read it against the two baselines, not against zero. *Text-only generation is where the compute
-went*: the judge's top-1 doubles (0.34 → 0.67) and three of four text-only showcase candidates now
-pass the strict check, against one in four before. The small model learned the first-frame pathway
+went*: the judge's top-1 doubles (0.34 → 0.67) and three of four text-only showcase clips are now
+judged top-1 as the asked class, against one in four before. The small model learned the first-frame pathway
 (which carries most of the scene) and under-used the caption; the larger one can condition on the
 caption alone. *First-frame-conditioned generation moves little*: +0.035 judge top-1 is about 1.6
 standard errors at $n = 512$ (Problem judge, part (b)), PSNR-4 gains half a decibel, and FD drops
@@ -972,7 +976,7 @@ the script decides, and the pass rate is the number to quote.
 ## Appendix A: how this maps to the real system
 
 Named systems: Wan 2.1 [4] (Wan-AI, 2025; constants from the `Wan2.1-T2V-1.3B-Diffusers` VAE and
-transformer configs), CogVideoX [5] (THUDM, 2024; `CogVideoX-5b` configs), HunyuanVideo [6]
+transformer configs and model card), CogVideoX [5] (THUDM, 2024; `CogVideoX-5b` configs and model card), HunyuanVideo [6]
 (Tencent, 2024; `hunyuanvideo-community/HunyuanVideo` VAE config), Stable Video Diffusion [7],
 Latte [8] and Open-Sora 2.0 [9] as the small-scale / academic DiTs. Verdicts: SAME = the mechanism
 matches up to scale; SIMPLIFIED = same mechanism, a real-system detail dropped (what the real one
@@ -982,7 +986,7 @@ is); OMITTED = the real system has a component with no counterpart here (why).
 |---|---|---|---|
 | Data | UCF-101 split 1, 19.9k train clips, 33 frames at 8 fps, 64×64, class-template captions | Wan 2.1: billions of curated videos and images at 480p / 720p, 81 frames at 16 fps; CogVideoX: 35M videos at 480×720, 49 frames at 8 fps; HunyuanVideo: 720p, 129 frames; Latte: UCF-101 / SkyTimelapse / Taichi / FaceForensics at 16 frames, 256² | SIMPLIFIED (13k clips vs millions; 64 px vs 480p+; 4 s vs 5 s) |
 | Video VAE | 3-D causal, 4×4×4 (t·h·w), 8 channels, first frame alone, `ChannelRMSNorm`, one ResBlock per stage, base width 64 | Wan-VAE: 3-D causal, `temperal_downsample [F, T, T]` (4×) and `dim_mult [1, 2, 4, 4]` (8× spatial), `z_dim 16`, `base_dim 96`, 2 res blocks per stage, `RMS_norm`, feature cache for chunked encoding; CogVideoX: `AutoencoderKLCogVideoX`, temporal compression 4, 8× spatial, 16 channels, `norm_num_groups 32`, first frame split off before temporal pooling; HunyuanVideo: 4× / 8×, 16 channels, GroupNorm | SAME design; SIMPLIFIED factors (4× not 8× spatial, 8 not 16 channels, one block per stage); chunked cache OMITTED (our clips fit in one pass) |
-| VAE objective | L1 + gradient-difference + β KL (eq. 8) | Wan: L1 + KL → + LPIPS → + GAN (three stages); CogVideoX, HunyuanVideo: L1 + LPIPS + GAN + KL; SVD / Latte: a frozen SD VAE | SIMPLIFIED (LPIPS and GAN omitted: no external pretrained weights, no discriminator; the GDL term is the stand-in) |
+| VAE objective | L1 + gradient-difference + β KL (eq. 8) | Wan: a 2-D image VAE, then the inflated 3-D causal VAE with L1 + KL + LPIPS (weights 3, 3e-6, 3), then a GAN fine-tune (report §4.1.2); CogVideoX, HunyuanVideo: L1 + LPIPS + GAN + KL; Latte: a frozen SD VAE; SVD: the SD VAE with a temporally fine-tuned decoder | SIMPLIFIED (LPIPS and GAN omitted: no external pretrained weights, no discriminator; the GDL term is the stand-in) |
 | Latent normalisation | per-channel mean / std from the training latents (eq. 11) | Wan: `latents_mean` / `latents_std` per channel in the VAE config; CogVideoX-5b: one `scaling_factor 0.7`; HunyuanVideo: `scaling_factor 0.476986`; SD: 0.18215 | SAME (Wan); the one-scalar systems are the special case |
 | DiT | Module 5's `VideoDiT`: 2×2 latent patches, interleaved 3-D RoPE, QK-norm, adaLN-Zero, in-context text; 31M / 112M | Wan 2.1 1.3B: `patch_size [1, 2, 2]`, 30 layers, 12 heads × 128, `ffn_dim 8960`, `qk_norm rms_norm_across_heads`, cross-attention to umT5 (`text_dim 4096`); CogVideoX-5b: `patch_size 2`, 42 layers, 48 heads × 64, 3-D RoPE, in-context T5-XXL text (226 tokens), expert adaLN; HunyuanVideo: 1×2×2, dual- then single-stream blocks | SAME as Module 5 (see its Appendix A for the per-component verdicts); SIMPLIFIED (in-context text with a learned embedding instead of cross-attention to a frozen encoder) |
 | Objective | flow matching, velocity $\epsilon - z_0$, logit-normal $t$, loss on generated latent frames only (eq. 12) | Wan, HunyuanVideo, Open-Sora 2.0: flow matching; CogVideoX: v-prediction DDPM with zero-terminal SNR; SVD: EDM v-prediction | SAME (Wan, HunyuanVideo) |
@@ -1002,7 +1006,7 @@ Where to read the real code, by section:
 | Section | Code to read |
 |---|---|
 | §2 causal VAE | `diffusers` `autoencoder_kl_wan.py` (`WanCausalConv3d`, `WanRMS_norm`, `WanResample` with `upsample3d`, `feat_cache`); `autoencoder_kl_cogvideox.py` (`CogVideoXCausalConv3d`, `CogVideoXDownsample3D` with the first-frame split) |
-| §3 objective | SD's `taming` `LPIPSWithDiscriminator` (the adaptive GAN weight); Wan 2.1 report §3 (three-stage VAE training) |
+| §3 objective | SD's `taming` `LPIPSWithDiscriminator` (the adaptive GAN weight); Wan 2.1 report §4.1 (Wan-VAE design, §4.1.2 its three-stage training) |
 | §4 latent DiT | `diffusers` `transformer_wan.py` (`patch_size (1, 2, 2)`, `rope_max_seq_len`); `pipeline_wan_i2v.py` (mask + first-frame latent); `pipeline_cogvideox.py` (`scaling_factor`, `invert_scale_latents`) |
 | §5–6 evaluation | `google-research/frechet_video_distance` (the I3D features); VBench's dimension suite [18] |
 

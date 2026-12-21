@@ -306,7 +306,10 @@ class MaskSpec:
     grid the defaults give 4 targets of 2x2 to about 3x4 patches and a context of 49 or 64 patches
     minus the targets. The procedure, ``num_targets``, ``aspect`` and ``context_scale`` are
     I-JEPA's; ``target_scale`` is not: the paper uses (0.15, 0.2), which on 64 patches would
-    make four blocks of 10-13 patches each, so this grid uses smaller targets.
+    make four blocks of 10-13 patches each, so this grid uses smaller targets. One convention
+    differs: I-JEPA applies the aspect ratio as height / width (``h = round(sqrt(keep * a))``),
+    :func:`_sample_block` as width / height (handout eq. 3), so blocks here lean wide where
+    the paper's lean tall.
     """
     num_targets: int = 4
     target_scale: tuple[float, float] = (0.06, 0.15)
@@ -1031,9 +1034,10 @@ class TemporalDistance(nn.Module):
 
     The explicit, amplified difference feature is not decoration: two JEPA latents of
     frames that differ by one agent move differ in ~2 of 64 tokens by a small amount, and
-    without it the head trained to chance (constant output, correlation with BFS distance
-    0.14); with it the correlation is 0.50 in the reference run and the expected gap rises
-    monotonically for BFS distances 0..4 before saturating (see ``modules/07_jepa/results.md``).
+    without it the head trained to chance (a near-constant output) in a development run that
+    is not among the logged results; with it the correlation with BFS distance is 0.50 in the
+    reference run and the expected gap rises monotonically for BFS distances 0..4 before
+    saturating (see ``modules/07_jepa/results.md``).
     """
 
     def __init__(self, d_model: int = 128, num_tokens: int = GRID * GRID, d_tok: int = 16, max_gap: int = 8,
@@ -1055,8 +1059,8 @@ class TemporalDistance(nn.Module):
             1. ``a = self.proj(za).flatten(1)``, ``b = self.proj(zb).flatten(1)`` -> ``(B, T·d_tok)`` each.
             2. Return ``self.mlp(cat([a, b, self.diff_scale * (a - b)], dim=1))``.
         Pitfalls:
-            Keep the amplified difference feature: without it the head trains to chance on real latents
-            (reference run: correlation with BFS distance 0.14 instead of 0.50).
+            Keep the amplified difference feature: without it the head trained to chance on real latents in a
+            development run (the logged reference run, with it, reaches a correlation of 0.50 with BFS distance).
         """
         a, b = self.proj(za).flatten(1), self.proj(zb).flatten(1)
         return self.mlp(torch.cat([a, b, self.diff_scale * (a - b)], dim=1))

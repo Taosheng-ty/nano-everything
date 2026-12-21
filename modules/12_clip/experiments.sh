@@ -9,8 +9,8 @@
 #   bash modules/12_clip/experiments.sh            # both lanes
 #   bash modules/12_clip/experiments.sh A          # only lane A (or B)
 set -euo pipefail
-cd "$(dirname "$0")/.."
-T="python -m cs336_basics.clip_train"
+cd "$(dirname "$0")/../.."
+T="python -m nano_everything.clip.train"
 VLM="${NANO_DATA:-data}/vlm/ckpt/final.pt"
 EPOCHS=32
 
