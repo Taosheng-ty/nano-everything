@@ -26,6 +26,7 @@ per handout, at the first mention, and nowhere else.
 | 15 | vla     | `# Module 15: Vision-Language-Action — from Pixels and Instructions to Actions` |
 | 16 | quant   | `# Module 16: Quantization — Serving the Base Model in 8 and 4 Bits` |
 | 17 | rvideo  | `# Module 17: Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE` |
+| 18 | specdec | `# Module 18: Speculative Decoding — Draft Models, Medusa, EAGLE, and DFlash` |
 
 Line 3 of every handout is the same italic banner (fill N; no total, the series grows):
 
@@ -169,6 +170,6 @@ conftest.py        test fixtures (repo root); `pytest modules` runs every grader
 
 `<TRACK>_IMPL=reference|skeleton` selects the implementation; commands are
 `python -m nano_everything.<track>.train play ...`; one module's tests run as
-`pytest modules/NN_<track>`. Numbering `NN` follows the modules table (01 engine … 17 rvideo).
+`pytest modules/NN_<track>`. Numbering `NN` follows the modules table (01 engine … 18 specdec).
 Showcase and skeleton scripts anchor on `Path(__file__).resolve().parents[2]` (the repo root),
 never on the working directory. Re-run the link check after moving anything.
