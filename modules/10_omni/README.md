@@ -145,8 +145,9 @@ Implement, run the `-k` filter, repeat. Each section ends with a *Notice*: the r
 takeaway. Written parts go in a notebook or text file of your own; the answers are in
 Appendix D, so check yourself only after writing. Nothing in `modules.py` changes: `OmniModel`
 holds the `TransformerLM`, grows its vocabulary by six special tokens, swaps in a longer rotary
-table, and runs the forward itself from the LM's sub-modules. Qwen2.5-Omni's `Thinker`
-subclasses the text model in exactly this way.
+table, and runs the forward itself from the LM's sub-modules. Qwen2.5-Omni's Thinker is built
+the same way: `Qwen2_5OmniThinkerModel` keeps the text decoder as its `language_model`
+sub-module next to `audio_tower` and `visual`, and feeds it the scattered embeddings.
 
 **Notation.** $B$ batch, $T$ tokens in the LM sequence, $N$ waveform samples at 16 kHz,
 $T_m$ log-mel frames (100 per second), $F = 80$ mel bins, $T'$ audio tokens (25 per second),
@@ -553,8 +554,8 @@ logits read at each row's current end, greedy or nucleus sampling, eos stripped.
 > CUDA) fits four audio + image examples in 150 steps and decodes them back.
 >
 > (b) *Written: what the no-cache decoder costs* (1 point). `generate` runs a full forward over
-> the buffer at every step. For a prefix of $P = 331$ tokens (a 10 s clip, a picture and the
-> matching prompt) and $n$ new tokens, count the token-forwards (tokens passed through the LM,
+> the buffer at every step. For a prefix of $P = 329$ tokens (a 10 s clip, a picture and the
+> matching prompt: the 331-token example of Setup without its answer and eos) and $n$ new tokens, count the token-forwards (tokens passed through the LM,
 > summed over steps) of this loop and of a KV-cache decoder that processes the prefix once and
 > then one token per step, for $n = 20$ and $n = 60$ (the eval cap). **Deliverable:** the four
 > numbers, the ratio for each $n$, and one sentence on why this module gets away without a cache.
@@ -633,15 +634,17 @@ python -m nano_everything.omni.train train --stage B --out stageB --init-ckpt da
 python -m nano_everything.omni.train eval --ckpt data/omni/runs/stageB/final.pt                            # 1 min
 ```
 
-**What the curves look like.** Stage A: the COCO loss starts at 3.5 (the merger already
-speaks *a* language model's language, Module 2's) and settles at 3.28; the LJSpeech loss falls
-from 5.3 to 3.9 and the Flickr8k one from 4.8 to 3.5. The frozen TinyStories LM cannot
-transcribe, but the encoder has learned to push content into it (constant audio instead of
-the clip costs 1.3 nats per token on held-out LJSpeech). Stage B: the audio losses collapse
-within 2,000 steps of unfreezing (LJSpeech 1.8 → 0.99 → 0.52 at step 4,000 → 0.14 at the
-end; Flickr8k 0.22), the matching loss goes 0.38 → 0.09, COCO drifts from 2.68 to 2.17, and
-the text-replay loss *rises* from 1.40 to 1.68 in the first 8,000 steps and recovers to 1.63
-as the learning rate decays. That rise is the forgetting the replay is there to bound.
+**What the curves look like.** Stage A: the COCO loss starts at 5.7 (the merger arrives
+speaking Module 2's LM, not this one), is at 3.5 by step 500 and settles at 3.28; over the
+same stretch the LJSpeech loss falls from 5.3 to 3.9 and the Flickr8k one from 4.8 to 3.5.
+The frozen TinyStories LM cannot transcribe, but the encoder has learned to push content into
+it: on the 504 held-out LJSpeech clips the stage A checkpoint's loss is 4.0 nats per target
+token with the clip and 8.2 when the clip's log-mels are replaced by their per-bin mean.
+Stage B: the audio losses collapse within 2,000 steps of unfreezing (LJSpeech 1.8 at step
+1,000 → 0.99 at 2,000 → 0.52 at 4,000 → 0.14 at the end; Flickr8k 0.22), the matching loss
+goes 0.38 → 0.09, COCO drifts from 2.68 to 2.17, and the text-replay loss *rises* from 1.40
+to a peak of 1.71 around step 10,000 and recovers to 1.63 as the learning rate decays. That
+rise is the forgetting the replay is there to bound.
 Wall clock on one H200: stage A 10 min, stage B 50 min, `eval` 71 s. The whole recipe is
 about one GPU-hour; the development runs behind this handout took about 2.6.
 
@@ -661,13 +664,13 @@ about one GPU-hour; the development runs behind this handout took about 2.6.
 **Notice: the first recipe memorised the transcripts instead of listening.** The run that
 preceded this one used a Whisper-style `Conv1d` stem (so only the Transformer blocks could be
 copied from Module 6) and a cautious LM learning rate of 8e-5, Module 2's value. After 24,000
-steps its LJSpeech *training* loss was 2.2 and its held-out loss 4.65; it transcribed a clip
-about printing as *"president and mrs kennedy went to the spot where the presidential party…"*,
-fluent LJSpeech-style text recalled from the training set, for a WER of 1.04, while its
-captions (BLEU-1 0.611) and even its matching accuracy (0.61) looked healthy. Held-out loss with
-the real audio was 4.65 and with a constant audio input 6.0, so the audio was being used a
-little, and memorising 12,600 transcripts was simply the cheaper way to lower the training
-loss. Two changes fixed it: copying the *whole* Module 6 encoder (stem included) so the LM
+steps its LJSpeech *training* loss was still 1.9 (the released run reaches 0.14); it transcribed
+a clip about printing as *"president and mrs kennedy went to the spot where the presidential
+party…"*, fluent LJSpeech-style text recalled from the training set, for a WER of 1.04, while its
+captions (BLEU-1 0.611) and even its matching accuracy (0.61) looked healthy. The audio was
+being used a little (0.61 against 0.48 and 0.50 for its two swapped-modality controls), and
+memorising 12,600 transcripts was simply the cheaper way to lower the training loss. Two
+changes fixed it: copying the *whole* Module 6 encoder (stem included) so the LM
 starts from features that already linearly decode to characters, and letting the LM move
 (3e-4). A 2,500-step audio-only probe went from WER 1.04 to 0.185 with those two changes alone.
 A shortcut that the loss cannot see is the characteristic failure of multi-task multimodal
@@ -694,7 +697,7 @@ references the omni model has to match.
 | Model | LJSpeech, 504 held-out clips | CER | Flickr8k spoken captions, 1,000 test clips, 183 speakers |
 |---|---|---|---|
 | Module 6 ASR (CTC, 19.4M, this encoder's initialisation) | **0.057** | 0.013 | — |
-| stage A only (LM frozen) | 0.92 | 0.68 | 0.92 |
+| stage A only (LM frozen; 200 / 300 clips) | 0.92 | 0.68 | 0.92 |
 | first attempt (Conv1d stem, LM lr 8e-5) | 1.04 | 0.76 | 0.99 |
 | **released (stage A + B)** | **0.087** | 0.044 | **0.102** |
 
@@ -1104,8 +1107,8 @@ costs $P + n$.
 
 | $n$ | no cache | KV cache | ratio |
 |---|---|---|---|
-| 20 | $20 \cdot 331 + 190 = 6{,}810$ | $351$ | $19\times$ |
-| 60 | $60 \cdot 331 + 1{,}770 = 21{,}630$ | $391$ | $55\times$ |
+| 20 | $20 \cdot 329 + 190 = 6{,}770$ | $349$ | $19\times$ |
+| 60 | $60 \cdot 329 + 1{,}770 = 21{,}510$ | $389$ | $55\times$ |
 
 (The attention cost grows faster still, quadratically in the length of each forward.) The
 module gets away without a cache because its outputs are short (a transcript of a few dozen
