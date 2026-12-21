@@ -1,17 +1,22 @@
-"""Regenerate nano_everything/arimg/skeleton.py from arimg/reference.py.
+"""Generate ``nano_everything/arimg/skeleton.py`` from ``arimg/reference.py``.
 
-Strips every function body (keeping the docstring) except the glue listed in KEEP, and
-rewrites the module docstring. Run from the repo root:  python modules/14_arimg/make_skeleton.py
+Everything not in ``KEEP`` loses its body and becomes a spec'd stub: docstring kept
+(``Args`` / ``Returns`` / ``Pitfalls`` are the spec), its ``Steps:`` moved into a ``# TODO``
+block, and the grader command of the problem that owns it appended
+(see ``scripts/skeleton_tools.py`` and ``docs/STYLE.md``, "Code").
+
+Run from anywhere: ``python modules/14_arimg/make_skeleton.py``.
 """
-
-from __future__ import annotations
-
-import ast
 import pathlib
+import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2] / "nano_everything"
-SRC = ROOT / "arimg/reference.py"
-DST = ROOT / "arimg/skeleton.py"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from skeleton_tools import Problem, check_problem_coverage, strip_bodies  # noqa: E402
+
+REF = ROOT / "nano_everything/arimg/reference.py"
+OUT = ROOT / "nano_everything/arimg/skeleton.py"
+GRADER = "ARIMG_IMPL=skeleton python -m pytest modules/14_arimg/test_arimg.py"
 
 # Provided glue: constructors, plumbing, and the parts that are not the lesson.
 KEEP = {
@@ -22,50 +27,49 @@ KEEP = {
     "dominant_hue", "sharpness", "STOPWORDS",
 }
 
+# The handout's problem boxes (modules/14_arimg/README.md): which stub belongs to which problem.
+PROBLEMS = [
+    Problem("vq", "§1", 3, "vq or codebook_usage",
+            ["VectorQuantizer.quantize", "VectorQuantizer.ema_update", "VectorQuantizer.forward", "codebook_usage"]),
+    Problem("tokenizer", "§2", 2, "tokenizer",
+            ["VQTokenizer.forward", "VQTokenizer.encode", "VQTokenizer.decode", "reconstruction_loss"]),
+    Problem("layout", "§3", 2, "pack_and_drop or position_ids or attention_mask",
+            ["pack_text", "drop_text", "gen_position_ids", "und_position_ids", "attention_mask"]),
+    Problem("unified_model", "§4", 4, "gen_logits or text_path or kv_cache or understanding_path or generation_only",
+            ["UnifiedLM._attention", "UnifiedLM.hidden", "UnifiedLM.gen_embeds", "UnifiedLM.gen_logits",
+             "UnifiedLM.gen_loss", "UnifiedLM.und_embeds", "UnifiedLM.und_logits", "UnifiedLM.und_loss",
+             "UnifiedLM.caption"]),
+    Problem("sampling", "§5", 2, "cfg_logits or generate_codes",
+            ["cfg_logits", "filter_logits", "sample_from_logits", "generate_codes"]),
+    Problem("evaluation", "§6", 1, "bits_and_marginal or judge_scores or colour_check",
+            ["bits_per_token", "marginal_nll", "judge_scores", "colour_check"]),
+]
 
-def keep(q: str) -> bool:
-    return q in KEEP or f"{q.split('.')[0]}.*" in KEEP
+HEADER_OLD = "Reference solution for ``modules/14_arimg/README.md``."
+HEADER_NEW = (
+    "SKELETON for ``modules/14_arimg/README.md``.\n\n"
+    "Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,\n"
+    "shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and\n"
+    "the grader that scores it; ``ARIMG_IMPL=skeleton python -m pytest modules/14_arimg/test_arimg.py``\n"
+    "runs everything. Solution: ``arimg/reference.py`` (resist peeking until a section passes)."
+)
+
+
+def keep(qualname: str) -> bool:
+    return qualname in KEEP or f"{qualname.split('.')[0]}.*" in KEEP
 
 
 def main() -> None:
-    src = SRC.read_text()
-    lines = src.splitlines(keepends=True)
-    tree = ast.parse(src)
-    targets = []
-
-    def visit(node, prefix=""):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.ClassDef):
-                visit(child, child.name + ".")
-            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                q = prefix + child.name
-                if not keep(q):
-                    targets.append((q, child))
-
-    visit(tree)
-    for _, fn in sorted(targets, key=lambda t: -t[1].lineno):
-        body = fn.body
-        has_doc = (isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant)
-                   and isinstance(body[0].value.value, str))
-        first_stmt = body[1] if has_doc and len(body) > 1 else body[0]
-        indent = " " * first_stmt.col_offset
-        repl = f"{indent}# TODO\n{indent}raise NotImplementedError\n"
-        if has_doc:
-            lines[body[0].end_lineno:fn.end_lineno] = [repl]
-        else:
-            lines[body[0].lineno - 1:fn.end_lineno] = [repl]
-    out = "".join(lines)
-    out = out.replace(
-        "Reference solution for ``modules/14_arimg/README.md``.",
-        "SKELETON for ``modules/14_arimg/README.md`` — fill in every ``raise NotImplementedError``.\n"
-        "The docstrings are the spec; ``modules/14_arimg/test_arimg.py`` is the grader:\n\n"
-        "    ARIMG_IMPL=skeleton python -m pytest modules/14_arimg/test_arimg.py -k <section>\n\n"
-        "Solution: ``arimg/reference.py`` (resist peeking until a section passes).",
-    )
+    src = REF.read_text()
+    out, stripped = strip_bodies(src, keep, PROBLEMS, GRADER)
+    unclaimed = check_problem_coverage(PROBLEMS, stripped)
+    assert not unclaimed, f"stripped functions with no problem: {unclaimed}"
+    assert HEADER_OLD in out
+    out = out.replace(HEADER_OLD, HEADER_NEW)
+    # the stripped bodies used these imports; keep them for the student without lint noise
     out = "# ruff: noqa: F401\n" + out
-    ast.parse(out)
-    DST.write_text(out)
-    print(f"stripped {len(targets)} functions:", ", ".join(q for q, _ in targets))
+    OUT.write_text(out)
+    print(f"stripped {len(stripped)}: " + ", ".join(stripped))
 
 
 if __name__ == "__main__":
