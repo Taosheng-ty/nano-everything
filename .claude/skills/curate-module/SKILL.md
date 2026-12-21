@@ -137,6 +137,10 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | A wrapped formula whose continuation line starts with `- x` | Markdown reads it as a list item and the math breaks in the PDF; rewrap so no line starts with `- ` unless it is a bullet |
 | A bracketed integer list in prose (`[16, 24, 24]`) | Put it in backticks; the gate counts bracketed numbers outside code as `[n]` citations |
 | Interface methods that `raise NotImplementedError` in the reference | Leave them; the gate treats them as interfaces, not stubs (or use `abc.abstractmethod`) |
+| A blockquote line that starts with `(i)`, `(ii)`, `(iii)` | pandoc makes it a roman-numeral list item and relabels the lettered parts in the PDF; reflow so the line starts with a word (the gate fails on `^> *(i…)`) |
+| A `-k` term that is a prefix of another test's name (`denoise` ⊂ `denoiser`, `key_mask` ⊂ `layout_and_key_mask`) | The filter silently grades another Problem's tests; check every filter with `--collect-only -q` and use longer terms; the gate fails on leaks between Problems (a test named by the same term in both filters is a deliberate share and passes) |
+| `π0` / `π` in prose | Leave it; `build_pdfs.py` moves prose Greek into math mode because DejaVu Serif's π prints like Cyrillic п |
+| A real-system fact remembered from a paper ("Table 1", "Algorithm 4", "max_ep_len 4096", "ViT ≈ 600M") | Reviewers found one wrong pointer or constant per module; open the paper section / repo file with WebFetch and quote the number it actually gives |
 
 ## Parallel curation (several modules at once)
 

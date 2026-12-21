@@ -149,7 +149,7 @@ def test_denoiser_matches_ar_parameter_count_up_to_mask_row(model):
 
 
 def test_denoiser_loads_ar_checkpoint_weights(model):
-    """Weight names match the AR model (LLaDA-style adaptation from an AR init)."""
+    """Weight names match the AR model (the AR-initialised adaptation setting, as in DiffuLLaMA)."""
     torch.manual_seed(0)
     ar = M.TransformerLM(V, CTX, DM, L, H, DFF)
     sd = ar.state_dict()

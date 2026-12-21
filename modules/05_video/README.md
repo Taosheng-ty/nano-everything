@@ -394,7 +394,8 @@ $$
 \tag{7}
 $$
 
-with $g_q, g_k$ the learned RMSNorm gains, so no input scale can saturate the softmax.
+with $g_q, g_k$ the learned RMSNorm gains (written as scalars; with per-dimension gains read
+$\max_i |g_{q,i}| \cdot \max_i |g_{k,i}|$), so no input scale can saturate the softmax.
 
 **Attention cost.** With $N = L + N_v$ tokens and width $d$, the two matrix products of
 attention ($QK^\top$ and $PV$) cost, per block,
@@ -429,12 +430,13 @@ only, `unpatchify`.
 > VIDEO_IMPL=skeleton python -m pytest modules/05_video/test_video.py -k "adaln or bidirectional or clean_mask_channel or qk_norm or depends_on_time or timestep_embedding or key_mask"
 > ```
 > At init the output must be *exactly* zero and every block *exactly* the identity
-> (`torch.equal`). A masked text token must not change the output (`torch.equal`); a visible
-> one must; the last frame must influence the first (bidirectional); the output must change
+> (`torch.equal`). A masked text token must not change the output (to 1e-5 through the whole
+> DiT, bit-for-bit in `test_attention_key_mask_hides_keys_but_keeps_queries`); a visible one must; the last frame must influence the first (bidirectional); the output must change
 > with $t$ (a model that feeds a constant to adaLN passed everything else);
 > `timestep_embedding(0.5, 4)` is pinned to $[\cos 500, \cos 5, \sin 500, \sin 5]$;
 > `test_attention_qk_norm_bounds_logits` checks eq. 7 on the normalised projections and that
-> scaling the input by 1000 scales the output by exactly 1000 (only $V$ is linear in the input).
+> scaling the input by 1000 scales the output by 1000 to a relative 1e-3 (only $V$ is linear in
+> the input; the attention pattern must not move).
 >
 > (b) *Written: tokens and attention FLOPs at Wan 2.1 and CogVideoX shapes* (2 points).
 > Wan 2.1 T2V-1.3B at 480p takes 81 frames of 480 × 832 pixels; its VAE keeps the first frame
@@ -1039,8 +1041,9 @@ Where to read the real code, by section:
   (paraphrases of the template) is the cheap way to make free-form text work.
 - **Per-frame noise levels.** Diffusion forcing proper gives each frame its own $t$, which
   unifies prediction, interpolation and generation; the §7 sampler reuses a single $t$.
-- **Image guidance.** Drop the clean frames with `p_frames > 0` (the training script already
-  supports it) and add a second guidance scale on the frame, as SVD and DynamiCrafter do.
+- **Image guidance.** Drop the clean frames with `p_frames > 0` (`apply_condition_dropout`
+  already supports it; `train.py` passes 0, so add a flag) and add a second guidance scale on
+  the frame, as SVD and DynamiCrafter do.
 - **Distillation.** Few-step samplers via consistency / distribution matching distillation
   are what make these models fast enough to use; on this deterministic world 4 steps already
   suffice, so the exercise is to find a stochastic variant (random digit speeds per frame)

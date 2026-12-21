@@ -51,6 +51,33 @@ def problem_blocks(md: str) -> list[tuple[str, str]]:
     return out
 
 
+def test_names(mod: pathlib.Path) -> list[str]:
+    """Every ``test_*`` function in the module's test file(s), including methods."""
+    names = []
+    for tf in sorted(mod.glob("test_*.py")):
+        for node in ast.walk(ast.parse(tf.read_text())):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                names.append(node.name)
+    return names
+
+
+def k_matches(expr: str, names: list[str]) -> set[str]:
+    """Approximate pytest ``-k`` selection: substring match of each term against the test name,
+    combined with and / or / not / parentheses."""
+    tokens = re.findall(r"\(|\)|\b(?:and|or|not)\b|[\w\-\.\[\]]+", expr)
+    py = " ".join(t if t in ("(", ")", "and", "or", "not") else f"({t!r} in name)" for t in tokens)
+    try:
+        return {name for name in names if eval(py, {"__builtins__": {}}, {"name": name})}
+    except SyntaxError:
+        return set()
+
+
+def grader_filters(block: str) -> list[str]:
+    """``-k`` expressions on grader command lines (pytest / test_with_impl.py) of a Problem box."""
+    return [m for line in block.splitlines() if "pytest" in line or "test_with_impl.py" in line
+            for m in re.findall(r'-k "([^"]+)"', line)]
+
+
 def anchor(h: str) -> str:
     a = re.sub(r"[^\w\- ]", "", h.strip().lower())
     return a.replace(" ", "-")
@@ -82,6 +109,30 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(not no_deliv, "every Problem box has a Deliverable" + (f" (missing in {no_deliv})" if no_deliv else ""))
     bad_title = [n for n, t in probs if not re.match(r"> \*\*Problem \([^)]+\): .+ \((\d+|\d+ \+ \d+) points?\)\*\*", t.splitlines()[0])]
     r.check(not bad_title, "Problem titles are 'Problem (name): Title (N points)' or '(N + M points)'" + (f" ({bad_title})" if bad_title else ""))
+    roman = [i + 1 for i, ln in enumerate(lines) if re.match(r">\s*\((?:i{1,3}|iv|v|vi{0,3})\)", ln)]
+    r.check(not roman, "no blockquote line starts with a roman numeral (pandoc makes it a list item)" + (f" (lines {roman})" if roman else ""))
+    names = test_names(mod)
+    sel: dict[str, set[str]] = {}
+    terms: dict[str, set[str]] = {}
+    empty = []
+    for n, t in probs:
+        fl = grader_filters(t)
+        if not fl:
+            continue
+        sel[n] = set().union(*(k_matches(f, names) for f in fl))
+        terms[n] = {tok for f in fl for tok in re.findall(r"[\w\-\.\[\]]+", f) if tok not in ("and", "or", "not")}
+        if not sel[n]:
+            empty.append(n)
+    r.check(not empty, "every grader -k filter selects at least one test" + (f" (none: {empty})" if empty else ""))
+    leaks = []
+    keys = list(sel)
+    for a_i, a in enumerate(keys):
+        for b in keys[a_i + 1:]:
+            shared_terms = terms[a] & terms[b]
+            for tname in sorted(sel[a] & sel[b]):
+                if not any(term in tname for term in shared_terms):   # a test both filters name explicitly is a deliberate share
+                    leaks.append(f"{tname} ({a} ∩ {b})")
+    r.check(not leaks, "grader -k filters do not leak into each other's tests" + (f" ({leaks})" if leaks else ""))
     written = sum(len(re.findall(r"\*Written", t)) for _, t in probs)
     r.check(written >= 2, f"≥ 2 written problem parts (found {written})")
     details = len(re.findall(r"<details>", md))
