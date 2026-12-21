@@ -28,7 +28,7 @@ OUT.mkdir(exist_ok=True)
 INK, MUTED, ACCENT, ACCENT2, PAPER = "#1f2937", "#9ca3af", "#2563eb", "#dc2626", "#f8fafc"
 MASK_GREY, PROMPT_GREEN = "#d1d5db", "#86efac"
 
-# LLaDA-8B shapes (Nie et al. 2025, Table 1): the constants of the §4 written problem
+# LLaDA-8B shapes (Nie et al. 2025, Table 5): the constants of the §4 written problem
 L_LAYERS, D_MODEL, D_FF, VOCAB = 32, 4096, 12288, 126_464
 N_BLOCKS = L_LAYERS * (4 * D_MODEL**2 + 3 * D_MODEL * D_FF)     # 6.98e9
 N_HEAD = VOCAB * D_MODEL                                        # 0.52e9
