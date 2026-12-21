@@ -408,10 +408,10 @@ tokens in the sequence survive; the later ones are dropped (Switch/GShard semant
 >
 > (b) *Written: the form and the minimiser of the auxiliary loss* (2 points). (i) Show that
 > if the hard load equals the soft load, $f_e = P_e$ for all $e$, then
-> $\mathcal{L}_\text{aux} = E \sum_e P_e^2 \ge 1$ with equality if and only if $P$ is uniform.
-> (ii) Derive eq. 8 from eq. 7 by differentiating through the softmax, treating $f$ as a
-> constant, and state the sign of the gradient for an expert whose $f_e$ is above the
-> load-weighted average. (iii) Say in one sentence why the loss is written with the hard
+> $\mathcal{L}_\text{aux} = E \sum_e P_e^2 \ge 1$ with equality if and only if $P$ is
+> uniform. (ii) Derive eq. 8 from eq. 7 by differentiating through the softmax, treating
+> $f$ as a constant, and state the sign of the gradient for an expert whose $f_e$ is above
+> the load-weighted average. (iii) Say in one sentence why the loss is written with the hard
 > $f_e$ at all rather than as $E \sum_e P_e^2$. **Deliverable:** a derivation of at most ten
 > lines plus the sentence.
 >
