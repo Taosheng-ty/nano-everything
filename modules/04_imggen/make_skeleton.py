@@ -1,18 +1,26 @@
-"""Regenerate nano_everything/imggen/skeleton.py from imggen/reference.py.
+"""Generate ``nano_everything/imggen/skeleton.py`` from ``imggen/reference.py``.
 
-Strips every function body (keeping the docstring) except the glue listed in KEEP, and
-rewrites the module docstring. Run from the repo root:  python modules/04_imggen/make_skeleton.py
+Everything not in ``KEEP`` loses its body and becomes a spec'd stub: docstring kept
+(``Args`` / ``Returns`` / ``Pitfalls`` are the spec), its ``Steps:`` moved into a ``# TODO``
+block, and the grader command of the problem that owns it appended
+(see ``scripts/skeleton_tools.py`` and ``docs/STYLE.md``, "Code").
+
+Run from anywhere: ``python modules/04_imggen/make_skeleton.py``.
 """
-
 from __future__ import annotations
 
-import ast
 import pathlib
+import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2] / "nano_everything"
-SRC = ROOT / "imggen/reference.py"
-DST = ROOT / "imggen/skeleton.py"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from skeleton_tools import Problem, check_problem_coverage, strip_bodies  # noqa: E402
 
+REF = ROOT / "nano_everything/imggen/reference.py"
+OUT = ROOT / "nano_everything/imggen/skeleton.py"
+GRADER = "IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py"
+
+# Glue the student gets for free: constructors, config, the EMA, I/O helpers.
 KEEP = {
     "_bcast", "_gaussian_window", "to_uint8", "save_sample_sheet",
     "TimestepEmbedder.__init__", "MultiAxisRoPE.__init__", "Attention.__init__",
@@ -20,51 +28,59 @@ KEEP = {
     "ImgGenConfig.*", "EMA.*", "to_gray", "pixel_features",
 }
 
+# The handout's problem boxes (modules/04_imggen/README.md): which stub belongs to which problem.
+PROBLEMS = [
+    Problem("flow_matching", "§1", 3,
+            "path_and_velocity or loss_and_mask or timestep_samplers or gaussian_oracle or linear_velocity",
+            ["sample_timesteps", "interpolate", "velocity_target", "x0_from_velocity", "eps_from_velocity",
+             "score_from_velocity", "flow_matching_loss", "optimal_gaussian_velocity", "euler_sample", "heun_sample"]),
+    Problem("dit_blocks", "§2", 4,
+            "patchify or multi_axis_rope or adaln or key_mask or fused_attention or timestep_embedder",
+            ["patchify", "unpatchify", "grid_positions", "TimestepEmbedder.features", "TimestepEmbedder.forward",
+             "MultiAxisRoPE.forward", "Attention.forward", "modulate", "DiTBlock.forward", "FinalLayer.forward"]),
+    Problem("in_context", "§3", 4,
+            "position_ids or build_sequence or model_shapes or loss_only_depends or training_step",
+            ["build_position_ids", "InContextDiT.build_sequence", "InContextDiT.forward"]),
+    Problem("mmdit", "§3b", 2, "mmdit", ["MMDiTBlock.forward"]),
+    Problem("cfg", "§4", 2, "cfg_scale", ["drop_conditions", "cfg_velocity", "sample"]),
+    Problem("tasks", "§5", 1, "make_reference", ["random_hole_mask", "make_reference", "copy_baseline"]),
+    Problem("evaluation", "§6", 2, "metrics or psnr_exact or frechet or sample_sheet or ema_warmup",
+            ["psnr", "ssim", "frechet_distance"]),
+]
 
-def keep(q: str) -> bool:
-    return q in KEEP or f"{q.split('.')[0]}.*" in KEEP
+HEADER_OLD = "Reference solution for ``modules/04_imggen/README.md``."
+HEADER_NEW = (
+    "SKELETON for ``modules/04_imggen/README.md``.\n\n"
+    "Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,\n"
+    "shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and\n"
+    "the grader that scores it; ``IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py``\n"
+    "runs everything. Solution: ``imggen/reference.py`` (resist peeking until a section passes)."
+)
+
+
+def keep(qualname: str) -> bool:
+    return qualname in KEEP or f"{qualname.split('.')[0]}.*" in KEEP
 
 
 def main() -> None:
-    src = SRC.read_text()
-    lines = src.splitlines(keepends=True)
-    tree = ast.parse(src)
-    targets = []
-
-    def visit(node, prefix=""):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.ClassDef):
-                visit(child, child.name + ".")
-            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                q = prefix + child.name
-                if not keep(q):
-                    targets.append((q, child))
-
-    visit(tree)
-    for _, fn in sorted(targets, key=lambda t: -t[1].lineno):
-        body = fn.body
-        has_doc = (isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant)
-                   and isinstance(body[0].value.value, str))
-        first_stmt = body[1] if has_doc and len(body) > 1 else body[0]
-        indent = " " * first_stmt.col_offset
-        repl = f"{indent}# TODO\n{indent}raise NotImplementedError\n"
-        if has_doc:
-            lines[body[0].end_lineno:fn.end_lineno] = [repl]
-        else:
-            lines[body[0].lineno - 1:fn.end_lineno] = [repl]
-    out = "".join(lines)
-    out = out.replace(
-        "Reference solution for ``modules/04_imggen/README.md``.",
-        "SKELETON for ``modules/04_imggen/README.md`` — fill in every ``raise NotImplementedError``.\n"
-        "The docstrings are the spec; ``modules/04_imggen/test_imggen.py`` is the grader:\n\n"
-        "    IMGGEN_IMPL=skeleton python -m pytest modules/04_imggen/test_imggen.py -k <section>\n\n"
-        "Solution: ``imggen/reference.py`` (resist peeking until a section passes).",
+    src = REF.read_text()
+    out, stripped = strip_bodies(src, keep, PROBLEMS, GRADER)
+    unclaimed = check_problem_coverage(PROBLEMS, stripped)
+    assert not unclaimed, f"stripped functions with no problem: {unclaimed}"
+    assert HEADER_OLD in out
+    out = out.replace(HEADER_OLD, HEADER_NEW)
+    # the stripped bodies used these imports; keep them for the student without lint noise
+    out = "\n".join(
+        line + "  # noqa: F401"
+        if line.startswith(("import math", "import torch.nn.functional"))
+        else line
+        for line in out.split("\n")
     )
-    # imports the student will need once the bodies are filled in
-    out = "# ruff: noqa: F401\n" + out
-    ast.parse(out)
-    DST.write_text(out)
-    print(f"stripped {len(targets)} functions:", ", ".join(q for q, _ in targets))
+    out = out.replace(
+        "from nano_everything.core.modules import (\n",
+        "from nano_everything.core.modules import (  # noqa: F401\n", 1)
+    OUT.write_text(out)
+    print(f"stripped {len(stripped)}: " + ", ".join(stripped))
 
 
 if __name__ == "__main__":
