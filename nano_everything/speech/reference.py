@@ -203,7 +203,8 @@ def resample(wav: torch.Tensor, orig_sr: int, new_sr: int, lowpass_filter_width:
     Reduce the rates by their gcd to ``orig, new``: one block is ``orig`` input samples =
     ``new`` output samples, and time is measured in blocks, so input sample ``k`` sits at
     ``k / orig`` and output sample ``i`` at ``i / new``. ``base_freq = min(orig, new) * rolloff``
-    is the low-pass cutoff in these units and ``width = ceil(lowpass_filter_width * orig /
+    is the pass-band width in these units (``sinc(base_freq · t)`` cuts off at ``base_freq / 2``,
+    99% of the lower Nyquist frequency) and ``width = ceil(lowpass_filter_width * orig /
     base_freq)`` the kernel half-width in input samples. Output phase ``i = 0..new-1`` uses the
     taps ``k = -width, ..., width + orig - 1`` (``W = 2·width + orig`` of them). Tap ``k`` of phase
     ``i`` sits at ``t = base_freq * (k / orig - i / new)`` (tap time MINUS output time, so the

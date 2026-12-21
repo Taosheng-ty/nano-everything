@@ -9,8 +9,8 @@ colorize a grayscale photo, fill a hole, or draw from text alone. The mechanism 
 SD3, FLUX, Qwen-Image and OmniGen ship: a straight-line noising path with a velocity target,
 patch tokens with multi-axis rotary positions, adaLN-Zero conditioning on the timestep,
 text and reference tokens in the same attention sequence as the noisy image, classifier-free
-guidance, and an ODE solver at sampling time. You train it on 64x64 COCO on one GPU (about
-3 GPU-hours) and measure it against baselines that cost nothing. Budget a weekend: an
+guidance, and an ODE solver at sampling time. You train it on 64x64 COCO on one GPU (78 minutes on an H200 for the 30k-step run, 3.3
+GPU-hours for both reference runs) and measure it against baselines that cost nothing. Budget a weekend: an
 afternoon for §1–§4, an evening for §5–§6 and the written problems, one training run.
 
 **Contents.**
@@ -55,7 +55,7 @@ afternoon for §1–§4, an evening for §5–§6 and the written problems, one 
 | §4 Classifier-free guidance | 2 + 1 | 1 | CPU |
 | §5 Tasks | 1 | 0.5 | CPU |
 | §6 Evaluation | 2 + 1 | 1 | CPU |
-| §7 Training | 3 | 1 + waiting | 3 GPU-hours (one H200; + 2 for the continuation) |
+| §7 Training | 3 | 1 + waiting | 1.3 GPU-hours (one H200, 30k steps; + 2 for the 60k-step continuation) |
 | **Total** | **19 + 8 = 27 (+ 2 optional)** | ~12 | |
 
 ---
@@ -242,7 +242,9 @@ with a plain Euler step at the end (nothing to evaluate at $t = 0$).
 straight line, so the regression target (orange arrows) is the same vector at every $t$ along
 a path. Right: the exact field of eq. 6 for Gaussian data (grey arrows, drawn in the
 direction sampling moves) and ten Euler steps from six noise samples. The field is zero at
-$t = \tfrac12$, where $x_t$ has the same marginal as $x_0$ and $\varepsilon$; running backwards
+$t = \tfrac12$ because $x_0$ and $\varepsilon$ enter $x_t$ with equal weight there, so
+$\mathbb E[x_0 \mid x_t] = \mathbb E[\varepsilon \mid x_t]$ by symmetry (not because the marginals
+agree: $\operatorname{Var}(x_t) = \tfrac12$ at $t = \tfrac12$); running backwards
 from $t = 1$ the samples contract to variance $\tfrac12$ at $t = \tfrac12$ and expand back to unit
 variance by $t = 0$.*
 
@@ -742,7 +744,7 @@ Smoke test the pipeline, then run for real on one GPU (pick it with `CUDA_VISIBL
 
 ```bash
 python -m nano_everything.imggen.train train --run smoke --steps 300 --sample-every 300
-# ~3 GPU-hours on one H200 (0.35 s/step at batch 128 while sharing the GPU; ~0.2 s/step alone)
+# 78 min on one H200 for the reference run (0.16 s/step at batch 128 with the GPU shared for half the run; 0.11 s/step alone)
 nohup python -m nano_everything.imggen.train train --run full --steps 30000 \
     --batch 128 --n-layers 8 --d-model 384 --n-heads 6 --d-ff 1024 --lr 3e-4 --cfg 2.0 \
     > data/imggen/runs/full/train.log &
@@ -1004,7 +1006,7 @@ real one is); OMITTED = the real system has a component with no counterpart here
 | Text encoder | `text_embed`, a learned table over the TinyStories 10k BPE | SD3 / FLUX: frozen T5-XXL + CLIP token states (`flux/modules/conditioner.py`); OmniGen: Phi-3 init; Qwen-Image: Qwen2.5-VL hidden states | SIMPLIFIED: trained from scratch on 600k captions |
 | Noising path / objective | eq. 1, velocity eq. 2, MSE eq. 5 (§1) | SD3 §3 rectified flow; FLUX, Qwen-Image, OmniGen, Bagel all the same | SAME |
 | $t$ sampling | logit-normal $(0, 1)$, eq. 7 (§1) | SD3 §3.1 logit-normal, used by FLUX and Qwen-Image | SAME |
-| Timestep shift | none | SD3 paper and FLUX: resolution-dependent shift $t' = s t / (1 + (s - 1) t)$ | OMITTED: no effect at 64x64; one formula in §1 |
+| Timestep shift | none | SD3 paper §5.3.2 and FLUX: resolution-dependent shift $t' = s t / (1 + (s - 1) t)$ | OMITTED: no effect at 64x64; one formula in §1 |
 | Timestep embedding | sinusoid of $1000\,t$ → MLP, eq. 10 | DiT `TimestepEmbedder`; FLUX `timestep_embedding` with the same 1000 scale; SD3 adds pooled CLIP to $c$ | SAME (no pooled text in $c$) |
 | Backbone block | adaLN-Zero with RMSNorm and SwiGLU, eq. 12 (§2) | DiT `models.py` `DiTBlock` (LayerNorm without affine, GELU MLP); FLUX single blocks use RMSNorm and QK-norm; SD3 adds QK-RMSNorm | SIMPLIFIED: norm and MLP from the base model; no QK-norm (the §7 loss spike is what it prevents) |
 | Position encoding | one shared ladder split into interleaved sections, eq. 11 (§2) | Qwen2-VL `apply_multimodal_rotary_pos_emb` with `mrope_section`; Qwen3-VL interleaved; FLUX `EmbedND` per-axis ladders `axes_dim=(16,56,56)` (`flux/modules/layers.py`); CogVideoX / Wan / HunyuanVideo per-axis | SAME as Qwen3-VL; FLUX layout available as `per_axis=True` |
@@ -1022,7 +1024,7 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 | SD3 paper §3 (rectified flow, logit-normal, timestep shift); `flux/sampling.py` (`get_schedule`, `denoise`: the Euler loop); Karras et al. 2022 Alg. 1 (Heun) |
+| §1 | SD3 paper §3 (rectified flow; §3.1 logit-normal) and §5.3.2 (resolution-dependent timestep shift); `flux/sampling.py` (`get_schedule`, `denoise`: the Euler loop); Karras et al. 2022 Alg. 1 (Heun) |
 | §2 | DiT `models.py` (`DiTBlock`, `FinalLayer`, `TimestepEmbedder`, `modulate`); `flux/modules/layers.py` (`EmbedND`, `SingleStreamBlock`, `Modulation`); `transformers` `modeling_qwen2_vl.py` (`apply_multimodal_rotary_pos_emb`, `mrope_section`) |
 | §3 | OmniGen `model.py` and `transformer.py` (one Phi-3 over text and image tokens); `flux/modules/layers.py` `DoubleStreamBlock`; SD3 paper §4 (MM-DiT); FLUX.1 Kontext report §3 (sequence concatenation and position offset) |
 | §4 | Ho and Salimans 2021; `flux/sampling.py` (`guidance` embedding in FLUX.1-dev instead of two forwards) |
@@ -1176,7 +1178,10 @@ editing.
 <details><summary>Problem (cfg) part (b): which distribution does guidance sample from?</summary>
 
 From eq. 4, $\nabla \log p_t(x_t \mid c) = -\varepsilon_\theta / t$ with
-$\varepsilon_\theta = x_t + (1 - t)\, v_\theta(x_t, t, c)$, so the score is affine in $v$:
+$\varepsilon_\theta = x_t + (1 - t)\, v_\theta(x_t, t, c)$ (eq. 4 is stated for $p_t(x_t \mid x_0)$;
+averaging it over $x_0 \sim p(x_0 \mid x_t, c)$, which is what the minimiser of eq. 5 does, gives
+the marginal score with $\varepsilon$ replaced by $\varepsilon_\theta = \mathbb E[\varepsilon \mid x_t, c]$),
+so the score is affine in $v$:
 $\nabla \log p_t(x_t \mid c) = -\big(x_t + (1 - t) v_\theta(x_t, t, c)\big) / t$, and the same
 with $\varnothing$ for the unconditional score. Because the map $v \mapsto$ score is affine
 with the same offset and slope for both branches, applying it to the guided velocity of
@@ -1222,7 +1227,7 @@ $\text{PSNR} = 10 \log_{10}(1 / 0.01) = 20$ dB (and 0.02 gives 40 dB), which is 
 2. Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, M. Le. *Flow Matching for Generative Modeling.* ICLR 2023. https://arxiv.org/abs/2210.02747
 3. P. Esser, S. Kulal, A. Blattmann, R. Entezari, J. Müller, H. Saini, Y. Levi, D. Lorenz, A. Sauer, F. Boesel, D. Podell, T. Dockhorn, Z. English, K. Lacey, A. Goodwin, Y. Marek, R. Rombach. *Scaling Rectified Flow Transformers for High-Resolution Image Synthesis* (Stable Diffusion 3). ICML 2024. https://arxiv.org/abs/2403.03206
 4. W. Peebles, S. Xie. *Scalable Diffusion Models with Transformers.* ICCV 2023. https://arxiv.org/abs/2212.09748
-5. J. Ho, T. Salimans. *Classifier-Free Diffusion Guidance.* NeurIPS 2021 Workshop on Deep Generative Models. https://arxiv.org/abs/2207.12598
+5. J. Ho, T. Salimans. *Classifier-Free Diffusion Guidance.* NeurIPS 2021 Workshop on Deep Generative Models and Downstream Applications; arXiv:2207.12598, 2022. https://arxiv.org/abs/2207.12598
 6. Black Forest Labs. *FLUX.1.* Model release and reference code, 2024. https://github.com/black-forest-labs/flux
 7. P. Wang, S. Bai, S. Tan, et al. *Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution.* arXiv:2409.12191, 2024. https://arxiv.org/abs/2409.12191
 8. Qwen Team. *Qwen3-VL.* Model release, 2025 (Interleaved-MRoPE). https://github.com/QwenLM/Qwen3-VL
@@ -1240,5 +1245,5 @@ $\text{PSNR} = 10 \log_{10}(1 / 0.01) = 20$ dB (and 0.02 gives 40 dB), which is 
 20. T.-Y. Lin, M. Maire, S. Belongie, L. Bourdev, R. Girshick, J. Hays, P. Perona, D. Ramanan, C. L. Zitnick, P. Dollár. *Microsoft COCO: Common Objects in Context.* ECCV 2014. https://arxiv.org/abs/1405.0312
 21. X. Chen, H. Fang, T.-Y. Lin, R. Vedantam, S. Gupta, P. Dollár, C. L. Zitnick. *Microsoft COCO Captions: Data Collection and Evaluation Server.* arXiv:1504.00325, 2015. https://arxiv.org/abs/1504.00325
 22. J. Su, Y. Lu, S. Pan, A. Murtadha, B. Wen, Y. Liu. *RoFormer: Enhanced Transformer with Rotary Position Embedding.* arXiv:2104.09864, 2021. https://arxiv.org/abs/2104.09864
-23. Z. Yang, J. Teng, W. Zheng, et al. *CogVideoX: Text-to-Video Diffusion Models with an Expert Transformer.* arXiv:2408.06072, 2024. https://arxiv.org/abs/2408.06072
+23. Z. Yang, J. Teng, W. Zheng, et al. *CogVideoX: Text-to-Video Diffusion Models with an Expert Transformer.* ICLR 2025 (arXiv:2408.06072, 2024). https://arxiv.org/abs/2408.06072
 24. Wan Team. *Wan: Open and Advanced Large-Scale Video Generative Models.* arXiv:2503.20314, 2025. https://arxiv.org/abs/2503.20314

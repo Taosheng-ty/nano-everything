@@ -215,7 +215,6 @@ class KVPool:
             self.v[layer].view(self.num_slots, self.num_heads, self.d_head)
 
     def _quantize(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # x: (T, H, d) → per (t, h) scale; keep the scale strictly positive.
         """Per-(token, head) dynamic FP8 quantisation: ``x ≈ fp8(x / s) * s`` with ``s = amax / 448`` (§11).
 
         Args:
@@ -923,7 +922,8 @@ class Scheduler:
 
     ``postprocess(batch, logits)`` spec: ``logits[i]`` is ``(num_scheduled[i], V)``.
       * ``num_computed_tokens += num_scheduled``; ``cache_full_blocks``.
-      * A sequence still in prefill (``num_computed < num_prompt``) gets no token.
+      * A sequence whose known tokens are not all computed yet (``num_computed < num_tokens``:
+        a pending prefill chunk, or a preempted sequence re-prefilling its outputs) gets no token.
       * Otherwise sample from the last row. With drafts, verify first: §7 greedy — accept
         the longest prefix of drafts matching the argmax of the preceding row, then the
         bonus token is the argmax at the first mismatch; §14 sampled —
