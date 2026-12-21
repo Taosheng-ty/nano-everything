@@ -564,7 +564,7 @@ def speculative_generate(target: CachedLM, drafter: Drafter, ids: torch.Tensor, 
         ``(ids (1, P + n_new), SpecStats)``.
 
     Steps:
-        1. Build the cache (``P + max_new + γ + 1`` slots) and the bank; prefill the target on
+        1. Build the cache (``P + max_new + γ + 2`` slots) and the bank; prefill the target on
            ``ids[:, :-1]`` and append all ``P − 1`` positions to the bank.
         2. ``drafter.reset()``; loop while fewer than ``max_new`` tokens are committed:
         3. ``draft, probs = drafter.propose(ids[0], bank, temperature, generator)``.
