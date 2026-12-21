@@ -25,6 +25,8 @@ MODULES = ROOT / "modules"
 HEADER = r"""
 \usepackage{fvextra}
 \fvset{breaklines=true, breakanywhere=true, fontsize=\small}
+% unlabelled ``` blocks become plain `verbatim`, which does not wrap; re-route them through fvextra
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines=true, breakanywhere=true, fontsize=\small}
 \usepackage{etoolbox}
 \AtBeginEnvironment{longtable}{\footnotesize}
 \usepackage[htt]{hyphenat}
