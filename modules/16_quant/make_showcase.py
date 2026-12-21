@@ -351,8 +351,9 @@ def write_md(D: dict, kept_idx: list[int]) -> None:
     L += ["", f"The fp16 model's own continuations are well-formed on {wf_fp16:.0%} of the prompts (the text checks catch the "
           f"base model's repetition loops too; they are not a quantization effect).", ""]
     L += ["## Kept prompts", "",
-          "**Selection:** prompts where every model's continuation is well-formed; three where all quantized models are "
-          "token-identical to fp16, three where int4-g128 GPTQ diverges earliest. Sorted by prompt length.", "",
+          "**Selection:** prompts where every model's continuation is well-formed; three where int4-g128 GPTQ diverges "
+          "earliest, and three where all quantized models are token-identical to fp16 (when fewer than three such prompts "
+          "exist, the next well-formed prompts fill the gallery). Sorted by prompt length.", "",
           "| file | prompt | " + " | ".join(f"{m} prefix" for m in quant) + " |", "|---|---|" + "---|" * len(quant)]
     for k, i in enumerate(kept_idx):
         r = rs[i]
