@@ -2,7 +2,7 @@
 
 # nano-everything
 
-**Seventeen modern AI systems, each grown from the same 400-line Transformer. Each one a handout, a test suite, and a model you can actually play with.**
+**Eighteen modern AI systems, each grown from the same 400-line Transformer. Each one a handout, a test suite, and a model you can actually play with.**
 
 [![tests](https://img.shields.io/badge/tests-501%20passing-brightgreen)](#how-grading-works)
 [![python](https://img.shields.io/badge/python-3.12-blue)](pyproject.toml)
