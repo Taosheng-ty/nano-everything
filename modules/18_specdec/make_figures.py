@@ -4,9 +4,9 @@
 
 Figure 1 draws DFlash's block (anchor + masks) and the attention pattern of KV injection
 (block queries over [projected target features ; block]) next to EAGLE's input fusion.
-Figure 2 draws the per-iteration latency picture: an autoregressive drafter pays γ sequential
+Figure 3 draws the per-iteration latency picture: an autoregressive drafter pays γ sequential
 small forwards before one verification, a block drafter pays one forward for B − 1 drafts.
-Figure 3 draws the expected accepted length E[τ] = (1 − α^{γ+1}) / (1 − α) against γ for a few
+Figure 2 draws the expected accepted length E[τ] = (1 − α^{γ+1}) / (1 − α) against γ for a few
 per-token acceptance rates α, with the paper's Qwen3-8B operating point marked.
 """
 from __future__ import annotations
@@ -135,7 +135,7 @@ def fig_latency() -> None:
     ax.text(9.0, 3.9, "drafting (T_draft)", va="center", fontsize=8.5, color=INK)
     ax.add_patch(Rectangle((10.6, 3.75), 0.3, 0.3, facecolor=ACCENT, alpha=0.7))
     ax.text(11.0, 3.9, "verification (T_verify)", va="center", fontsize=8.5, color=INK)
-    ax.set_title("Figure 2. One iteration of each method at batch 1 (widths are latency in units of a plain target step):\n"
+    ax.set_title("Figure 3. One iteration of each method at batch 1 (widths are latency in units of a plain target step):\n"
                  "the block drafter's single forward is the cheapest way to put many tokens in front of the verifier",
                  fontsize=10, color=INK, loc="left")
     fig.savefig(OUT / "fig_latency.png", dpi=160, bbox_inches="tight", facecolor="white")
@@ -158,7 +158,7 @@ def fig_acceptance() -> None:
     ax.set_ylim(0.8, 10.5)
     ax.grid(alpha=0.3)
     ax.legend(loc="upper left", fontsize=8, frameon=False, bbox_to_anchor=(0.0, 0.95))
-    ax.set_title("Figure 3. E[τ] = (1 − α^{γ+1}) / (1 − α) under independent per-token acceptance α:\n"
+    ax.set_title("Figure 2. E[τ] = (1 − α^{γ+1}) / (1 − α) under independent per-token acceptance α:\n"
                  "drafting more tokens saturates at 1 / (1 − α); only a better drafter (higher α) moves the ceiling",
                  fontsize=9.5, color=INK, loc="left")
     fig.savefig(OUT / "fig_acceptance.png", dpi=160, bbox_inches="tight", facecolor="white")

@@ -146,5 +146,5 @@ samples and reasoning tasks, none of which this module reproduces.
 ## Showcase
 
 `modules/18_specdec/results/showcase.md` lists the 16 fixed prompts with τ, acceptance rate,
-steps and the lossless check (16/16 identical to the plain loop; mean τ 2.98, median 3.05, min
-2.46, max 3.56). The gallery shows the median and the best prompt.
+steps and the lossless check (16/16 identical to the plain loop; mean τ 2.98, median 2.98, min
+2.46, max 3.56). The gallery shows the upper-median prompt (τ 3.05) and the best prompt (τ 3.56).
