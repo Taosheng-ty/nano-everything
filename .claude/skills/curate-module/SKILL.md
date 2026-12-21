@@ -139,6 +139,7 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | Interface methods that `raise NotImplementedError` in the reference | Leave them; the gate treats them as interfaces, not stubs (or use `abc.abstractmethod`) |
 | A blockquote line that starts with `(i)`, `(ii)`, `(iii)` | pandoc makes it a roman-numeral list item and relabels the lettered parts in the PDF; reflow so the line starts with a word (the gate fails on `^> *(i…)`) |
 | A `-k` term that is a prefix of another test's name (`denoise` ⊂ `denoiser`, `key_mask` ⊂ `layout_and_key_mask`) | The filter silently grades another Problem's tests; check every filter with `--collect-only -q` and use longer terms; the gate fails on leaks between Problems (a test named by the same term in both filters is a deliberate share and passes) |
+| An Appendix A verdict other than SAME / SIMPLIFIED / OMITTED (`DIVERGENT`) | Use SIMPLIFIED or OMITTED and state the divergence in words in the cell; the gate fails on the word DIVERGENT |
 | `π0` / `π` in prose | Leave it; `build_pdfs.py` moves prose Greek into math mode because DejaVu Serif's π prints like Cyrillic п |
 | A real-system fact remembered from a paper ("Table 1", "Algorithm 4", "max_ep_len 4096", "ViT ≈ 600M") | Reviewers found one wrong pointer or constant per module; open the paper section / repo file with WebFetch and quote the number it actually gives |
 
