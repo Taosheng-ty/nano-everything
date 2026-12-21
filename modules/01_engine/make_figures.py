@@ -212,7 +212,7 @@ def fig_decode_roofline() -> None:
     ax.set_xlabel("decode batch size N (sequences per step)", fontsize=9, color=INK)
     ax.set_ylabel("arithmetic intensity  N·F_tok / (W + N·T·b_tok)   [FLOP / byte]", fontsize=9, color=INK)
     ax.set_title("Figure 3. Decode is bandwidth-bound: Llama-3-8B (GQA, 8 KV heads) on one H100.\n"
-                 "At batch 1 the step reads 16 GB for 18 GFLOP (1.1 FLOP/B); the KV cache caps the intensity\n"
+                 "At batch 1 the step reads 17 GB for 18 GFLOP (1.1 FLOP/B); the KV cache caps the intensity\n"
                  "far below the ridge at long context, which is why cache bytes are the lever, not FLOPs.",
                  fontsize=9, color=INK, loc="left")
     ax.grid(True, which="major", color=GREY, lw=0.6)
