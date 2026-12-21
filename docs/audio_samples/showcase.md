@@ -62,15 +62,15 @@ Worst candidates (lowest valid-word rate; not kept):
 
 Audio of the kept examples (16 kHz WAV):
 
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ005-0104_nq8.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ005-0104_nq1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ001-0157_nq8.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ001-0157_nq1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ002-0049_nq8.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ002-0049_nq1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ002-0310_nq8.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_codec_LJ002-0310_nq1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_continue_LJ003-0337_seed1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_continue_LJ002-0310_seed1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_continue_LJ003-0206_seed1.wav`
-- `/mnt/nvme/toyng/data/audio/play/showcase_continue_LJ005-0208_seed1.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ005-0104_nq8.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ005-0104_nq1.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ001-0157_nq8.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ001-0157_nq1.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ002-0049_nq8.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ002-0049_nq1.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ002-0310_nq8.wav`
+- `$NANO_DATA/audio/play/showcase_codec_LJ002-0310_nq1.wav`
+- `$NANO_DATA/audio/play/showcase_continue_LJ003-0337_seed1.wav`
+- `$NANO_DATA/audio/play/showcase_continue_LJ002-0310_seed1.wav`
+- `$NANO_DATA/audio/play/showcase_continue_LJ003-0206_seed1.wav`
+- `$NANO_DATA/audio/play/showcase_continue_LJ005-0208_seed1.wav`

@@ -1,7 +1,7 @@
 [project]
 name = "nano-everything"
 version = "0.1.0"
-description = "Modern AI systems grown from one nano Transformer: serving engine, VLM, diffusion LM, image/video generation, speech, JEPA world model, decision models, MoE, omni-modal and speech-to-speech LMs. Each a handout + tests + a model you can play with."
+description = "Modern AI systems grown from one nano Transformer: serving engine, VLM, diffusion LM, image/video generation, speech, JEPA world model, decision models, MoE, omni-modal and speech-to-speech LMs, CLIP, attention variants, AR image generation, VLA, quantization, real video. Each a handout + tests + a model you can play with."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.14"

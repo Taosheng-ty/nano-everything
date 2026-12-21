@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download the released, model-only checkpoints so every "Try it" command runs with no flags.
 #
-#   bash scripts/download_checkpoints.sh            # everything (~2 GB)
+#   bash scripts/download_checkpoints.sh            # everything (~4 GB)
 #   bash scripts/download_checkpoints.sh jepa moe   # only some tracks
 #
 # Files land in $NANO_DATA/<track>/ckpt/<name> (NANO_DATA defaults to ./data); .json sidecars ride along.
@@ -9,10 +9,10 @@
 # falls back to curl against the public release URL.
 set -euo pipefail
 REPO="${NANO_REPO:-Taosheng-ty/nano-everything}"
-TAG="${NANO_CKPT_TAG:-v0.1-checkpoints}"
+TAG="${NANO_CKPT_TAG:-v0.2-checkpoints}"
 ROOT="${NANO_DATA:-data}"
 TRACKS=("$@")
-[ ${#TRACKS[@]} -eq 0 ] && TRACKS=(base vlm dlm imggen video speech jepa decision moe omni audio)
+[ ${#TRACKS[@]} -eq 0 ] && TRACKS=(base vlm dlm imggen video speech jepa decision moe omni audio clip attn arimg vla quant rvideo)
 
 tmp="$(mktemp -d)"
 if command -v gh >/dev/null 2>&1; then

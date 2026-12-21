@@ -1,0 +1,89 @@
+{
+ "ckpt": "data/arimg/runs/gen_only/ckpt.pt",
+ "step": 20000,
+ "tokenizer": "data/arimg/ckpt/tokenizer.pt",
+ "tokenizer_step": 30000,
+ "understanding": false,
+ "codebook": 1024,
+ "tokenizer_metrics": {
+  "psnr": 26.080371856689453,
+  "ssim": 0.8521716594696045,
+  "usage": 1.0,
+  "perplexity": 963.2754516601562,
+  "n": 2000
+ },
+ "bits_per_token": {
+  "conditional": 7.383985551733565,
+  "unconditional": 7.414471675225206,
+  "marginal_baseline": 9.914953704686365,
+  "uniform_baseline": 10.0,
+  "random_init": 10.483022933455,
+  "n_images": 2000
+ },
+ "generation_judge": {
+  "real_photo": {
+   "cw_precision": 0.19398544973544973,
+   "bleu1": 0.2933990302876537,
+   "noun_match": 0.37666666666666665,
+   "sharpness": 0.13164785504341125,
+   "n": 300
+  },
+  "vq_roundtrip_of_real": {
+   "cw_precision": 0.1356600529100529,
+   "bleu1": 0.26163081705783875,
+   "noun_match": 0.25333333333333335,
+   "sharpness": 0.07963799685239792,
+   "n": 300
+  },
+  "real_photo_vs_shuffled_prompt": {
+   "cw_precision": 0.020202380952380954,
+   "bleu1": 0.19459336522450937,
+   "noun_match": 0.04666666666666667,
+   "sharpness": 0.13164785504341125,
+   "n": 300
+  },
+  "unconditional_sample": {
+   "cw_precision": 0.02056349206349206,
+   "bleu1": 0.19809803172455814,
+   "noun_match": 0.03333333333333333,
+   "sharpness": 0.08929603546857834,
+   "n": 300
+  },
+  "random_init_sample": {
+   "cw_precision": 0.026166666666666668,
+   "bleu1": 0.19323820801840522,
+   "noun_match": 0.05,
+   "sharpness": 0.17736659944057465,
+   "n": 100
+  },
+  "cfg_1": {
+   "cw_precision": 0.07592857142857141,
+   "bleu1": 0.23952037040362492,
+   "noun_match": 0.14333333333333334,
+   "sharpness": 0.08854544907808304,
+   "n": 300
+  },
+  "cfg_2": {
+   "cw_precision": 0.11589947089947089,
+   "bleu1": 0.26060723992449714,
+   "noun_match": 0.23333333333333334,
+   "sharpness": 0.08229175955057144,
+   "n": 300
+  },
+  "cfg_4": {
+   "cw_precision": 0.19523280423280423,
+   "bleu1": 0.28565382400445977,
+   "noun_match": 0.35333333333333333,
+   "sharpness": 0.08391133695840836,
+   "n": 300
+  }
+ },
+ "colour_templates": {
+  "cfg_1": 0.2916666666666667,
+  "cfg_2": 0.4375,
+  "cfg_4": 0.5625,
+  "unconditional_baseline": 0.1875,
+  "n_prompts": 192
+ },
+ "eval_seconds": 121.95628833770752
+}

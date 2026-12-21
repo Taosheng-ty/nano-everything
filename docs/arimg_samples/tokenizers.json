@@ -1,0 +1,35 @@
+[
+ {
+  "ckpt": "data/arimg/runs/tok256/ckpt.pt",
+  "codebook": 256,
+  "code_dim": 8,
+  "step": 30000,
+  "psnr": 25.038116455078125,
+  "ssim": 0.8188110589981079,
+  "usage": 1.0,
+  "perplexity": 246.0128936767578,
+  "n": 5000
+ },
+ {
+  "ckpt": "data/arimg/runs/tok1024/ckpt.pt",
+  "codebook": 1024,
+  "code_dim": 8,
+  "step": 30000,
+  "psnr": 26.035884857177734,
+  "ssim": 0.8526280522346497,
+  "usage": 1.0,
+  "perplexity": 968.1654052734375,
+  "n": 5000
+ },
+ {
+  "ckpt": "data/arimg/runs/tok4096/ckpt.pt",
+  "codebook": 4096,
+  "code_dim": 8,
+  "step": 30000,
+  "psnr": 26.795166015625,
+  "ssim": 0.8750708699226379,
+  "usage": 1.0,
+  "perplexity": 3785.24853515625,
+  "n": 5000
+ }
+]

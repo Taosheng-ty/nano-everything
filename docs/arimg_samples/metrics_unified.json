@@ -1,0 +1,148 @@
+{
+ "ckpt": "data/arimg/runs/unified/ckpt.pt",
+ "step": 30000,
+ "tokenizer": "data/arimg/ckpt/tokenizer.pt",
+ "tokenizer_step": 30000,
+ "understanding": {
+  "ours_bleu1": 0.6101983570426768,
+  "ours_bleu4": 0.19804428646877253,
+  "module2_on_same_64px_inputs_bleu1": 0.5894053176375076,
+  "module2_on_same_64px_inputs_bleu4": 0.19168684094969266,
+  "module2_on_224px_photos_bleu1": 0.616,
+  "module2_on_224px_photos_bleu4": 0.208,
+  "distinct": 0.881,
+  "n": 1000,
+  "examples": [
+   {
+    "ref": "A woman stands in the dining area at the table.",
+    "ours": "A living room with a couch, chair, and a fireplace."
+   },
+   {
+    "ref": "A big burly grizzly bear is show with grass in the background.",
+    "ours": "A herd of sheep standing on top of a lush green field."
+   },
+   {
+    "ref": "Bedroom scene with a bookcase, blue comforter and window.",
+    "ours": "A living room with a couch, chair, and television."
+   },
+   {
+    "ref": "A stop sign is mounted upside-down on it's post.",
+    "ours": "A stop sign and a no parking sign on a street."
+   },
+   {
+    "ref": "Three teddy bears, each a different color, snuggling together.",
+    "ours": "A stuffed bear is sitting on a chair."
+   },
+   {
+    "ref": "A woman posing for the camera standing on skis.",
+    "ours": "A man riding skis down a snow covered slope."
+   },
+   {
+    "ref": "A kitchen with a refrigerator, stove and oven with cabinets.",
+    "ours": "A kitchen with a refrigerator, microwave, and a stove."
+   },
+   {
+    "ref": "A couple of baseball player standing on a field.",
+    "ours": "A young man in a baseball uniform throwing a ball."
+   },
+   {
+    "ref": "a male tennis player in white shorts is playing tennis",
+    "ours": "A tennis player is hitting the ball with his racket."
+   },
+   {
+    "ref": "The people are posing for a group photo.",
+    "ours": "A group of people standing around a table with a cake."
+   },
+   {
+    "ref": "A beautiful woman taking a picture with her smart phone.",
+    "ours": "A woman is walking down the street with her umbrella up."
+   },
+   {
+    "ref": "A woman holding a Hello Kitty phone on her hands.",
+    "ours": "A woman is holding a cell phone to her ear."
+   }
+  ]
+ },
+ "codebook": 1024,
+ "tokenizer_metrics": {
+  "psnr": 26.080371856689453,
+  "ssim": 0.8521716594696045,
+  "usage": 1.0,
+  "perplexity": 963.2754516601562,
+  "n": 2000
+ },
+ "bits_per_token": {
+  "conditional": 7.543499603498385,
+  "unconditional": 7.564173205938184,
+  "marginal_baseline": 9.914953704686365,
+  "uniform_baseline": 10.0,
+  "random_init": 10.451248622760144,
+  "n_images": 2000
+ },
+ "generation_judge": {
+  "real_photo": {
+   "cw_precision": 0.19398544973544973,
+   "bleu1": 0.2933990302876537,
+   "noun_match": 0.37666666666666665,
+   "sharpness": 0.13164785504341125,
+   "n": 300
+  },
+  "vq_roundtrip_of_real": {
+   "cw_precision": 0.1356600529100529,
+   "bleu1": 0.26163081705783875,
+   "noun_match": 0.25333333333333335,
+   "sharpness": 0.07963799685239792,
+   "n": 300
+  },
+  "real_photo_vs_shuffled_prompt": {
+   "cw_precision": 0.020202380952380954,
+   "bleu1": 0.19459336522450937,
+   "noun_match": 0.04666666666666667,
+   "sharpness": 0.13164785504341125,
+   "n": 300
+  },
+  "unconditional_sample": {
+   "cw_precision": 0.01883068783068783,
+   "bleu1": 0.19434853401835908,
+   "noun_match": 0.043333333333333335,
+   "sharpness": 0.08404726535081863,
+   "n": 300
+  },
+  "random_init_sample": {
+   "cw_precision": 0.02283333333333333,
+   "bleu1": 0.19545681569016832,
+   "noun_match": 0.04,
+   "sharpness": 0.18019305169582367,
+   "n": 100
+  },
+  "cfg_1": {
+   "cw_precision": 0.044227513227513233,
+   "bleu1": 0.21841348643225786,
+   "noun_match": 0.08,
+   "sharpness": 0.08309455960988998,
+   "n": 300
+  },
+  "cfg_2": {
+   "cw_precision": 0.10332142857142858,
+   "bleu1": 0.25051422267535883,
+   "noun_match": 0.18666666666666668,
+   "sharpness": 0.08105705678462982,
+   "n": 300
+  },
+  "cfg_4": {
+   "cw_precision": 0.11918915343915344,
+   "bleu1": 0.2527975309926642,
+   "noun_match": 0.20333333333333334,
+   "sharpness": 0.07714845985174179,
+   "n": 300
+  }
+ },
+ "colour_templates": {
+  "cfg_1": 0.2552083333333333,
+  "cfg_2": 0.390625,
+  "cfg_4": 0.5104166666666666,
+  "unconditional_baseline": 0.14583333333333334,
+  "n_prompts": 192
+ },
+ "eval_seconds": 121.07527685165405
+}

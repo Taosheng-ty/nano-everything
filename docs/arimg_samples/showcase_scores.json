@@ -1,0 +1,2049 @@
+[
+ {
+  "idx": 0,
+  "prompt": "a man is holding some stuff standing by the curb",
+  "judge": "A man in a red shirt and black tie is holding a cellphone.",
+  "sharp": 0.11040978133678436,
+  "template": false,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.30769230769230765,
+  "shared": [
+   "man"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 1,
+  "prompt": "A man eating pizza without using his hands.",
+  "judge": "A woman is holding a cell phone in her hand.",
+  "sharp": 0.10426019132137299,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.10000000000000002,
+  "shared": [
+   "hand"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 2,
+  "prompt": "A group of people eating a meal at a table.",
+  "judge": "A woman is sitting in a chair with a dog.",
+  "sharp": 0.11492304503917694,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.3,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 3,
+  "prompt": "A shirtless man walking a bike down a rural street.",
+  "judge": "A dog sitting in a basket with a person.",
+  "sharp": 0.1084584966301918,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2982797722714565,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 4,
+  "prompt": "A blue rusted train engine sitting on top of rail tracks.",
+  "judge": "A woman is standing next to a blue wall.",
+  "sharp": 0.14521299302577972,
+  "template": false,
+  "cw_precision": 0.16666666666666666,
+  "bleu1": 0.17794164509262397,
+  "shared": [
+   "blue"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 5,
+  "prompt": "Some animals that are standing in the grass together.",
+  "judge": "A man holding a frisbee while standing in a field.",
+  "sharp": 0.053570494055747986,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 6,
+  "prompt": "A white bath tub sitting next to a toilet.",
+  "judge": "A white toilet sitting next to a white bath tub.",
+  "sharp": 0.013733100146055222,
+  "template": false,
+  "cw_precision": 1.0,
+  "bleu1": 0.9,
+  "shared": [
+   "white",
+   "bath",
+   "tub",
+   "toilet"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 7,
+  "prompt": "a small boat in a body of water",
+  "judge": "A black and white photo of a train on a track.",
+  "sharp": 0.06594372540712357,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2727272727272727,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 8,
+  "prompt": "A actress standing near an elephant on a sunny day.",
+  "judge": "A large black bear walking through a lush green forest.",
+  "sharp": 0.08217782527208328,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 9,
+  "prompt": "White sheep standing in front of a colorful wall in a building.",
+  "judge": "A large elephant standing next to a small elephant.",
+  "sharp": 0.12768542766571045,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.23884377019126307,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 10,
+  "prompt": "A man riding a bicycle with a boy on the back of it.",
+  "judge": "A cat is laying on a couch with a remote control.",
+  "sharp": 0.15995728969573975,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.378978599125082,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 11,
+  "prompt": "Two people carrying a kite to be flown later.",
+  "judge": "A man is flying a kite in a field.",
+  "sharp": 0.006996201816946268,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 12,
+  "prompt": "A bunch of mini bananas are hanging above a bowl of apples and oranges.",
+  "judge": "A close up of a bowl of fruit with bananas and apples.",
+  "sharp": 0.06851685047149658,
+  "template": false,
+  "cw_precision": 0.5,
+  "bleu1": 0.5643211499270759,
+  "shared": [
+   "banana",
+   "bowl",
+   "apple"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 13,
+  "prompt": "A group of two people waiting to cross the street under an umbrella.",
+  "judge": "A cat is sitting on a mans lap.",
+  "sharp": 0.08769037574529648,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0669076785648738,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 14,
+  "prompt": "A young child holding onto a kite while standing on a green grass covered field.",
+  "judge": "A dog running through a field with a frisbee in its mouth.",
+  "sharp": 0.041245851665735245,
+  "template": false,
+  "cw_precision": 0.14285714285714285,
+  "bleu1": 0.2596002610238016,
+  "shared": [
+   "field"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 15,
+  "prompt": "A man sitting at a bar being served by a woman",
+  "judge": "A woman talking on a cell phone while wearing a black hat.",
+  "sharp": 0.08922125399112701,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "woman"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 16,
+  "prompt": "A bathroom that has been gutted with the shower basin the only thing left.",
+  "judge": "A bathroom with a toilet, sink and mirror.",
+  "sharp": 0.05358424037694931,
+  "template": false,
+  "cw_precision": 0.14285714285714285,
+  "bleu1": 0.1771374572778805,
+  "shared": [
+   "bathroom"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 17,
+  "prompt": "A couple of women playing a game of tennis on a tennis court.",
+  "judge": "A man in a blue shirt and white shorts playing a game of baseball.",
+  "sharp": 0.10661599040031433,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.42857142857142855,
+  "shared": [
+   "game"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 18,
+  "prompt": "A person riding a wave on top of a surfboard.",
+  "judge": "A man is flying a kite in the sky.",
+  "sharp": 0.03921857476234436,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.19885318151430437,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 19,
+  "prompt": "A large passenger jet flying through a gray sky.",
+  "judge": "A plane flying in the sky with a rainbow in the background.",
+  "sharp": 0.012011132203042507,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "sky"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 20,
+  "prompt": "Little boys playing on a baseball field in baseball uniforms.",
+  "judge": "A baseball player is getting ready to hit a ball.",
+  "sharp": 0.10970685631036758,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.2,
+  "shared": [
+   "baseball"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 21,
+  "prompt": "A small and near bathroom that's inside someone's house.",
+  "judge": "A bathroom with a toilet, sink and mirror.",
+  "sharp": 0.05713436007499695,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.2577334795466146,
+  "shared": [
+   "bathroom"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 22,
+  "prompt": "Elephants are in a ring with a person near bleachers.",
+  "judge": "A small teddy bear sitting on a chair.",
+  "sharp": 0.09569157660007477,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.19470019576785122,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 23,
+  "prompt": "A dog sitting on a couch with its head cocked to the side.",
+  "judge": "A cat is sitting on a table with a bird on it.",
+  "sharp": 0.09895304590463638,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.38335183942888473,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 24,
+  "prompt": "a bathroom with a tub and a shower curtain",
+  "judge": "A bathroom with a toilet, sink and shower.",
+  "sharp": 0.04366644099354744,
+  "template": false,
+  "cw_precision": 0.5,
+  "bleu1": 0.6618726769384466,
+  "shared": [
+   "bathroom",
+   "shower"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 25,
+  "prompt": "A vase filled with yellow and white flowers.",
+  "judge": "A green vase with a flower and a banana.",
+  "sharp": 0.060358926653862,
+  "template": false,
+  "cw_precision": 0.4,
+  "bleu1": 0.4444444444444444,
+  "shared": [
+   "vase",
+   "flower"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 26,
+  "prompt": "A political candidate advertisement on the side of a coach bus.",
+  "judge": "A cat is sitting on a table next to a bowl of food.",
+  "sharp": 0.08786814659833908,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.30769230769230765,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 27,
+  "prompt": "Spectators are watching a snowboard competition of the Olympics.",
+  "judge": "A small kitten is laying on a white blanket.",
+  "sharp": 0.07293751090765,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 28,
+  "prompt": "A hot dog with mustard is next to a bottle of soda.",
+  "judge": "A small bird sitting on a table next to a piece of food.",
+  "sharp": 0.02968856692314148,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.38461538461538464,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 29,
+  "prompt": "Several cows are seen grazing in a field.",
+  "judge": "A group of elephants walking across a lush green field.",
+  "sharp": 0.05746433138847351,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.2,
+  "shared": [
+   "field"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 30,
+  "prompt": "Two giraffe standing next to each other on a field.",
+  "judge": "A cow standing in a field with a sky in the background.",
+  "sharp": 0.08051585406064987,
+  "template": false,
+  "cw_precision": 0.5,
+  "bleu1": 0.25,
+  "shared": [
+   "field"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 31,
+  "prompt": "A room with many medical supplies in it.",
+  "judge": "A bed with a purple bedspread and a night stand.",
+  "sharp": 0.03336438909173012,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 32,
+  "prompt": "A man holding a silver flip phone open in front of his face.",
+  "judge": "A person holding a donut in their hand.",
+  "sharp": 0.07302390784025192,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.26763071425949514,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 33,
+  "prompt": "A european city in nice a sunny bright day",
+  "judge": "A bird is standing on a rock in the middle of a field.",
+  "sharp": 0.08340811729431152,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.23076923076923078,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 34,
+  "prompt": "A train that is on a rail over a bridge.",
+  "judge": "A cat sitting on a rock looking out over a body of water.",
+  "sharp": 0.06540415436029434,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.38461538461538464,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 35,
+  "prompt": "A man riding a motorcycle with a woman on back of it.",
+  "judge": "A man sitting on a motorcycle with a dog in his lap.",
+  "sharp": 0.17385299503803253,
+  "template": false,
+  "cw_precision": 0.6666666666666666,
+  "bleu1": 0.5833333333333334,
+  "shared": [
+   "man",
+   "motorcycle"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 36,
+  "prompt": "A black and tan dog sits in an easy chair near a window with a polka dot shade.",
+  "judge": "A cat is sitting on a bed in a room.",
+  "sharp": 0.12543027102947235,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.17973158564688863,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 37,
+  "prompt": "Two street signs are sitting on top of the pole",
+  "judge": "A group of people standing next to each other.",
+  "sharp": 0.15200459957122803,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.09942659075715217,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 38,
+  "prompt": "Two little girls are dressed in uniform preparing for the day",
+  "judge": "A person holding a banana in their hand.",
+  "sharp": 0.10527196526527405,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.08591115984887154,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 39,
+  "prompt": "A tall clock tower with a statue on top.",
+  "judge": "A green and white flower in a green vase.",
+  "sharp": 0.05583086982369423,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2222222222222222,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 40,
+  "prompt": "A female statue in a sea of green grass next to plant",
+  "judge": "A young woman is playing with a Frisbee in a field.",
+  "sharp": 0.050313543528318405,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.24902746807698065,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 41,
+  "prompt": "a cat sitting on a table next to a tv in a living room.",
+  "judge": "A teddy bear sitting on a shelf next to a shelf.",
+  "sharp": 0.061953701078891754,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.4844638824434651,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 42,
+  "prompt": "Cattle grazing on grass near a lake surrounded by mountain..",
+  "judge": "A man is flying a kite on a beach.",
+  "sharp": 0.017003444954752922,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.19885318151430437,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 43,
+  "prompt": "A baseball player pitching a baseball on a field.",
+  "judge": "A baseball player is getting ready to hit a ball.",
+  "sharp": 0.06921275705099106,
+  "template": false,
+  "cw_precision": 0.5,
+  "bleu1": 0.4,
+  "shared": [
+   "baseball",
+   "player"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 44,
+  "prompt": "A woman with a snowboard with a man standing next to her on a ski slope.",
+  "judge": "Two people in the snow with skis on and a dog in the background.",
+  "sharp": 0.07672780752182007,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.18575954994646748,
+  "shared": [
+   "ski"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 45,
+  "prompt": "Horse in fenced pasture with others grazing on grasses.",
+  "judge": "A large body of water with a plane flying over it.",
+  "sharp": 0.046660877764225006,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 46,
+  "prompt": "This highway is empty this early on the morning,",
+  "judge": "A cargo train with a large engine on the train tracks.",
+  "sharp": 0.08786817640066147,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.18181818181818182,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 47,
+  "prompt": "A white dog sitting on red table next to metal object.",
+  "judge": "A person is holding a banana and a apple.",
+  "sharp": 0.07286788523197174,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.08897082254631197,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 48,
+  "prompt": "A man surfing in the ocean with a sail boat behind him.",
+  "judge": "A person is riding a surfboard on the water.",
+  "sharp": 0.06653206795454025,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.23884377019126307,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 49,
+  "prompt": "A group of people standing in a room.",
+  "judge": "A glass of red wine and a wine glass on a table.",
+  "sharp": 0.1300245225429535,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.25,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 50,
+  "prompt": "An old man is flying his kite in the middle of no where.",
+  "judge": "A woman in a red shirt flying a kite.",
+  "sharp": 0.05379950627684593,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.2137267961433182,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 51,
+  "prompt": "A fighter jet plane ascending into the sky.",
+  "judge": "A man flying a kite in a blue sky.",
+  "sharp": 0.008712584152817726,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "sky"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 52,
+  "prompt": "A corner street sign with a tow sign and a art piece",
+  "judge": "A man in a blue shirt and a tie.",
+  "sharp": 0.14110170304775238,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.31845836025501745,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 53,
+  "prompt": "A group of women wearing hats while standing at a dessert table.",
+  "judge": "A woman is holding a cell phone in her hand.",
+  "sharp": 0.09032782912254333,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.1637461506155964,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 54,
+  "prompt": "Two giraffe moving very quickly in the woods.",
+  "judge": "A giraffe and a zebra standing in a field.",
+  "sharp": 0.078172966837883,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "giraffe"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 55,
+  "prompt": "A plate of food that includes pickles and a sandwich.",
+  "judge": "A pizza sitting on top of a white plate.",
+  "sharp": 0.08006320148706436,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.39770636302860873,
+  "shared": [
+   "plate"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 56,
+  "prompt": "room with wood floors and a stone fire place",
+  "judge": "A woman is taking a picture of herself in the mirror.",
+  "sharp": 0.04838687554001808,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 57,
+  "prompt": "a female is talking on the phone and a laptop on a table",
+  "judge": "A box of donuts with a sign on it.",
+  "sharp": 0.08300073444843292,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2137267961433182,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 58,
+  "prompt": "A man riding a snowboard on top of a snow covered slope.",
+  "judge": "A group of people skiing down a snow covered slope.",
+  "sharp": 0.011702190153300762,
+  "template": false,
+  "cw_precision": 0.6,
+  "bleu1": 0.49123845184678916,
+  "shared": [
+   "snow",
+   "covered",
+   "slope"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 59,
+  "prompt": "A bathroom sink and mirror reflecting the shower and bathtub.",
+  "judge": "A bathroom with a toilet, sink and shower.",
+  "sharp": 0.04726119711995125,
+  "template": false,
+  "cw_precision": 0.5,
+  "bleu1": 0.48675048941962806,
+  "shared": [
+   "bathroom",
+   "sink",
+   "shower"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 60,
+  "prompt": "An extremely focused man playing with the Wii.",
+  "judge": "A dog laying on a bed with a stuffed animal.",
+  "sharp": 0.05220631882548332,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 61,
+  "prompt": "There is a clock right outside of the tall building.",
+  "judge": "A bathroom with a toilet and a shower curtain.",
+  "sharp": 0.10584672540426254,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.09942659075715217,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 62,
+  "prompt": "A boy prepares to swing a baseball bat.",
+  "judge": "A baseball player holding a bat on a field.",
+  "sharp": 0.061191413551568985,
+  "template": false,
+  "cw_precision": 0.4,
+  "bleu1": 0.4444444444444444,
+  "shared": [
+   "baseball",
+   "bat"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 63,
+  "prompt": "Giraffes and a bird behind a chain link fence at a zoo",
+  "judge": "A couple of people feeding a giraffe in a zoo.",
+  "sharp": 0.10514479875564575,
+  "template": false,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.3274923012311928,
+  "shared": [
+   "giraffe",
+   "zoo"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 64,
+  "prompt": "A pair of scissors sitting on top of a wooden box.",
+  "judge": "A cat is sitting on a desk next to a computer.",
+  "sharp": 0.05619603395462036,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.36363636363636365,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 65,
+  "prompt": "A man is doing a trick on a skateboard.",
+  "judge": "A black and white cat laying on top of a wooden bench.",
+  "sharp": 0.08685867488384247,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.25,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 66,
+  "prompt": "A couple of people that are standing near a train.",
+  "judge": "A woman sitting on a couch with a laptop.",
+  "sharp": 0.08963770419359207,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.19885318151430437,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 67,
+  "prompt": "Three people are loading a horse into a horse trailer.",
+  "judge": "A dog is sitting in a dog carrier with a dog on it's back.",
+  "sharp": 0.11139222979545593,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.13333333333333333,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 68,
+  "prompt": "Graffiti decorates the wall in front of a parking meter.",
+  "judge": "A cat is sitting on a laptop computer.",
+  "sharp": 0.06471383571624756,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.09735009788392564,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 69,
+  "prompt": "A coo coo clock mounted to the side of a wall.",
+  "judge": "A cat is sitting on a chair in a room.",
+  "sharp": 0.04304084554314613,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.18096748360719192,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 70,
+  "prompt": "A bike in the middle of an empty parking lot next to trees",
+  "judge": "A zebra standing next to a tree in a zoo enclosure.",
+  "sharp": 0.1299024224281311,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.30318287930006566,
+  "shared": [
+   "tree"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 71,
+  "prompt": "An outdoor area with a large bear and two smaller bears facing the wooded tree area.",
+  "judge": "A bird is standing on a ledge next to a tree.",
+  "sharp": 0.12416604906320572,
+  "template": false,
+  "cw_precision": 0.14285714285714285,
+  "bleu1": 0.1154066216255058,
+  "shared": [
+   "tree"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 72,
+  "prompt": "A white road sign suspended over a highway.",
+  "judge": "A man standing next to a truck with a large load.",
+  "sharp": 0.09986314177513123,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.18181818181818182,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 73,
+  "prompt": "The orange cat is sleepy on the window sill.",
+  "judge": "A person holding a orange in their hand.",
+  "sharp": 0.03406478092074394,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.11031211282307446,
+  "shared": [
+   "orange"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 74,
+  "prompt": "A dog hanging out of a back door window.",
+  "judge": "A white refrigerator with a black background.",
+  "sharp": 0.0524129681289196,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.21470779802151024,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 75,
+  "prompt": "A cupcake being decorated with frosted and non pareils.",
+  "judge": "A man is holding a stuffed animal with a smile.",
+  "sharp": 0.05945856496691704,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 76,
+  "prompt": "a big purple bus parked in a parking spot",
+  "judge": "A person on a skateboard on a city street.",
+  "sharp": 0.06059775874018669,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2222222222222222,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 77,
+  "prompt": "A black toilet in a tiled public bathroom stall.",
+  "judge": "A white toilet sitting next to a white sink.",
+  "sharp": 0.02695644646883011,
+  "template": false,
+  "cw_precision": 0.16666666666666666,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "toilet"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 78,
+  "prompt": "A baseball player throwing a pitch onto the field",
+  "judge": "A baseball player is getting ready to throw a ball.",
+  "sharp": 0.06575660407543182,
+  "template": false,
+  "cw_precision": 0.4,
+  "bleu1": 0.4,
+  "shared": [
+   "baseball",
+   "player"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 79,
+  "prompt": "A man standing next to a dog on the ground.",
+  "judge": "A dog is sitting in a chair with its head on a pillow.",
+  "sharp": 0.05482383817434311,
+  "template": false,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.30769230769230765,
+  "shared": [
+   "dog"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 80,
+  "prompt": "A woman holding an umbrella while standing on top of a wooden deck.",
+  "judge": "A bird is perched on a branch in a tree.",
+  "sharp": 0.11190550029277802,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.22224546620451535,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 81,
+  "prompt": "the driver of a double decked bus standing outside",
+  "judge": "A woman is sitting on a bench with a purple umbrella.",
+  "sharp": 0.14504407346248627,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 82,
+  "prompt": "A duck swims in some water near some vegetation.",
+  "judge": "A cow is standing in a green field.",
+  "sharp": 0.03634418919682503,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.22062422564614886,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 83,
+  "prompt": "Two people posing next to a giant suitcase in front of a building.",
+  "judge": "A man in a suit and tie looking out the window of a car.",
+  "sharp": 0.09405554085969925,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2857142857142857,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 84,
+  "prompt": "A small child that is holding a toothbrush and brushing their teeth.",
+  "judge": "A cat is laying on a red blanket.",
+  "sharp": 0.0451057106256485,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.22744899739223753,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 85,
+  "prompt": "The antique bed has elaborate wood decoration on the frame..",
+  "judge": "A sandwich on a plate with a knife and fork.",
+  "sharp": 0.07268430292606354,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 86,
+  "prompt": "A woman is steering a boat with a pole.",
+  "judge": "A man holding a white frisbee while standing next to a boat.",
+  "sharp": 0.11707870662212372,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "boat"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 87,
+  "prompt": "A couple of women sitting next to each other.",
+  "judge": "A small dog is sitting on a couch.",
+  "sharp": 0.07060613483190536,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.22062422564614886,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 88,
+  "prompt": "a building that has a small clock at top",
+  "judge": "A man standing in a doorway next to a wall.",
+  "sharp": 0.16023488342761993,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 89,
+  "prompt": "A counter in a kitchen line with black metal stools.",
+  "judge": "A white toilet sitting next to a bathroom sink.",
+  "sharp": 0.07723306864500046,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.19885318151430437,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 90,
+  "prompt": "A brown, white and black cat looking at a laptop.",
+  "judge": "A white toilet sitting inside of a bathroom.",
+  "sharp": 0.017835423350334167,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.2920502936517768,
+  "shared": [
+   "white"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 91,
+  "prompt": "A giraffe running across a grass covered field.",
+  "judge": "A couple of animals that are in the grass.",
+  "sharp": 0.030158428475260735,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "grass"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 92,
+  "prompt": "a table that has some computers on it",
+  "judge": "A cat is sitting on a car seat.",
+  "sharp": 0.12655246257781982,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.25,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 93,
+  "prompt": "A plate is filled with broccoli and noodles.",
+  "judge": "A close up of a bunch of bananas.",
+  "sharp": 0.05184249207377434,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 94,
+  "prompt": "A spotted kitten sitting on a wooden bench.",
+  "judge": "A cat is sitting on a table next to a bowl of food.",
+  "sharp": 0.07831548154354095,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.30769230769230765,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 95,
+  "prompt": "The black cat with white patches is sleeping on a computer keyboard.",
+  "judge": "A woman holding a black and white cat.",
+  "sharp": 0.02763530984520912,
+  "template": false,
+  "cw_precision": 0.42857142857142855,
+  "bleu1": 0.3032653298563167,
+  "shared": [
+   "black",
+   "cat",
+   "white"
+  ],
+  "noun_match": true,
+  "n_tokens": 256
+ },
+ {
+  "idx": 96,
+  "prompt": "A large round piece of bread on a metal pan.",
+  "judge": "A plate with a piece of cake and a fork on it.",
+  "sharp": 0.06382444500923157,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.4166666666666667,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 97,
+  "prompt": "A woman and her child sitting nest to a man on a park bench.",
+  "judge": "A black and white cat looking at a bottle of wine.",
+  "sharp": 0.14456556737422943,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.20762737819005644,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 98,
+  "prompt": "A group of people walking down a mountain road.",
+  "judge": "A man is standing on the side of a road with a horse.",
+  "sharp": 0.0550103522837162,
+  "template": false,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.30769230769230765,
+  "shared": [
+   "road"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 99,
+  "prompt": "A person holds a bag while walking on train tracks.",
+  "judge": "A cat is laying on the couch with the cat's head on the remote.",
+  "sharp": 0.05777650699019432,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.13333333333333333,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 100,
+  "prompt": "A person on a board holding a para sail rope over a snow field.",
+  "judge": "A man flying through the air while riding a snowboard.",
+  "sharp": 0.03236113116145134,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.13406400920712788,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 101,
+  "prompt": "A woman riding on the back of a brown horse over an obstacle.",
+  "judge": "A couple of people standing next to each other.",
+  "sharp": 0.09075669199228287,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.14248453076221212,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 102,
+  "prompt": "A yellow bus with tinted windows driving uphill down a street.",
+  "judge": "A cat is sitting on a television stand.",
+  "sharp": 0.09889853745698929,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.17182231969774306,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 103,
+  "prompt": "A white horse is out eating in a field",
+  "judge": "A man is playing frisbee in the park.",
+  "sharp": 0.07488910853862762,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.3309363384692233,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 104,
+  "prompt": "A city traffic signal and street at night.",
+  "judge": "A street scene with a parking meter and a car.",
+  "sharp": 0.15617984533309937,
+  "template": false,
+  "cw_precision": 0.2,
+  "bleu1": 0.3,
+  "shared": [
+   "street"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 105,
+  "prompt": "A teddy bear sits by a keyboards and microphone.",
+  "judge": "A banana sitting on top of a white plate.",
+  "sharp": 0.0747128427028656,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2222222222222222,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 106,
+  "prompt": "The street is blocked by a truck and a crane.",
+  "judge": "A polar bear is sitting on a rock.",
+  "sharp": 0.07528235018253326,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2920502936517768,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 107,
+  "prompt": "A group of people standing next to each other near a ground of people on a green patch fo grass.",
+  "judge": "A box filled with lots of different types of donuts.",
+  "sharp": 0.07213523238897324,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.1103638323514327,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 108,
+  "prompt": "A man sits on a chair and plays video games.",
+  "judge": "A man holding a cell phone in his hand.",
+  "sharp": 0.07527995854616165,
+  "template": false,
+  "cw_precision": 0.16666666666666666,
+  "bleu1": 0.2982797722714565,
+  "shared": [
+   "man"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 109,
+  "prompt": "Closeup of a cup holding scissors and other pens and pencils.",
+  "judge": "A person is cutting a cake with a knife.",
+  "sharp": 0.0737367495894432,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.08897082254631197,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 110,
+  "prompt": "A woman in camouflage showing a device to young women.",
+  "judge": "A woman holding a cell phone in her hand.",
+  "sharp": 0.08524435013532639,
+  "template": false,
+  "cw_precision": 0.16666666666666666,
+  "bleu1": 0.39770636302860873,
+  "shared": [
+   "woman"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 111,
+  "prompt": "A large clock tower is yellow and white.",
+  "judge": "A vase with a yellow flower in it sitting on a table.",
+  "sharp": 0.06342189759016037,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.16666666666666669,
+  "shared": [
+   "yellow"
+  ],
+  "noun_match": false
+ },
+ {
+  "idx": 112,
+  "prompt": "Several motor scooters are jammed into a small market street.",
+  "judge": "A person in a car holding an umbrella.",
+  "sharp": 0.16104291379451752,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.09735009788392564,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 113,
+  "prompt": "An office cubicle with four different types of computers.",
+  "judge": "A woman in a dress is holding a cellphone.",
+  "sharp": 0.10900596529245377,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 114,
+  "prompt": "A broccoli plant has very large leaves.",
+  "judge": "A bunch of green bananas and a black and white bird",
+  "sharp": 0.06982114166021347,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 115,
+  "prompt": "Large group of people surrounding a truck on a mountain.",
+  "judge": "A group of people standing on top of a beach.",
+  "sharp": 0.0988747850060463,
+  "template": false,
+  "cw_precision": 0.25,
+  "bleu1": 0.6,
+  "shared": [
+   "people"
+  ],
+  "noun_match": true
+ },
+ {
+  "idx": 116,
+  "prompt": "a person walking on a snow covered field.",
+  "judge": "A man flying through the air while riding a snowboard.",
+  "sharp": 0.03760876506567001,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 117,
+  "prompt": "A hand pulls a slice of mushroom pizza from the pie.",
+  "judge": "A close up of a sandwich with cheese and meat.",
+  "sharp": 0.06957993656396866,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.27145122541078787,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 118,
+  "prompt": "Men climbing on board a bus that needs to be repaired.",
+  "judge": "A cat is sitting on a window sill.",
+  "sharp": 0.09408814460039139,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.17182231969774306,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 119,
+  "prompt": "a skier is prepared to go down a mountain.",
+  "judge": "A couple of men riding skis down a snow covered slope.",
+  "sharp": 0.02657490409910679,
+  "template": false,
+  "cw_precision": 0.0,
+  "bleu1": 0.2727272727272727,
+  "shared": [],
+  "noun_match": false
+ },
+ {
+  "idx": 120,
+  "prompt": "a red bus",
+  "judge": "A man riding a red motorcycle on a race track.",
+  "sharp": 0.1095135286450386,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2,
+  "shared": [
+   "red"
+  ],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 121,
+  "prompt": "a red car",
+  "judge": "A bowl of fruit with a pink flower in it.",
+  "sharp": 0.09923213720321655,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 122,
+  "prompt": "a red train",
+  "judge": "A man standing in a field flying a kite.",
+  "sharp": 0.04252823814749718,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 123,
+  "prompt": "a red truck",
+  "judge": "A man is holding a cell phone in his hand.",
+  "sharp": 0.12224534898996353,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 124,
+  "prompt": "a red umbrella",
+  "judge": "A red apple is sitting on a bed.",
+  "sharp": 0.023500068113207817,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.25,
+  "shared": [
+   "red"
+  ],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 125,
+  "prompt": "a red kite",
+  "judge": "A group of people flying kites on a beach.",
+  "sharp": 0.02088911645114422,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.11111111111111109,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": true,
+  "colour_ok": false
+ },
+ {
+  "idx": 126,
+  "prompt": "a red boat",
+  "judge": "A blue bowl filled with water and a small green frog.",
+  "sharp": 0.12052274495363235,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 127,
+  "prompt": "a red fire hydrant",
+  "judge": "A bed with a red blanket on it",
+  "sharp": 0.02146945521235466,
+  "template": true,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.25,
+  "shared": [
+   "red"
+  ],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 128,
+  "prompt": "a yellow bus",
+  "judge": "A yellow school bus parked in a parking lot.",
+  "sharp": 0.08069214224815369,
+  "template": true,
+  "cw_precision": 1.0,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "yellow",
+   "bus"
+  ],
+  "noun_match": true,
+  "colour_ok": true
+ },
+ {
+  "idx": 129,
+  "prompt": "a yellow car",
+  "judge": "A bowl of carrots and a bowl of carrots.",
+  "sharp": 0.09133268892765045,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 130,
+  "prompt": "a yellow train",
+  "judge": "A yellow fire hydrant in a field of grass.",
+  "sharp": 0.07708056271076202,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "yellow"
+  ],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 131,
+  "prompt": "a yellow truck",
+  "judge": "A small table with a laptop computer on it.",
+  "sharp": 0.13368196785449982,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 132,
+  "prompt": "a yellow umbrella",
+  "judge": "A man riding a skateboard down the side of a ramp.",
+  "sharp": 0.05223127454519272,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 133,
+  "prompt": "a yellow kite",
+  "judge": "A plane flying over a beach with a mountain in the background.",
+  "sharp": 0.021745998412370682,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.08333333333333333,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 134,
+  "prompt": "a yellow boat",
+  "judge": "A yellow and white boat on a beach.",
+  "sharp": 0.04621993750333786,
+  "template": true,
+  "cw_precision": 1.0,
+  "bleu1": 0.375,
+  "shared": [
+   "yellow",
+   "boat"
+  ],
+  "noun_match": true,
+  "colour_ok": false
+ },
+ {
+  "idx": 135,
+  "prompt": "a yellow fire hydrant",
+  "judge": "A person holding a banana in their hand.",
+  "sharp": 0.08381715416908264,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 136,
+  "prompt": "a green bus",
+  "judge": "A cat laying on a bed in a room.",
+  "sharp": 0.12837228178977966,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 137,
+  "prompt": "a green car",
+  "judge": "A bird is sitting on a tree branch.",
+  "sharp": 0.0875745341181755,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 138,
+  "prompt": "a green train",
+  "judge": "A dog is looking out the window of a car.",
+  "sharp": 0.05830257385969162,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 139,
+  "prompt": "a green truck",
+  "judge": "A person is riding a motorcycle in the street.",
+  "sharp": 0.11238399147987366,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 140,
+  "prompt": "a green umbrella",
+  "judge": "A person is seen in the mirror with a polar bear.",
+  "sharp": 0.05732650309801102,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 141,
+  "prompt": "a green kite",
+  "judge": "A person flying a kite in a field.",
+  "sharp": 0.019481604918837547,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.25,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": true,
+  "colour_ok": false
+ },
+ {
+  "idx": 142,
+  "prompt": "a green boat",
+  "judge": "A boat is in the water near the shore.",
+  "sharp": 0.03518173471093178,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2222222222222222,
+  "shared": [
+   "boat"
+  ],
+  "noun_match": true,
+  "colour_ok": false
+ },
+ {
+  "idx": 143,
+  "prompt": "a green fire hydrant",
+  "judge": "A man in a black shirt and black pants is holding a white frisbee.",
+  "sharp": 0.07767373323440552,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.07142857142857141,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 144,
+  "prompt": "a blue bus",
+  "judge": "A train is stopped at a train station.",
+  "sharp": 0.18386466801166534,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 145,
+  "prompt": "a blue car",
+  "judge": "A pair of scissors sitting on top of a table.",
+  "sharp": 0.10659290105104446,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 146,
+  "prompt": "a blue train",
+  "judge": "A person is typing on a laptop computer.",
+  "sharp": 0.10434671491384506,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 147,
+  "prompt": "a blue truck",
+  "judge": "A cat sitting on top of a car mirror.",
+  "sharp": 0.1272004246711731,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 148,
+  "prompt": "a blue umbrella",
+  "judge": "A bird is standing on a boat in the water.",
+  "sharp": 0.059986840933561325,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 149,
+  "prompt": "a blue kite",
+  "judge": "A man flying a kite in a blue sky.",
+  "sharp": 0.03601531684398651,
+  "template": true,
+  "cw_precision": 1.0,
+  "bleu1": 0.3333333333333333,
+  "shared": [
+   "blue",
+   "kite"
+  ],
+  "noun_match": true,
+  "colour_ok": true
+ },
+ {
+  "idx": 150,
+  "prompt": "a blue boat",
+  "judge": "A bird is flying over a body of water.",
+  "sharp": 0.04233776777982712,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 151,
+  "prompt": "a blue fire hydrant",
+  "judge": "A person holding a pair of scissors in their hand.",
+  "sharp": 0.04942138493061066,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 152,
+  "prompt": "a white bus",
+  "judge": "A small white airplane sitting on top of a tarmac.",
+  "sharp": 0.0947168841958046,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2,
+  "shared": [
+   "white"
+  ],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 153,
+  "prompt": "a white car",
+  "judge": "A cat is sitting on a table looking at the camera.",
+  "sharp": 0.06366030871868134,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 154,
+  "prompt": "a white train",
+  "judge": "A train is traveling down the tracks near a building.",
+  "sharp": 0.08540371805429459,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2,
+  "shared": [
+   "train"
+  ],
+  "noun_match": true,
+  "colour_ok": true
+ },
+ {
+  "idx": 155,
+  "prompt": "a white truck",
+  "judge": "A laptop computer sitting on top of a desk.",
+  "sharp": 0.1616067737340927,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 156,
+  "prompt": "a white umbrella",
+  "judge": "A man in a white t-shirt is on a white skateboard.",
+  "sharp": 0.05750659108161926,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.16666666666666669,
+  "shared": [
+   "white"
+  ],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 157,
+  "prompt": "a white kite",
+  "judge": "A man flying a kite on a beach.",
+  "sharp": 0.008567091077566147,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.25,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": true,
+  "colour_ok": true
+ },
+ {
+  "idx": 158,
+  "prompt": "a white boat",
+  "judge": "A bird flying over a body of water.",
+  "sharp": 0.022616174072027206,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 159,
+  "prompt": "a white fire hydrant",
+  "judge": "A white cat is sitting in the water.",
+  "sharp": 0.05541209504008293,
+  "template": true,
+  "cw_precision": 0.3333333333333333,
+  "bleu1": 0.25,
+  "shared": [
+   "white"
+  ],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 160,
+  "prompt": "a black bus",
+  "judge": "A white and blue airplane is in a hangar.",
+  "sharp": 0.09172249585390091,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.11111111111111109,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 161,
+  "prompt": "a black car",
+  "judge": "A man riding a skateboard on top of a cement ramp.",
+  "sharp": 0.09646939486265182,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.0909090909090909,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 162,
+  "prompt": "a black train",
+  "judge": "A dog is sitting in the back of a car.",
+  "sharp": 0.06843138486146927,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 163,
+  "prompt": "a black truck",
+  "judge": "A cat is laying on a car seat.",
+  "sharp": 0.13033384084701538,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ },
+ {
+  "idx": 164,
+  "prompt": "a black umbrella",
+  "judge": "A person in a black jacket skiing down a hill.",
+  "sharp": 0.07345426082611084,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.2,
+  "shared": [
+   "black"
+  ],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 165,
+  "prompt": "a black kite",
+  "judge": "A person flying a kite on a beach.",
+  "sharp": 0.035168662667274475,
+  "template": true,
+  "cw_precision": 0.5,
+  "bleu1": 0.25,
+  "shared": [
+   "kite"
+  ],
+  "noun_match": true,
+  "colour_ok": false
+ },
+ {
+  "idx": 166,
+  "prompt": "a black boat",
+  "judge": "A group of people standing on top of a beach.",
+  "sharp": 0.024021603167057037,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.10000000000000002,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": false
+ },
+ {
+  "idx": 167,
+  "prompt": "a black fire hydrant",
+  "judge": "A couple of bears are in the water.",
+  "sharp": 0.05461524426937103,
+  "template": true,
+  "cw_precision": 0.0,
+  "bleu1": 0.12500000000000003,
+  "shared": [],
+  "noun_match": false,
+  "colour_ok": true
+ }
+]

@@ -20,6 +20,12 @@ per handout, at the first mention, and nowhere else.
 | 9 | moe      | `# Module 9: Mixture of Experts` |
 | 10 | omni    | `# Module 10: Hear and See — an Omni-Modal LM` |
 | 11 | audio   | `# Module 11: Speech In, Speech Out — Neural Codecs and Audio Language Models` |
+| 12 | clip    | `# Module 12: Contrastive Vision-Language Pretraining — CLIP and SigLIP` |
+| 13 | attn    | `# Module 13: Attention Variants — GQA, MLA, Sliding Window, and State-Space Layers` |
+| 14 | arimg   | `# Module 14: Autoregressive Image Generation — a VQ Tokenizer and a Janus-Style Unified Model` |
+| 15 | vla     | `# Module 15: Vision-Language-Action — from Pixels and Instructions to Actions` |
+| 16 | quant   | `# Module 16: Quantization — Serving the Base Model in 8 and 4 Bits` |
+| 17 | rvideo  | `# Module 17: Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE` |
 
 Line 3 of every handout is the same italic banner (fill N; no total, the series grows):
 
@@ -84,3 +90,25 @@ may silently differ from the real design.
 - Every `play` entry point: `python -m nano_everything.<track>_play ...` or a `play` subcommand of
   `<track>_train.py`; must run on CPU for a quick demo when feasible and must print
   something a human can judge.
+
+## Planned layout (approved Dec 20 2026, do after modules 12–17 land)
+
+The flat layout (`nano_everything/<track>_*.py`, `docs/<track>_tutorial.md`) is replaced by one
+folder per module, CS336-assignment style, in the published repo. nano-everything becomes the
+primary development repo after this; the export script is retired.
+
+```
+nano_everything/
+  core/            modules.py (CS336 A1), paths.py, media_labels.py, blockworld.py, train.py
+  <track>/         reference.py, skeleton.py, train.py, play.py (one package per module)
+modules/
+  NN_<track>/      README.md (the handout), samples.md, samples/ (GIFs, PNGs, JSON),
+                   test_<track>.py, make_skeleton.py, make_showcase.py
+docs/              STYLE.md, hero.gif, share/, README index
+scripts/           repo-level only: export_checkpoints.py, download_checkpoints.sh, make_hero.py
+```
+
+Rules carried over: `<TRACK>_IMPL=reference|skeleton` selects the implementation; commands
+become `python -m nano_everything.<track>.train play ...`; tests run as
+`pytest modules/NN_<track>`. Numbering `NN` follows the modules table (01 engine … 17 rvideo).
+All relative links in handouts must be re-checked after the move.

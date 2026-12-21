@@ -19,6 +19,12 @@ results each reference solution produced.
 | 9 | [Mixture of Experts](moe_tutorial.md) | [moe_results.md](moe_results.md) |
 | 10 | [Hear and See: an Omni-Modal LM](omni_tutorial.md) | [omni_samples.md](omni_samples.md) |
 | 11 | [Speech In, Speech Out: Neural Codecs and Audio Language Models](audio_tutorial.md) | [audio_samples.md](audio_samples.md) |
+| 12 | [Contrastive Vision-Language Pretraining — CLIP and SigLIP](clip_tutorial.md) | [clip_samples.md](clip_samples.md) |
+| 13 | [Attention Variants — GQA, MLA, Sliding Window, and State-Space Layers](attn_tutorial.md) | [attn_results.md](attn_results.md) |
+| 14 | [Autoregressive Image Generation — a VQ Tokenizer and a Janus-Style Unified Model](arimg_tutorial.md) | [arimg_samples.md](arimg_samples.md) |
+| 15 | [Vision-Language-Action — from Pixels and Instructions to Actions](vla_tutorial.md) | [vla_results.md](vla_results.md) |
+| 16 | [Quantization — Serving the Base Model in 8 and 4 Bits](quant_tutorial.md) | [quant_results.md](quant_results.md) |
+| 17 | [Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE](rvideo_tutorial.md) | [rvideo_samples.md](rvideo_samples.md) |
 
 Every handout follows [STYLE.md](STYLE.md): numbered sections, a problem box per section
 with a `-k` test filter, a "Notice" paragraph with the researcher's takeaway, a training
@@ -37,4 +43,5 @@ DLM_IMPL=skeleton python -m pytest tests/test_dlm.py -k forward_process
 ```
 
 The variable is the upper-cased track name plus `_IMPL`; tracks are `engine`, `vlm`, `dlm`,
-`imggen`, `video`, `speech`, `jepa`, `decision`, `moe`.
+`imggen`, `video`, `speech`, `jepa`, `decision`, `moe`, `omni`, `audio`, `clip`, `attn`, `arimg`,
+`vla`, `quant`, `rvideo`.

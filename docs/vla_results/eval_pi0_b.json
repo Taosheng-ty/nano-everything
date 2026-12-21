@@ -1,0 +1,519 @@
+{
+ "sets": [
+  "plain",
+  "paraphrase",
+  "ambiguous",
+  "ambiguous_paraphrase"
+ ],
+ "n": 200,
+ "rows": [
+  {
+   "label": "pi0 (post-trained, no readout token) (execute 1)",
+   "sets": {
+    "plain": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "paraphrase": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "ambiguous": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "ambiguous_paraphrase": {
+     "success": 0.98,
+     "strict": 0.98,
+     "wrong_goal": 0.02,
+     "length_ratio": 1.0,
+     "n": 200
+    }
+   },
+   "kinds": {
+    "plain": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "paraphrase": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous_paraphrase": {
+     "colour": {
+      "success": 0.9402985074626866,
+      "strict": 0.9402985074626866,
+      "wrong_goal": 0.05970149253731343,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    }
+   }
+  },
+  {
+   "label": "pi0 (post-trained, no readout token) (execute 4)",
+   "sets": {
+    "plain": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "paraphrase": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.000625,
+     "n": 200
+    },
+    "ambiguous": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0023333333333335,
+     "n": 200
+    },
+    "ambiguous_paraphrase": {
+     "success": 0.985,
+     "strict": 0.98,
+     "wrong_goal": 0.015,
+     "length_ratio": 1.00253807106599,
+     "n": 200
+    }
+   },
+   "kinds": {
+    "plain": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "paraphrase": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.001865671641791,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0054726368159206,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0014925373134327,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous_paraphrase": {
+     "colour": {
+      "success": 0.9552238805970149,
+      "strict": 0.9402985074626866,
+      "wrong_goal": 0.04477611940298507,
+      "length_ratio": 1.0078125,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    }
+   }
+  },
+  {
+   "label": "pi0 (post-trained, readout + embedding) (execute 1)",
+   "sets": {
+    "plain": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "paraphrase": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "ambiguous": {
+     "success": 0.995,
+     "strict": 0.995,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0010050251256282,
+     "n": 200
+    },
+    "ambiguous_paraphrase": {
+     "success": 0.98,
+     "strict": 0.98,
+     "wrong_goal": 0.015,
+     "length_ratio": 1.0034013605442176,
+     "n": 200
+    }
+   },
+   "kinds": {
+    "plain": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "paraphrase": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous": {
+     "colour": {
+      "success": 0.9850746268656716,
+      "strict": 0.9850746268656716,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0030303030303032,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous_paraphrase": {
+     "colour": {
+      "success": 0.9402985074626866,
+      "strict": 0.9402985074626866,
+      "wrong_goal": 0.04477611940298507,
+      "length_ratio": 1.0105820105820107,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    }
+   }
+  },
+  {
+   "label": "pi0 (post-trained, readout + embedding) (execute 4)",
+   "sets": {
+    "plain": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0008333333333335,
+     "n": 200
+    },
+    "paraphrase": {
+     "success": 1.0,
+     "strict": 1.0,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0,
+     "n": 200
+    },
+    "ambiguous": {
+     "success": 0.995,
+     "strict": 0.995,
+     "wrong_goal": 0.0,
+     "length_ratio": 1.0010050251256282,
+     "n": 200
+    },
+    "ambiguous_paraphrase": {
+     "success": 0.985,
+     "strict": 0.985,
+     "wrong_goal": 0.015,
+     "length_ratio": 1.0014503263234227,
+     "n": 200
+    }
+   },
+   "kinds": {
+    "plain": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0024875621890548,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "paraphrase": {
+     "colour": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous": {
+     "colour": {
+      "success": 0.9850746268656716,
+      "strict": 0.9850746268656716,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0030303030303032,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    },
+    "ambiguous_paraphrase": {
+     "colour": {
+      "success": 0.9552238805970149,
+      "strict": 0.9552238805970149,
+      "wrong_goal": 0.04477611940298507,
+      "length_ratio": 1.0044642857142856,
+      "n": 67
+     },
+     "coord": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 67
+     },
+     "region": {
+      "success": 1.0,
+      "strict": 1.0,
+      "wrong_goal": 0.0,
+      "length_ratio": 1.0,
+      "n": 66
+     }
+    }
+   }
+  }
+ ]
+}
