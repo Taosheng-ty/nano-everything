@@ -57,7 +57,8 @@ Do the steps in this order; each later step depends on the earlier one being fin
    `modules/NN_<track>/handout.pdf`. Render two pages (a Problem page, the Appendix A table)
    with pymupdf and look at them.
 7. **Gate**: `python scripts/check_module.py NN_<track> --tests` must exit 0. Then read your
-   own written-problem answers once more with a calculator.
+   own written-problem answers once more with a calculator, and fetch every reference's
+   arXiv page to confirm it is the paper you meant.
 8. **Commit** on the module's branch with a message listing what changed and the gate output.
 
 ## The handout recipe (what README.md IS, in order)
@@ -129,6 +130,13 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | Host paths (`/mnt/nvme`, `/home/…`) in prose or code | `data/<track>/…` and `$NANO_DATA` only |
 | Changing a test to make the skeleton "fail better" | Tests are the grader; they do not change in a curation pass |
 | Problem title without points or with points only in the body | `**Problem (name): Title (N + M points)**` on the first line |
+| Appendix A verdict "DIVERGENT" or any word other than SAME / SIMPLIFIED / OMITTED | Classify as SIMPLIFIED or OMITTED and state the divergence in words inside the cell |
+| Reference list written from memory | For every entry fetch `arxiv.org/abs/<id>` (WebFetch) during curation and fix title / first author / year; entries without an arXiv id point at a real public page |
+| Real-system constants (layers, d_model, context, FLOP/s) quoted from memory | Verify against the paper or public config with WebFetch; state every constant inside the Problem box as a given either way |
+| A parameter count or other "fact" inherited from the old handout | Recompute from the checkpoint or `train.py` defaults before repeating it (Module 5's "15M" was 25.6M) |
+| A wrapped formula whose continuation line starts with `- x` | Markdown reads it as a list item and the math breaks in the PDF; rewrap so no line starts with `- ` unless it is a bullet |
+| A bracketed integer list in prose (`[16, 24, 24]`) | Put it in backticks; the gate counts bracketed numbers outside code as `[n]` citations |
+| Interface methods that `raise NotImplementedError` in the reference | Leave them; the gate treats them as interfaces, not stubs (or use `abc.abstractmethod`) |
 
 ## Parallel curation (several modules at once)
 
