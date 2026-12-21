@@ -32,6 +32,7 @@ include = ["nano_everything*"]
 [tool.pytest.ini_options]
 testpaths = ["modules"]
 addopts = "-p no:cacheprovider --import-mode=importlib"
+markers = ["released: needs the released checkpoints under $NANO_DATA (skipped when absent)"]
 
 [tool.ruff]
 line-length = 120

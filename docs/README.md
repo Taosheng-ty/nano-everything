@@ -26,6 +26,7 @@ directory holds the style guide, the hero images and this index.
 | 15 | [Vision-Language-Action — from Pixels and Instructions to Actions](../modules/15_vla/README.md) | [../modules/15_vla/results.md](../modules/15_vla/results.md) |
 | 16 | [Quantization — Serving the Base Model in 8 and 4 Bits](../modules/16_quant/README.md) | [../modules/16_quant/results.md](../modules/16_quant/results.md) |
 | 17 | [Real Video — Text + Image → Video in the Latent Space of a 3-D Causal VAE](../modules/17_rvideo/README.md) | [../modules/17_rvideo/samples.md](../modules/17_rvideo/samples.md) |
+| 18 | [Speculative Decoding — Draft Models, Medusa, EAGLE, and DFlash](../modules/18_specdec/README.md) | [../modules/18_specdec/results.md](../modules/18_specdec/results.md) |
 
 Every handout follows [STYLE.md](STYLE.md): numbered sections, a problem box per section
 with a `-k` test filter, a "Notice" paragraph with the researcher's takeaway, a training
@@ -45,4 +46,4 @@ DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k forward_process
 
 The variable is the upper-cased track name plus `_IMPL`; tracks are `engine`, `vlm`, `dlm`,
 `imggen`, `video`, `speech`, `jepa`, `decision`, `moe`, `omni`, `audio`, `clip`, `attn`, `arimg`,
-`vla`, `quant`, `rvideo`.
+`vla`, `quant`, `rvideo`, `specdec`.
