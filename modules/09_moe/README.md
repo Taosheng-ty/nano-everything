@@ -56,9 +56,9 @@ twelve hours plus waiting.
 | §3 Load balancing | 3 + 3 | 2 | CPU |
 | §4 DeepSeekMoE | 3 + 2 | 2 | CPU |
 | §5 Model and upcycling | 3 + 1 | 1.5 | CPU |
-| §6 Expert parallelism (code optional) | 3 + 2 | 2 | 2 GPUs for the test; the written part needs none |
+| §6 Expert parallelism | (3 optional) + 2 | 2 | 2 GPUs for the optional code part; the written part needs none |
 | §7 Experiments | 4 | 1 + waiting | about 2 GPU-hours (one H200) |
-| **Total** | **21 + 11 = 32** | ~13 | |
+| **Total** | **21 + 11 = 32** (3 code points optional) | ~13 | |
 
 ---
 
@@ -253,8 +253,8 @@ into `self.aux_loss` and `self.z_loss`, and in training mode calls the §4 bias 
 > one expert, the total FFN parameters (routed + shared + router, eq. 4), the active FFN
 > parameters per token, and the FFN FLOPs per token; then the total and active FFN parameters
 > summed over all MoE layers. Round to two significant figures. The papers report 671B total /
-> 37B active (V3) and 47B / 13B (Mixtral): say in one sentence where the rest of each model's
-> parameters are. **Deliverable:** a table with one row per model and six columns, and the
+> 37B active (V3) and 47B / 13B (Mixtral); V3's vocabulary is 129,280 and Mixtral's 32,000: say
+> in one sentence where the rest of each model's parameters are. **Deliverable:** a table with one row per model and six columns, and the
 > sentence.
 
 **Notice.** Count the router's gradient sources. The top-$k$ selection is an `argmax`: no
@@ -437,8 +437,9 @@ caring about the LM loss. DeepSeek-V3 (§4) all but removes the coefficient.
 **Background.** DeepSeekMoE [6] made two changes that DeepSeek-V2/V3 and Qwen1.5-MoE build
 on. *Fine-grained experts*: at the same parameter budget, more and smaller experts with
 higher $k$ give combinatorially more ways to compose knowledge (8 of 672 → 16 of 336 at
-$k = 4$ keeps both $N_\text{total}$ and $N_\text{active}$ of eq. 4 fixed); this one spread
-widely (Qwen3-MoE: 128 experts, top-8 [13]; gpt-oss: 128, top-4 [16]). *Shared experts*: one
+$k = 4$ keeps the expert terms of $N_\text{total}$ and $N_\text{active}$ in eq. 4 fixed; only the
+router's $E d$ doubles); this one spread
+widely (Qwen3-MoE: 128 experts, top-8 [13]; gpt-oss-120b: 128, top-4 [16]). *Shared experts*: one
 or two experts that every token always uses (the second sum of eq. 3), so common knowledge
 does not have to be duplicated into every routed expert; this one stayed a DeepSeek-style
 choice. Mixtral has none, Qwen3-MoE dropped the shared expert Qwen2-MoE had, and gpt-oss has
@@ -554,7 +555,8 @@ specialization probe.
 > equal the dense model's to 1e-5. `test_split_upcycling_partitions_hidden_units` checks the
 > slices of `w1`, `w2` and that the experts sum to the dense FFN.
 > `test_moe_lm_forward_aux_and_active_params` checks that the active-matched model's active
-> parameters equal the dense model's plus the routers.
+> parameters equal the dense model's plus the routers. `test_routing_table_shape` only exercises
+> the provided `routing_table` helper through your `MoETransformerLM`.
 >
 > (b) *Written: the parameter table from shapes* (1 point). From the base model's shapes
 > (vocabulary 10,000, $d = 512$, 4 layers, 16 heads, $d_\text{ff} = 1344$, untied embedding
@@ -597,7 +599,7 @@ per-(rank, local expert) counts the receiver needs to regroup rows by expert; lo
 matmuls on contiguous slices; all-to-all back; gate-weighted `index_add_`. Four all-to-alls in
 total (the docstring walks through them). Must equal the single-process `MoELayer` exactly.
 
-> **Problem (expert_parallel): Expert parallelism (3 + 2 points)**
+> **Problem (expert_parallel): Expert parallelism, code part optional (3 + 2 points)**
 >
 > (a) *Optional, needs two GPUs.* Implement `ExpertParallelMoELayer.forward` (3 points).
 > **Deliverable:** code passing
@@ -753,7 +755,8 @@ steps: the 0.0035-nat final gap is noise-sized.*
 
 *Figure 9. The equal-step runs against wall-clock minutes on a GPU shared with other jobs
 (indicative only; the idle-GPU microbenchmark in `results.md` is the throughput reference).
-The active-matched MoE needs about 40% more minutes for its 5,000 steps than dense.*
+The active-matched MoE needs about 45% more minutes for its 5,000 steps than dense (28.1
+against 19.4 in `modules/09_moe/results.md`).*
 
 **Notice.** Read the loss-vs-steps and loss-vs-time plots together. At equal steps the
 active-matched MoE should win: it has four times the FFN parameters for the same FLOPs per
@@ -864,7 +867,7 @@ one is); OMITTED = the real system has a component with no counterpart here (why
 |---|---|---|---|
 | Data / tokenizer / base model | TinyStories, the 10k BPE tokenizer and the 4-layer `TransformerLM` from `modules.py`; the MoE replaces `layer.ffn` | Web-scale pretraining (Switch: C4; V3: 14.8T tokens; Qwen3: 36T) with 32k–152k BPE vocabularies; the MoE replaces the FFN of a standard pre-norm Transformer in every system | SAME (scale) |
 | Experts | `E` SwiGLU experts of width `d_ff_expert` (`MoELayer.experts`); 8 in §7 | Switch: ReLU FFNs, up to 2048 experts; Mixtral: 8 SwiGLU of 14,336; V2: 160 routed; V3: 256 routed of 2048; Qwen3-MoE: 128 | SAME (scale) |
-| Router / gating function | Bias-free linear `Router`, std 0.02 init, `probs = softmax(logits)` over all experts | Switch, Mixtral, V2, Qwen3-MoE: softmax. V3: an independent *sigmoid* affinity per expert (`scoring_func="sigmoid"` in its config; `Gate` in `inference/model.py`). Switch inits the router with a truncated normal of scale s = 0.1 (σ = √(s/d)); `transformers` MoEs use 0.02 | SAME (Mixtral, Qwen3); SIMPLIFIED (V3: sigmoid affinities; §4) |
+| Router / gating function | Bias-free linear `Router`, std 0.02 init, `probs = softmax(logits)` over all experts | Switch, Mixtral, V2, Qwen3-MoE: softmax. V3: an independent *sigmoid* affinity per expert (`scoring_func="sigmoid"` in its config; `Gate` in `inference/model.py`). Switch inits every weight matrix, router included, with a truncated normal of scale s = 0.1 (σ = √(s/d_in)); `transformers` MoEs use 0.02 | SAME (Mixtral, Qwen3); SIMPLIFIED (V3: sigmoid affinities; §4) |
 | Top-k and renormalisation | `topk_gating`: top-k on `logits + selection_bias`, weights = selected `probs`, `renormalize=True` by default (`--no_renormalize` for Switch-style raw gates) | Switch: k=1, raw probability. Mixtral: softmax over the two selected logits (= renormalised). V2: top-6 of 160; V3: top-8 of 256, selected sigmoid affinities normalised to 1 and multiplied by `routed_scaling_factor = 2.5`; Qwen3-MoE: top-8 of 128, renormalised | SAME (no scaling factor) |
 | Dispatch kernel | `_forward_sorted`: stable sort of the `T·k` assignments by expert, one gather, a Python loop of `E` matmuls over contiguous slices, one `index_add_` | MegaBlocks (`megablocks/layers/moe.py`): block-sparse grouped GEMM over the same permutation; vLLM `fused_moe.py`: one Triton kernel; DeepEP for the cross-GPU case | SIMPLIFIED (same permutation, no fused kernel; Appendix B) |
 | Capacity / dropless | `capacity_factor=None` (dropless) by default; else `ceil(cf·T·k/E)` per expert, earliest tokens kept, overflow dropped to the residual path | Switch/GShard: capacity factor 1.0–1.25 with dropping; MegaBlocks, Mixtral, V3: dropless; V2: device-level token dropping during training | SAME (both modes) |
@@ -921,9 +924,9 @@ Where to read the real code, by section:
 | §3 balancing | 3 | 3 (b, c) | 6 |
 | §4 deepseek | 3 | 2 (b) | 5 |
 | §5 upcycling | 3 | 1 (b) | 4 |
-| §6 expert_parallel (code optional) | 3 | 2 (b) | 5 |
+| §6 expert_parallel | 3 (optional) | 2 (b) | 5 |
 | §7 experiments | 4 | | 4 |
-| **Total** | **21** | **11** | **32** |
+| **Total** | **21** (3 optional) | **11** | **32** |
 
 Code points are earned by the `-k` groups passing with `MOE_IMPL=skeleton`; written points by
 matching Appendix D within rounding (or a correct alternative derivation).
