@@ -1,8 +1,9 @@
 """Attention variants inside the base ``TransformerLM`` — SKELETON for ``modules/13_attn/README.md``.
 
-Fill in every ``raise NotImplementedError``; the docstrings are the spec and
-``ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py`` is the grader. Solution:
-``attn/reference.py`` (resist peeking until a section passes).
+Fill in every ``raise NotImplementedError``. Each stub's docstring is the spec (arguments,
+shapes, return value, pitfalls) and its ``# TODO`` block lists the steps the reference takes and
+the grader that scores it; ``ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py``
+runs everything. Solution: ``attn/reference.py`` (resist peeking until a section passes).
 
 The base model mixes tokens with multi-head self-attention (MHA) and, at inference, must
 keep two ``d_model``-wide vectors per token per layer in a KV cache. Every variant here is a
@@ -107,7 +108,25 @@ class StaticKVCache:
         self.length = 0
 
     def update(self, k: torch.Tensor, v: torch.Tensor, positions: torch.Tensor):
-        # TODO
+        """Write the new tokens' K/V at their absolute positions; return everything cached so far.
+
+        Args:
+            k, v: ``(B, H_kv, T_new, d_h)`` keys and values of the tokens being processed
+                (RoPE already applied to ``k``).
+            positions: ``(T_new,)`` absolute positions of those tokens (prefill: ``0..T-1``;
+                decode: a single position).
+        Returns:
+            ``(k_all, v_all, k_pos)``: the filled prefix ``(B, H_kv, length, d_h)`` for K and
+            V, and ``k_pos = arange(length)`` so the attention mask can be built by position.
+        Pitfalls:
+            ``num_bytes`` counts only ``:self.length``; a cache that returns the whole
+            pre-allocated buffer makes ``test_gqa_kv_cache_bytes_match_formula`` fail.
+        """
+        # TODO — Problem (gqa), §1, 3 points. Steps:
+        #   1. Index-assign ``k`` and ``v`` into ``self.k`` / ``self.v`` along the token axis at ``positions``.
+        #   2. Advance ``self.length`` to ``max(self.length, positions.max() + 1)``.
+        #   3. Return the ``:self.length`` slices of both buffers and ``arange(self.length)``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or convert or mha_variant or attention_mask"
         raise NotImplementedError
 
     def num_bytes(self) -> int:
@@ -131,7 +150,28 @@ class RollingKVCache:
         self.slot_pos = torch.full((window,), -1, dtype=torch.long, device=device)
 
     def update(self, k: torch.Tensor, v: torch.Tensor, positions: torch.Tensor):
-        # TODO
+        """Return the keys to attend over, then write the new tokens into the ring.
+
+        Args:
+            k, v: ``(B, H, T_new, d_h)`` new keys / values (RoPE applied).
+            positions: ``(T_new,)`` their absolute positions.
+        Returns:
+            ``(k_all, v_all, pos_all)``: the ring's previous contents concatenated with the
+            new tokens, ``(B, H, W + T_new, d_h)``, and the matching positions
+            ``(W + T_new,)`` with ``-1`` for empty slots. Ordering is arbitrary: the mask
+            selects by position.
+        Pitfalls:
+            Return *before* overwriting: a prefill longer than ``W`` must still attend to
+            every key its window allows, which includes tokens that are about to be evicted.
+            ``test_rolling_cache_is_bounded_by_window`` requires ``num_bytes`` to stay at
+            exactly ``W`` tokens after 20 decode steps.
+        """
+        # TODO — Problem (swa), §3, 2 points. Steps:
+        #   1. Concatenate the current ring (``self.k``, ``self.v``, ``self.slot_pos``) with the new ``k``, ``v``, ``positions`` along the token axis; these are the return values.
+        #   2. If more than ``W`` new tokens arrived, keep only the last ``W`` of them for writing (earlier ones can never be seen again).
+        #   3. Compute ``slots = positions % W`` and index-assign the kept ``k``, ``v`` into the ring at those slots; record ``positions`` in ``self.slot_pos[slots]``.
+        #   4. Return the concatenations from step 1.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "swa or rolling or attention_mask"
         raise NotImplementedError
 
     def num_bytes(self) -> int:
@@ -150,7 +190,21 @@ class LatentKVCache:
         self.length = 0
 
     def update(self, c: torch.Tensor, k_rope: torch.Tensor, positions: torch.Tensor):
-        # TODO
+        """Write the new tokens' latent and shared RoPE key; return the filled prefix.
+
+        Args:
+            c: ``(B, T_new, d_c)`` normalised latents.
+            k_rope: ``(B, 1, T_new, d_rope)`` the single rotated key head.
+            positions: ``(T_new,)`` absolute positions.
+        Returns:
+            ``(c_all, k_rope_all, k_pos)`` with shapes ``(B, length, d_c)``,
+            ``(B, 1, length, d_rope)`` and ``arange(length)``.
+        """
+        # TODO — Problem (mla), §2, 4 points. Steps:
+        #   1. Index-assign ``c`` along axis 1 and ``k_rope`` along axis 2 at ``positions``.
+        #   2. Advance ``self.length`` to ``max(self.length, positions.max() + 1)``.
+        #   3. Return the ``:self.length`` slices and ``arange(self.length)``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "mla"
         raise NotImplementedError
 
     def num_bytes(self) -> int:
@@ -194,8 +248,25 @@ def cache_bytes(cfg: AttnConfig, num_layers: int, d_model: int, tokens: int, bat
 
     multiplied by ``batch · itemsize``. The tests check this against the real cache tensors
     after a cached forward; the handout's table uses it at 256 and 32k tokens.
+
+    Args:
+        cfg: the :class:`AttnConfig` (``layer_kinds``, ``kv_heads_for``, ``window``, ``d_c``,
+            ``d_rope``, ``gdn_*`` fields).
+        num_layers, d_model: model shape; ``d_h = d_model // cfg.num_heads``.
+        tokens: context length reached so far.
+        batch, itemsize: multiply the per-sequence count by these (fp32 → 4 bytes).
+    Returns:
+        Total cache bytes (``int``) summed over layers.
+    Pitfalls:
+        SWA is bounded by ``min(tokens, W)``; GDN does not depend on ``tokens`` at all.
+        ``test_cache_bytes_ordering_at_long_context`` checks the ordering
+        MHA > GQA > MLA > hybrid > SWA > GDN at 32k tokens.
     """
-    # TODO
+    # TODO — Problem (gqa), §1, 3 points. Steps:
+    #   1. Loop over ``cfg.layer_kinds(num_layers)`` and add the per-layer count for each kind using the four formulas above (``cfg.kv_heads_for(kind)`` gives ``H_kv`` for ``mha`` / ``gqa``).
+    #   2. Raise ``ValueError`` on an unknown kind.
+    #   3. Return ``total * batch * itemsize``.
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or convert or mha_variant or attention_mask"
     raise NotImplementedError
 
 
@@ -207,8 +278,24 @@ def cache_bytes(cfg: AttnConfig, num_layers: int, d_model: int, tokens: int, bat
 def attention_mask(q_pos: torch.Tensor, k_pos: torch.Tensor, window: int | None = None) -> torch.Tensor:
     """``(Tq, Tk)`` bool mask, True = may attend: causal (``k ≤ q``), key slot non-empty
     (``k ≥ 0``), and inside the window (``q - k < W``) when ``window`` is given. With
-    ``q_pos = k_pos = arange(T)`` and no window this is exactly ``torch.tril``."""
-    # TODO
+    ``q_pos = k_pos = arange(T)`` and no window this is exactly ``torch.tril``.
+
+    Args:
+        q_pos: ``(Tq,)`` absolute positions of the queries.
+        k_pos: ``(Tk,)`` absolute positions of the cached keys; ``-1`` marks an empty slot.
+        window: ``W`` for sliding-window attention, or ``None`` for full causal attention.
+    Returns:
+        ``(Tq, Tk)`` boolean tensor, ``True`` where query ``i`` may attend to key ``j``.
+    Pitfalls:
+        The window condition is strict (``< W``): a query sees exactly ``W`` keys including
+        itself. ``test_attention_mask_matches_tril_and_window`` compares against ``torch.tril``
+        and against a hand-built band.
+    """
+    # TODO — Problem (gqa), §1, 3 points. Steps:
+    #   1. Broadcast ``k_pos[None, :] <= q_pos[:, None]`` (causal) and AND it with ``k_pos[None, :] >= 0`` (slot filled).
+    #   2. If ``window`` is given, AND with ``q_pos[:, None] - k_pos[None, :] < window``.
+    #   3. Return the mask (``True`` = keep; the attention routine masks the ``False`` entries with ``-inf``).
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or convert or mha_variant or attention_mask"
     raise NotImplementedError
 
 
@@ -252,7 +339,33 @@ class GroupedQueryAttention(nn.Module):
         return StaticKVCache(batch, self.num_kv_heads, max_len, self.d_head, device, dtype)
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None, cache=None) -> torch.Tensor:
-        # TODO
+        """Grouped-query (or MHA / MQA / sliding-window) causal self-attention, optionally through a cache.
+
+        Args:
+            x: ``(B, T, d_model)`` activations of the tokens being processed (the whole
+                sequence when training; the new tokens when decoding with a cache).
+            token_positions: ``(T,)`` absolute positions, default ``arange(T)``.
+            cache: ``None``, a :class:`StaticKVCache` or a :class:`RollingKVCache` from
+                :meth:`new_cache`; when given, K/V of the new tokens are written to it and
+                attention runs over everything it returns.
+        Returns:
+            ``(B, T, d_model)`` the attention output after ``output_proj``.
+        Pitfalls:
+            ``repeat_interleave``, not ``repeat`` (the grouping convention Llama's
+            ``repeat_kv`` and :func:`convert_mha_to_gqa` assume). With ``H_kv = H`` the output
+            must equal ``modules.MultiHeadSelfAttention`` bit for bit
+            (``test_gqa_equals_mha_bit_for_bit_when_kv_heads_equal_heads``), so keep the same
+            operation order as the base model.
+        """
+        # TODO — Problem (gqa), §1, 3 points. Steps:
+        #   1. Default ``token_positions`` to ``arange(T)``.
+        #   2. Project ``x`` with ``q_proj`` / ``k_proj`` / ``v_proj`` and split heads: ``q → (B, H, T, d_h)``, ``k, v → (B, H_kv, T, d_h)`` (``rearrange("... t (h d) -> ... h t d")``).
+        #   3. Apply ``self.rope`` to ``q`` and ``k`` at ``token_positions`` (before caching).
+        #   4. If ``cache`` is given, ``k, v, k_pos = cache.update(k, v, token_positions)``; otherwise ``k_pos = token_positions``.
+        #   5. ``repeat_interleave`` ``k`` and ``v`` ``H // H_kv`` times along the head axis so query heads ``g·r … g·r+r-1`` share KV head ``g``.
+        #   6. Build ``mask = attention_mask(token_positions, k_pos, self.window)`` and call ``scaled_dot_product_attention(q, k, v, mask)``.
+        #   7. Merge heads back to ``(B, T, d_model)`` and apply ``output_proj``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or convert or mha_variant or attention_mask"
         raise NotImplementedError
 
 
@@ -261,8 +374,25 @@ def convert_mha_to_gqa(state_dict: dict[str, torch.Tensor], num_heads: int, num_
     K and V projection heads of each group (query heads ``g·r … g·r+r-1`` → KV head ``g``).
     Only ``k_proj`` / ``v_proj`` weights change; with ``num_kv_heads == num_heads`` the
     result equals the input. The converted model needs a short "uptraining" to recover
-    (Ainslie: 5% of the original pretraining compute); §6 measures it."""
-    # TODO
+    (Ainslie: 5% of the original pretraining compute); §6 measures it.
+
+    Args:
+        state_dict: a base-model (MHA) state dict; K/V weights are ``(H · d_h, d_model)`` and
+            their names end in ``attn.k_proj.weight`` / ``attn.v_proj.weight``.
+        num_heads, num_kv_heads: ``H`` and the target ``H_kv`` (``H % H_kv == 0``).
+    Returns:
+        A new state dict with ``k_proj`` / ``v_proj`` of shape ``(H_kv · d_h, d_model)`` and
+        every other tensor copied unchanged.
+    Pitfalls:
+        Pool *consecutive* heads (the first ``rep`` heads form group 0), which is the
+        pairing :class:`GroupedQueryAttention` reproduces with ``repeat_interleave``.
+        ``test_convert_mha_to_gqa_mean_pools_groups`` checks one group by hand.
+    """
+    # TODO — Problem (gqa), §1, 3 points. Steps:
+    #   1. ``rep = H // H_kv``; iterate over the items of ``state_dict``.
+    #   2. For names ending in ``attn.k_proj.weight`` or ``attn.v_proj.weight``: view the weight as ``(H_kv, rep, d_h, d_model)``, take ``mean(dim=1)``, reshape to ``(H_kv · d_h, d_model)``.
+    #   3. Clone every tensor (changed or not) into the output dict and return it.
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or convert or mha_variant or attention_mask"
     raise NotImplementedError
 
 
@@ -317,13 +447,55 @@ class MultiHeadLatentAttention(nn.Module):
         return LatentKVCache(batch, max_len, self.d_c, self.d_rope, device, dtype)
 
     def _latents(self, x: torch.Tensor, token_positions: torch.Tensor, cache):
-        """Project q; compute (and cache) the latent and the shared RoPE key."""
-        # TODO
+        """Project q; compute (and cache) the latent and the shared RoPE key.
+
+        Args:
+            x: ``(B, T, d_model)`` activations of the tokens being processed.
+            token_positions: ``(T,)`` absolute positions.
+            cache: ``None`` or a :class:`LatentKVCache`.
+        Returns:
+            ``(q_nope, q_rope, c, k_rope, k_pos)``: ``q_nope (B, H, T, d_h)``,
+            ``q_rope (B, H, T, d_rope)`` already rotated, ``c (B, S, d_c)`` normalised latents,
+            ``k_rope (B, 1, S, d_rope)`` the rotated shared key, ``k_pos (S,)`` key positions,
+            where ``S = T`` without a cache and the cached length with one.
+        Pitfalls:
+            Normalise ``c`` *before* caching and never rotate it: ``test_mla_rope_is_decoupled_and_shared``
+            moves the same tokens to other positions and requires the cached ``c`` to be unchanged.
+        """
+        # TODO — Problem (mla), §2, 4 points. Steps:
+        #   1. ``q = wq(x)`` split into ``H`` heads of ``d_h + d_rope``; split the last axis into ``q_nope`` (``d_h``) and ``q_rope`` (``d_rope``).
+        #   2. Apply ``self.rope`` to ``q_rope`` at ``token_positions``.
+        #   3. ``wdkv(x)`` split into ``c`` (``d_c``) and ``k_rope`` (``d_rope``); ``c = kv_norm(c)``.
+        #   4. Give ``k_rope`` a head axis of size 1 (``unsqueeze(-3)``) and apply ``self.rope`` at ``token_positions``.
+        #   5. With a cache: ``c, k_rope, k_pos = cache.update(c, k_rope, token_positions)``; otherwise ``k_pos = token_positions``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "mla"
         raise NotImplementedError
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None, cache=None,
                 absorb: bool | None = None) -> torch.Tensor:
-        # TODO
+        """MLA forward, either materialising per-head K/V (``absorb=False``) or attending over latents.
+
+        Args:
+            x: ``(B, T, d_model)`` activations.
+            token_positions: ``(T,)`` absolute positions, default ``arange(T)``.
+            cache: ``None`` or a :class:`LatentKVCache`.
+            absorb: ``None`` → ``self.absorb`` (training default ``False``; ``generate`` sets ``True``).
+        Returns:
+            ``(B, T, d_model)`` after ``wo``. Both paths agree to float precision.
+        Pitfalls:
+            Scale by ``sqrt(d_h + d_rope)`` (the full key width), not ``sqrt(d_h)``. The
+            absorbed path must equal the naive one to 1e-5 including one-token decode
+            through the cache (``test_mla_absorbed_equals_naive``).
+        """
+        # TODO — Problem (mla), §2, 4 points. Steps:
+        #   1. Resolve ``absorb``; default ``token_positions``; get ``q_nope, q_rope, c, k_rope, k_pos`` from :meth:`_latents`.
+        #   2. ``mask = attention_mask(token_positions, k_pos)``; ``scale = 1 / sqrt(d_h + d_rope)``.
+        #   3. Naive path: ``k_nope = wuk(c)`` and ``v = wuv(c)`` split into ``H`` heads of ``d_h``; ``k = cat([k_nope, k_rope expanded to H heads], -1)``; ``q = cat([q_nope, q_rope], -1)``; ``out = scaled_dot_product_attention(q, k, v, mask)``.
+        #   4. Absorbed path: view ``wuk.weight`` and ``wuv.weight`` as ``(H, d_h, d_c)``; ``q_abs = einsum(q_nope, W_uk) → (B, H, T, d_c)``.
+        #   5. ``scores = q_abs · c + q_rope · k_rope`` (einsum over the latent / rope axes, result ``(B, H, T, S)``), times ``scale``, ``masked_fill(~mask, -inf)``, softmax over ``S``.
+        #   6. ``o_c = p · c → (B, H, T, d_c)``; ``out = einsum(o_c, W_uv) → (B, H, T, d_h)``.
+        #   7. Merge heads and apply ``wo``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "mla"
         raise NotImplementedError
 
 
@@ -347,25 +519,56 @@ def delta_rule_sequential(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, log
     state ``S ∈ R^{d_k × d_v}`` follows (Gated DeltaNet eq. 6, Schlag et al. 2021 for β, Yang et al.
     2024 for α):
 
-        S_t = α_t S_{t-1} (I − β_t k_t k_tᵀ) + β_t k_t v_tᵀ         written as
+        S_t = α_t (I − β_t k_t k_tᵀ) S_{t-1} + β_t k_t v_tᵀ         written as
         u_t = β_t (v_t − α_t S_{t-1}ᵀ k_t)        the *error* between the new value and what the (decayed) state already predicts for k_t
         S_t = α_t S_{t-1} + k_t u_tᵀ              a rank-1 write of that error
         o_t = S_tᵀ q_t                            read-out
 
     With β_t = 1 and α_t = 1 the write *replaces* the value stored under key k_t (an exact erase +
-    insert, unlike linear attention / Mamba-2 whose writes only ever add). Returns ``o (B, L, H, d_v)``
-    and the final state ``(B, H, d_k, d_v)``. O(L) steps of O(H·d_k·d_v): exactly one decode step each,
-    and why the state is O(1) in the sequence.
+    insert, unlike linear attention / Mamba-2 whose writes only ever add). O(L) steps of
+    O(H·d_k·d_v): exactly one decode step each, and why the state is O(1) in the sequence.
+
+    Args:
+        q, k: ``(B, L, H, d_k)``; ``k`` unit-norm, ``q`` unit-norm scaled by ``d_k^-0.5``.
+        v: ``(B, L, H, d_v)``.
+        log_alpha: ``(B, L, H)`` ≤ 0, the log of the forget gate ``α_t``.
+        beta: ``(B, L, H)`` in (0, 1), the write strength.
+        initial_state: ``(B, H, d_k, d_v)`` or ``None`` (zeros).
+    Returns:
+        ``(o, S)``: outputs ``(B, L, H, d_v)`` and the final state ``(B, H, d_k, d_v)``.
+    Pitfalls:
+        Clone the initial state: callers reuse it (``test_delta_chunked_continues_from_initial_state``).
     """
-    # TODO
+    # TODO — Problem (gdn), §4, 4 points. Steps:
+    #   1. Start from ``initial_state.clone()`` or zeros ``(B, H, d_k, d_v)``.
+    #   2. For ``t`` in ``range(L)``: ``o_t, S = delta_rule_step(q[:, t], k[:, t], v[:, t], log_alpha[:, t], beta[:, t], S)``.
+    #   3. Stack the outputs along axis 1 and return them with ``S``.
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "delta or l2norm or gdn"
     raise NotImplementedError
 
 
 def delta_rule_step(q_t: torch.Tensor, k_t: torch.Tensor, v_t: torch.Tensor, log_alpha_t: torch.Tensor,
                     beta_t: torch.Tensor, S: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """One decode step of the recurrence above: ``q_t, k_t (B, H, d_k)``, ``v_t (B, H, d_v)``,
-    ``log_alpha_t, beta_t (B, H)``, ``S (B, H, d_k, d_v)`` → ``(o_t (B, H, d_v), S_new)``."""
-    # TODO
+    """One decode step of the recurrence above (eq. 6 of Gated DeltaNet).
+
+    Args:
+        q_t, k_t: ``(B, H, d_k)`` for one token (``k_t`` unit-norm, ``q_t`` scaled).
+        v_t: ``(B, H, d_v)``.
+        log_alpha_t, beta_t: ``(B, H)`` gate (log) and write strength for this token.
+        S: ``(B, H, d_k, d_v)`` the state before this token.
+    Returns:
+        ``(o_t, S_new)``: ``(B, H, d_v)`` and the updated state ``(B, H, d_k, d_v)``.
+    Pitfalls:
+        Read out from the *updated* state. ``test_delta_rule_erases_and_replaces`` writes two
+        values under the same key with ``β = 1`` and expects only the second to remain.
+    """
+    # TODO — Problem (gdn), §4, 4 points. Steps:
+    #   1. ``a = exp(log_alpha_t)`` broadcast to ``(B, H, 1)``.
+    #   2. ``pred = a · Sᵀ k_t`` (einsum ``"b h k v, b h k -> b h v"``): what the decayed state predicts for this key.
+    #   3. ``u = beta_t · (v_t − pred)`` the error.
+    #   4. ``S_new = a · S + k_t ⊗ u`` (outer product via einsum ``"b h k, b h v -> b h k v"``).
+    #   5. ``o_t = S_newᵀ q_t`` and return ``(o_t, S_new)``.
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "delta or l2norm or gdn"
     raise NotImplementedError
 
 
@@ -387,17 +590,33 @@ def delta_rule_chunked(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, log_al
         u_t + Σ_{j<t} β_t e^{g_t − g_j} (k_t·k_j) u_j  =  β_t v_t − β_t e^{g_t} S_0ᵀ k_t
         (I + A) u = β⊙V − diag(β e^{g}) K S_0,   A[t, j] = β_t e^{g_t − g_j} (k_t·k_j) for j < t.
 
-    Steps: (1) build ``A`` (strictly lower, one ``C×C`` matmul per chunk); (2) solve the unit-triangular
-    system once for ``U = (I+A)^{-1} (β⊙V)`` and ``W = (I+A)^{-1} diag(β e^g) K`` (``fla`` calls these the
-    pseudo values and pseudo keys; ``torch.linalg.solve_triangular`` here, an explicit forward
-    substitution in the kernel); (3) sweep the chunks in order: ``u = U − W S_0``, output
-    ``O = (e^g ⊙ Q) S_0 + (M ⊙ Q Kᵀ) u`` with ``M[t, j] = e^{g_t − g_j}`` for ``j ≤ t``, state
-    ``S ← e^{g_C} S_0 + Kᵀ (e^{g_C − g} ⊙ u)``. All exponents are of non-positive numbers, so nothing
-    overflows. The sequence is padded to a multiple of ``chunk`` with ``β = 0`` (no write) and
-    ``log α = 0`` (no decay). Returns ``(o, final_state)`` equal to the sequential form within float
-    tolerance (``test_delta_chunked_equals_sequential``).
+    ``U = (I+A)^{-1} (β⊙V)`` and ``W = (I+A)^{-1} diag(β e^g) K`` are what ``fla`` calls the pseudo
+    values and pseudo keys. All exponents are of non-positive numbers, so nothing overflows.
+
+    Args:
+        q, k: ``(B, L, H, d_k)`` (``k`` unit-norm, ``q`` scaled by ``d_k^-0.5``).
+        v: ``(B, L, H, d_v)``.
+        log_alpha, beta: ``(B, L, H)``; ``log_alpha ≤ 0``, ``beta ∈ (0, 1)``.
+        chunk: ``C``, the chunk length (``fla`` uses 64; ``1`` recovers the sequential form).
+        initial_state: ``(B, H, d_k, d_v)`` or ``None``.
+    Returns:
+        ``(o, S)``: ``(B, L, H, d_v)`` and the final state, equal to :func:`delta_rule_sequential`
+        within float tolerance (``test_delta_chunked_equals_sequential`` tries C = 1, 5, 16, 64 on L = 37).
+    Pitfalls:
+        Mask before the ``exp``: above the diagonal ``g_t − g_j > 0`` can overflow to ``inf``
+        and ``exp'(inf) · 0 = NaN`` poisons the backward pass even though the forward value
+        is masked away. Padding must contribute neither writes nor decay, or the final state
+        of a length-37 sequence differs from the sequential form.
     """
-    # TODO
+    # TODO — Problem (gdn), §4, 4 points. Steps:
+    #   1. Pad the time axis to a multiple of ``C`` with zeros (so ``β = 0``: no write; ``log α = 0``: no decay), then reshape every tensor to chunks: ``q, k, v → (B, H, n, C, d)``, ``log_alpha, beta → (B, H, n, C)``.
+    #   2. ``g = cumsum(log_alpha, -1)`` per chunk; build the decay matrix ``M[t, j] = exp(g_t − g_j)`` for ``j ≤ t`` by masking the difference with ``-inf`` *before* the ``exp``; ``strict`` is ``M`` with a zero diagonal.
+    #   3. ``A = β[:, None] ⊙ strict ⊙ (K Kᵀ)`` per chunk (``(B, H, n, C, C)``); ``I_plus_A = A + I``.
+    #   4. Solve the unit lower-triangular system once for both right-hand sides: ``rhs = cat([β⊙V, (β e^g)⊙K], -1)``, ``sol = solve_triangular(I_plus_A, rhs, upper=False, unitriangular=True)``; split into ``U`` (first ``d_v`` columns) and ``W``.
+    #   5. ``qk = (Q Kᵀ) ⊙ M`` per chunk; start ``S`` from ``initial_state`` or zeros.
+    #   6. Sweep chunks ``i = 0 … n-1``: ``u = U_i − W_i S``; ``o_i = (Q_i ⊙ e^{g_i}) S + qk_i u``; ``S = e^{g_i[-1]} S + K_iᵀ (e^{g_i[-1] − g_i} ⊙ u)``.
+    #   7. Stack the chunk outputs, reshape to ``(B, L_padded, H, d_v)``, drop the padding and return ``(o[:, :L], S)``.
+    # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "delta or l2norm or gdn"
     raise NotImplementedError
 
 
@@ -454,7 +673,33 @@ class GatedDeltaNetLayer(nn.Module):
         return out.transpose(1, 2)
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None, cache=None) -> torch.Tensor:
-        # TODO
+        """The Gated DeltaNet block: projections, conv, gates, the delta rule, gated norm, output.
+
+        Args:
+            x: ``(B, L, d_model)``.
+            token_positions: unused (the layer has no positional encoding; kept for the shared
+                mixer interface).
+            cache: ``None`` (training: chunked form from a zero state), or a
+                :class:`RecurrentState`; with a cache ``L > 1`` is a prefill (chunked form from
+                ``cache.S``) and ``L == 1`` a decode step (:func:`delta_rule_step`). The cache's
+                ``S`` and ``conv_state`` are updated in place.
+        Returns:
+            ``(B, L, d_model)``.
+        Pitfalls:
+            ``_conv`` must run on the concatenated ``[q, k, v]`` so that the cached conv state
+            has ``2·key_dim + value_dim`` channels. ``test_gdn_layer_cached_decode_matches_parallel_and_state_is_constant``
+            prefills 7 and decodes 13 tokens and requires equality with the parallel forward and
+            a byte count that never changes.
+        """
+        # TODO — Problem (gdn), §4, 4 points. Steps:
+        #   1. ``in_proj_qkvz(x)`` split into ``q, k`` (``key_dim`` each) and ``v, z`` (``value_dim`` each).
+        #   2. ``qkv = silu(self._conv(cat([q, k, v], -1), cache))``, then split again.
+        #   3. ``b, a = in_proj_ba(x)`` split in halves; ``beta = sigmoid(b)``; ``log_alpha = −exp(A_log) · softplus(a + dt_bias)``.
+        #   4. View ``q, k`` as ``(B, L, H_k, d)``, ``l2norm`` them, ``repeat_interleave`` ``H_v // H_k`` times along the head axis; scale ``q`` by ``d^-0.5``; view ``v`` as ``(B, L, H_v, d)``.
+        #   5. No cache → ``delta_rule_chunked(q, k, v, log_alpha, beta, self.chunk)``; cache and ``L == 1`` → ``delta_rule_step`` on the ``[:, 0]`` slices with ``cache.S``, storing the new state back; cache and ``L > 1`` → chunked form with ``initial_state=cache.S``, storing the final state back.
+        #   6. ``o = self.norm(o) * silu(z.view(B, L, H_v, d))`` (per-head RMSNorm gated by ``z``).
+        #   7. Reshape to ``(B, L, value_dim)`` and apply ``out_proj``.
+        # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "delta or l2norm or gdn"
         raise NotImplementedError
 
 

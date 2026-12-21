@@ -57,21 +57,56 @@ Wording rules:
 - Base-model checkpoints (`checkpoints/tinystories/*.pt`) are referenced as
   `data/base/ckpt/tinystories.pt` via `ckpt_path("base", "tinystories.pt")`.
 
-## Required structure of a handout
+## Required structure of a handout (v2, CS336-grade; Module 13 is the model)
+
+The handout is the course text for the module, not a README. Yardstick: the CS336
+assignment PDFs (40+ pages, numbered equations, a Problem box with explicit *Deliverables*
+for every graded item, written questions beside the coding ones, a reference list).
 
 1. Title, banner, pitch (what you build, why a researcher should care, time estimate).
-2. "What you build" / overview with a figure or table where helpful.
-3. "Files" block listing skeleton / reference / train / play / tests / results.
-4. "How to work" (tests + `<TRACK>_IMPL=skeleton|reference` + the `-k` convention).
-5. Numbered sections §1…§n, each: short theory, Problem box, Notice paragraph.
-6. "Training" (commands, GPU-hours, what the curve should look like).
-7. "Try it" (play commands, pasted real output, images/GIFs under `modules/NN_<track>/samples/` or `results/`).
-8. Appendices, in this order: A "How this maps to the real system": a table with one row per
-   component (data, encoder/tokenizer, architecture pieces, objective, recipe, inference,
-   evaluation) classified SAME / SIMPLIFIED (what the real one is) / OMITTED (why), naming the
-   production systems (e.g. vLLM, Qwen2.5-VL, LLaDA, SD3, Wan 2.1, Moshi, DeepSeek-V3) and
-   where in their code or paper the component lives; then optional "extensions" / "what is
-   left out"; scoring as the last appendix.
+2. **Contents** (linked list of sections and appendices).
+3. **What you will learn**: 3–6 bullets, each a capability the tests or written problems check.
+4. **Budget table**: one row per section with points, estimated hours, and compute.
+5. "Files" block listing skeleton / reference / train / play / tests / results.
+6. "How to work" (tests + `<TRACK>_IMPL=skeleton|reference` + the `-k` convention).
+7. Numbered sections §1…§n, each with:
+   - **Background**: the mechanism, with its math as LaTeX display equations numbered
+     `\tag{n}` continuously through the handout (`$$ ... \tag{3} $$`; GitHub and the PDF
+     both render it), notation introduced at first use, citations as `[n]`.
+   - **A figure** whenever shapes or data flow are involved (PNG under `samples/` or
+     `results/`, produced by a script in the module folder, with a caption "Figure k: …").
+   - **Spec**: the interface the student implements (class / function signatures with
+     parameter meanings and tensor shapes), matching the skeleton docstrings.
+   - **Problem box** in CS336 form, every part with a Deliverable:
+
+         > **Problem (name): Title (N points)**
+         >
+         > (a) Implement `X.forward` and `Y`. **Deliverable:** code in
+         > `nano_everything/<track>/skeleton.py` passing `<TRACK>_IMPL=skeleton pytest ... -k "..."`;
+         > the test `test_...` is exact (bit-for-bit) / to 1e-5.
+         >
+         > (b) Written: compute / derive / explain … **Deliverable:** a one-to-two
+         > sentence response / a table with one row per … / a derivation of ≤ 10 lines.
+
+   - **Notice**: the researcher's takeaway (unchanged from v1).
+8. **Written problems** are required: at least one *accounting* problem per module (parameters,
+   FLOPs, cache bytes, latency or throughput at a named real system's shapes) and one *why*
+   derivation. Points for written parts count toward the section's total. Answers go in an
+   appendix inside `<details><summary>Answer</summary> … </details>` blocks.
+9. "Experiments" / "Training" (commands, GPU-hours, what the curve should look like,
+   results table from the reference runs, one paragraph of reading per finding).
+10. "Try it" (play commands, pasted real output, images/GIFs under `modules/NN_<track>/samples/` or `results/`).
+11. Appendices, in this order: A "How this maps to the real system": a table with one row per
+    component (data, encoder/tokenizer, architecture pieces, objective, recipe, inference,
+    evaluation) classified SAME / SIMPLIFIED (what the real one is) / OMITTED (why), naming the
+    production systems (e.g. vLLM, Qwen2.5-VL, LLaDA, SD3, Wan 2.1, Moshi, DeepSeek-V3) and
+    where in their code or paper the component lives; B "extensions" / "what is left out";
+    C scoring (coding and written points per section); D answers to the written problems;
+    then **References**, numbered to match the `[n]` citations (authors, title, venue or
+    arXiv id, year, link).
+12. A PDF of every handout is built by `python scripts/build_pdfs.py` (pandoc + tectonic; GIFs
+    become their first frame) and attached to the checkpoint release; the Markdown stays the
+    source of truth.
 
 ## Fidelity rule
 
@@ -84,8 +119,28 @@ may silently differ from the real design.
 
 ## Code
 
-- Reference/skeleton split unchanged; skeletons regenerated by `scripts/make_<track>_skeleton.py`
-  (or the engine's inline script) after any reference edit.
+- Reference/skeleton split unchanged; skeletons regenerated by `modules/NN_<track>/make_skeleton.py`
+  (or the engine's inline script) after any reference edit. Generators use
+  `scripts/skeleton_tools.py` and declare the handout's problems (`Problem(name, section,
+  points, k_filter, functions)`), so every stub knows which problem grades it.
+- **Every stripped function carries a full docstring in the reference** with this layout:
+  one-line summary; the mechanism in words or math; `Args:` (one line per argument with
+  its shape, e.g. ``x: ``(B, T, d_model)`` activations``); `Returns:` (shape and meaning);
+  `Steps:` (3–8 numbered, one-line, concrete operations in the order the reference does
+  them); optional `Pitfalls:` (dtype, masking, off-by-one, convention traps the tests
+  catch); the closing `"""` on its own line. The generator moves `Steps:` into the stub's
+  `# TODO` block and leaves the rest as the spec, so the skeleton reads
+
+      def forward(self, x, token_positions=None, cache=None):
+          """<summary> ... Args ... Returns ... Pitfalls ..."""
+          # TODO — Problem (gqa), §1, 3 points. Steps:
+          #   1. Default ``token_positions`` to ``arange(T)``.
+          #   ...
+          # Grader: ATTN_IMPL=skeleton python -m pytest modules/13_attn/test_attn.py -k "gqa or ..."
+          raise NotImplementedError
+
+- Kept helpers (constructors, caches, config) have docstrings too; a student should be able
+  to implement the module from the skeleton plus the handout without opening the reference.
 - `ruff check` clean; tests pass with the reference and fail with the skeleton.
 - Every `play` entry point: `python -m nano_everything.<track>_play ...` or a `play` subcommand of
   `<track>_train.py`; must run on CPU for a quick demo when feasible and must print

@@ -285,8 +285,9 @@ python -m nano_everything.core.train \
 ## How grading works
 
 ```
-modules/NN_<track>/README.md           the handout
-nano_everything/<track>/skeleton.py    what you implement; docstrings are the spec
+modules/NN_<track>/README.md           the handout (numbered equations, Problem boxes with Deliverables, written problems with answers)
+modules/NN_<track>/handout.pdf         the same handout typeset (python scripts/build_pdfs.py)
+nano_everything/<track>/skeleton.py    what you implement; each stub has a spec docstring and a step-by-step TODO
 nano_everything/<track>/reference.py   full solution; peek after a section passes
 nano_everything/<track>/train.py       training / eval CLI; `play` lives here or in <track>/play.py
 modules/NN_<track>/test_<track>.py     the grader, one `-k` filter per section
