@@ -112,7 +112,7 @@ class BidirectionalAttention(M.MultiHeadSelfAttention):
     Spec: identical projections, head split, RoPE on q/k, SDPA with ``mask=None`` (every
     position attends to every position), merge heads, output projection. Weight names
     match the AR model so AR checkpoints can initialise a diffusion model if you want to
-    try that (LLaDA-style "adaptation" starts from an AR model).
+    try that (DiffuLLaMA and Dream adapt AR checkpoints this way; LLaDA trains from scratch).
     """
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor | None = None) -> torch.Tensor:
@@ -159,7 +159,7 @@ class MaskedDiffusionLM(nn.Module):
       * ``num_layers`` × ``modules.TransformerBlock`` with ``attn`` swapped for
         :class:`BidirectionalAttention`; shared RoPE; ``ln_final``; ``lm_head``.
       * No time/mask-ratio embedding: the fraction of ``[MASK]`` tokens in the input
-        already tells the model where it is in the process (LLaDA, Appendix B.1).
+        already tells the model where it is in the process (LLaDA, Appendix A.1).
       * ``forward(x_t) -> (B, T, vocab_size)`` logits at **every** position; the loss
         picks the masked ones.
     """
@@ -333,7 +333,7 @@ def denoise(model: MaskedDiffusionLM, x: torch.Tensor, steps: int, *,
             trajectory: list[torch.Tensor] | None = None) -> torch.Tensor:
     """The reverse process: fill every ``mask_id`` position of ``x`` in ``steps`` denoising steps per block.
 
-    LLaDA's sampler (Algorithm 4) with semi-autoregressive blocks, handout §4. Blocks are
+    LLaDA's sampler (Algorithm 5) with semi-autoregressive blocks, handout §4. Blocks are
     consecutive chunks of the *masked columns in left-to-right order*, not of raw
     positions: with a ``P``-token prompt and ``block_length = 4`` the first block is
     positions ``P .. P+3``, and with several holes one block can span two holes. Within a
@@ -538,8 +538,9 @@ def infill_auto(model: MaskedDiffusionLM, pieces: list[torch.Tensor], steps: int
     punctuation and a fresh clause. Holes are resolved left to right. For the current
     hole every ``L`` in ``hole_lengths`` is tried: ``L`` masks are inserted (later holes
     provisionally get the median candidate length so the right context stays in place),
-    the **greedy** fill plus ``n_candidates`` sampled fills are produced in one batch from
-    a generator seeded with ``seed``, every fill is scored with :func:`window_nll_bound`
+    the **greedy** fill and then ``n_candidates`` sampled fills (one batch) are produced,
+    each :func:`infill` call from a fresh generator seeded with ``seed``, every fill is
+    scored with :func:`window_nll_bound`
     in **total** nats, and the lowest non-degenerate one wins. Degenerate = the fill's
     first token repeats the token before the hole, its last token repeats the token after
     it, or the optional ``reject(fill_ids, left_ids, right_ids)`` returns True; if every
@@ -627,7 +628,7 @@ def estimate_nll_bound(model: MaskedDiffusionLM, x0: torch.Tensor, num_mc: int =
                        low_discrepancy: bool = True, scheme: str = "bernoulli") -> torch.Tensor:
     """Monte-Carlo estimate of the per-token NLL upper bound of ``x0``, optionally conditional on a prompt.
 
-    Two estimators of the *same* bound (handout eqs. 4 and 9). ``scheme="bernoulli"`` is
+    Two estimators of the *same* bound (handout eqs. 4 and 11). ``scheme="bernoulli"`` is
     the §3 training estimator: per round draw ``t``, mask every scored position
     independently with probability ``t``, accumulate ``Σ_masked −log p_θ(x0_i | x_t) / t``.
     ``scheme="fixed_count"`` is LLaDA's evaluator (``get_log_likelihood.py``): with ``n``

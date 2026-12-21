@@ -110,9 +110,9 @@ order: §1–§7 (the engine), §9 (why decode is memory-bound), §13 (the kerne
 engine actually runs), §14 (why speculative decoding is legitimate for sampled
 rollouts). Sections marked *optional* (§8, §10, §11, §12) are each one idea you can
 absorb from the text and a source file; the reference implementation and tests are
-there if you want them. Appendix A maps every piece onto vLLM v1 and SGLang and marks
-the two places where this module deliberately diverges from them; Appendix B lists what
-is left out entirely.
+there if you want them. Appendix A maps every piece onto vLLM v1 and SGLang, names what
+was simplified and what the real systems do instead; Appendix B lists what is left out
+entirely.
 
 **What you will not build.** A production sampler, structured output, multi-node,
 disaggregated prefill/decode, pipeline or expert parallelism, or an HTTP server. Those
@@ -190,7 +190,7 @@ comes from this table and the module's own code.
 |---|---|---|---|---|---|---|
 | Llama-3-8B [11] | 32 | 32 | 8 | 128 | 8.03 B | model card |
 | Llama-3-70B [11] | 80 | 64 | 8 | 128 | 70.6 B | model card |
-| test model (`test_engine.py`) | 2 | 4 | 4 | 8 | 0.1 M | `_make_model` |
+| test model (`test_engine.py`) | 2 | 4 | 4 | 8 | 0.03 M | `_make_model` |
 
 An H100 SXM moves $\mathcal{B} = 3.35$ TB/s and computes $\Phi = 989$ TFLOP/s in dense bf16,
 with 80 GB of HBM; we use decimal GB ($10^9$ bytes) for memory and bandwidth and binary KiB /
@@ -534,10 +534,10 @@ but its K/V are not in the pool yet. Every bug in §5 and §7 is a violation of 
 **Background.** Admission is greedy, so a batch can run out of blocks mid-generation.
 The engine must not crash and must not change any output. vLLM picks a victim (the most
 recently admitted running sequence, lowest priority), frees its blocks, and either swaps
-them to CPU or simply drops them and **recomputes** later. vLLM v0 offered both; v1 [36]
-dropped swapping and recomputes, full stop: prefill is cheap relative to the memory it
-frees, and with prefix caching (§6) the victim often gets most of its blocks back on
-readmission anyway.
+them to CPU or simply drops them and **recomputes** later. vLLM v0 offered both; the v1
+rewrite [36] kept only recompute (its scheduler has no swap path): prefill is cheap relative
+to the memory it frees, and with prefix caching (§6) the victim often gets most of its blocks
+back on readmission anyway.
 
 **Spec.** In `schedule`, step 1, when `can_append_slots` is false, `_preempt(running[-1])`
 and retry; if the victim was the current sequence, skip it this step. `_preempt(seq)`:
@@ -682,8 +682,9 @@ the pool and the block table may have grown. The cursor design from §1 and `tri
 **Spec.** `NgramProposer(n, k).propose(token_ids)`: most recent earlier occurrence of the
 last $n$ tokens; return the up-to-$k$ tokens that followed, or `[]`.
 
-In `schedule`, step 1, for a sequence in decode (`is_decode`) with greedy sampling and a
-proposer: propose, cap so the drafts plus one bonus token fit in both the RoPE table and
+In `schedule`, step 1, for a sequence in decode (`is_decode`) with a proposer (verification
+is greedy in this section; §14 adds the sampled case): propose, cap so the drafts plus one
+bonus token fit in both the RoPE table and
 `max_new_tokens` (`room = min(max_model_len - 1 - num_tokens, max_new_tokens - 1 -
 len(output_ids))`), append drafts to `token_ids`, set `num_draft_tokens`, schedule
 $n = 1 + \text{drafts}$. **Budget rule:** those $1 + \text{drafts}$ tokens count against
@@ -813,9 +814,10 @@ hardware ridge. Figure 3 plots eq. 12 at Llama-3-8B shapes; the written part com
 295$ FLOP/B). At batch 1 a step is 1.1 FLOP per byte, 270× below the ridge. Growing the batch
 amortises the weights, but every extra sequence brings its own cache, so the intensity
 saturates at $F_\text{tok} / (T\, b_\text{tok})$: 34 FLOP/B at 4k context in bf16, 8 at 32k.
-Halving the cache bytes (FP8 KV, §11) doubles the asymptote; so do GQA and MLA (Module 13).*
+Halving the cache bytes (FP8 KV, §11) doubles the asymptote; so do GQA and MLA (Module 13,
+`modules/13_attn/README.md`).*
 
-**Spec.** `_paged_decode_attn_kernel`: one Triton program per `(sequence, head)`. Load
+**Spec.** `_paged_decode_attn_kernel`: one Triton [18] program per `(sequence, head)`. Load
 the query `(D,)`; loop over the sequence's blocks; for each, load the `(BLOCK_SIZE, D)`
 K and V tiles via the block table, compute scores, mask rows past `context_len` with
 `-inf`, apply eq. 11, finish with `acc / l`.
@@ -833,8 +835,9 @@ K and V tiles via the block table, compute scores, mask rows past `context_len` 
 > every interesting place: 1, a block boundary, mid-block, one short of a boundary;
 > `test_engine_triton_backend_matches_uncached` is exact through the whole engine.
 >
-> (b) *Written: why decode at batch 1 is bandwidth-bound* (2 points). Llama-3-8B, bf16
-> weights and cache, context $T = 4096$, one H100 ($\Phi = 989$ TFLOP/s, $\mathcal{B} = 3.35$
+> (b) *Written: why decode at batch 1 is bandwidth-bound* (2 points). Llama-3-8B ($L = 32$,
+> $H = 32$, $H_{kv} = 8$, $d_h = 128$, $N_p = 8.03 \times 10^9$), bf16 weights and cache
+> ($s = 2$), context $T = 4096$, one H100 ($\Phi = 989$ TFLOP/s, $\mathcal{B} = 3.35$
 > TB/s). Using eqs. 1 and 12 compute, for one decode step at $N = 1$: the FLOPs, the bytes
 > moved (weights plus this sequence's cache), the time each would take alone, their ratio, and
 > the arithmetic intensity against the ridge. Then give the asymptote of $I(N)$ at this
@@ -849,7 +852,7 @@ when the batch is small; Flash-Decoding [8] splits the context across programs a
 reduces), but the structure is identical. §13 lifts this kernel to many queries. And read
 Figure 3 once more: at long context no batch size reaches the ridge, so the only levers on
 decode throughput are cache bytes per token (GQA, MLA, FP8, sliding windows) and the
-weight bytes (quantisation, Module 16), never FLOPs.
+weight bytes (quantisation, Module 16, `modules/16_quant/README.md`), never FLOPs.
 
 ---
 
@@ -872,8 +875,8 @@ lengths without a fixed-shape contract. Full-step capture is opt-in there
 (`cudagraph_mode=FULL`). It works in this module because §9's kernel reads
 `block_tables` and `context_lens` from static buffers of fixed shape, which is exactly
 the contract the full mode has to enforce. The idea (fixed addresses, fixed shapes,
-replay) is the same; the boundary of what is graphed is the divergence, and Appendix A
-records it.
+replay) is the same; only the boundary of what is graphed differs, and Appendix A records
+that as SIMPLIFIED.
 
 **Spec.** `ModelRunner.capture_graphs()`: for each batch size in
 `cfg.cuda_graph_batch_sizes` allocate static `tokens, positions, slot_mapping (N,)`,
@@ -923,8 +926,8 @@ a fresh scale at write time, the online scheme LMDeploy [34] uses for its quanti
 cache and a common research setting (KIVI [28], KVQuant [29]), not the serving default. The
 trade-off: no calibration pass and a scale that is exact for each token, against an extra
 fp32 scale per (token, head) next to every K/V tile in the kernel, the last term of eq. 13,
-plus a `(L, num_slots, H)` scale tensor in the pool. Appendix A marks this as the module's
-second divergence.
+plus a `(L, num_slots, H)` scale tensor in the pool. Appendix A marks this as SIMPLIFIED
+and names the calibrated per-tensor scheme as what the serving engines do.
 
 **Spec.** `KVPool(..., kv_dtype=torch.float8_e4m3fn)` allocates `k, v` in fp8 and
 `k_scale, v_scale: (L, num_slots, H)` in fp32. `_quantize(x)`: per `(token, head)`
@@ -944,7 +947,8 @@ works unchanged.
 > per token than fp32; `test_fp8_engine_is_close_to_fp32` bounds the total-variation distance
 > between next-token distributions by 0.1.
 >
-> (b) *Written: the cost of per-token scales* (1 point). At Llama-3-8B shapes, use eq. 13 to
+> (b) *Written: the cost of per-token scales* (1 point). At Llama-3-8B shapes ($L = 32$,
+> $H_{kv} = 8$, $d_h = 128$), use eq. 13 to
 > compute the cache bytes per token with per-(token, head) fp32 scales, the compression ratio
 > against bf16 (eq. 1), and the ratio a per-tensor static scale achieves. How does the scale
 > overhead change for a model with $d_h = 64$? **Deliverable:** the three numbers and one
@@ -1003,7 +1007,8 @@ is called after `output_proj` and after the FFN when `cfg.tp_group` is set; the
 > (b) *Written: the all-reduce tax* (1 point). Llama-3-70B ($L = 80$, $N_p = 70.6 \times 10^9$,
 > bf16 weights) at TP $= 8$ over NVLink with $t_\text{ar} = 10$ µs per all-reduce. Using eq. 14,
 > compute the communication time per decode step, the per-rank weight-read time at batch 1
-> on H100s (ignore the cache), and the share of the step spent communicating. Repeat the
+> on H100s ($\mathcal{B} = 3.35$ TB/s; ignore the cache), and the share of the step spent
+> communicating. Repeat the
 > share for TP $= 4$. **Deliverable:** the four numbers and one sentence on how to choose TP for
 > rollout generation.
 
@@ -1233,9 +1238,9 @@ check. Selection criterion, pass rate and every rejected candidate are in `sampl
 The real systems are vLLM v1 [1, 36] and SGLang [3]. Every row names what this module does,
 what they do, where it lives in their code (paths are indicative of recent versions; names
 drift), and a verdict: **SAME** means the mechanism matches up to scale; **SIMPLIFIED**
-means the same mechanism with a real-system detail dropped; **DIVERGENT** means a
-different mechanism from the one the real system defaults to, called out at the point of
-use; **OMITTED** means a load-bearing component with no counterpart here.
+means a real-system detail was dropped or a simpler variant was built, with what the real
+system does stated in the row and at the point of use; **OMITTED** means a load-bearing
+component with no counterpart here.
 
 | Component | This module | vLLM v1 | SGLang | Verdict |
 |---|---|---|---|---|
@@ -1253,8 +1258,8 @@ use; **OMITTED** means a load-bearing component with no counterpart here.
 | §7 speculative decoding | `NgramProposer(n=2, k=4)` drafts appended to `token_ids`, greedy verify, `trim` rollback | `v1/spec_decode/ngram_proposer.py`; EAGLE and Medusa proposers also available | `speculative/` (EAGLE) | SIMPLIFIED (n-gram only; §7 says so, draft heads are in Appendix B) |
 | §8 radix cache | Token-level trie, LRU leaves, `lock_ref` | Not used | `mem_cache/radix_cache.py` (RadixAttention) | SAME (standalone here; the engine keeps the hash table) |
 | §9 decode kernel | Triton paged-attention, one program per (sequence, head), online softmax | FlashAttention / FlashInfer [32] / Triton backends under `v1/attention/backends/`; `attention/ops/paged_attn.py` | FlashInfer, `triton_ops/` | SIMPLIFIED (no split-KV; same block-table indexing) |
-| §10 CUDA graphs | Full-step capture per batch size in `cuda_graph_batch_sizes = (1, 2, 4, 8)`, attention included | **Piecewise** by default: `torch.compile` graphs everything between attention calls, attention runs eagerly; full-step capture is opt-in (`cudagraph_mode=FULL`) (`v1/worker/gpu_model_runner.py`) | `model_executor/cuda_graph_runner.py` captures the decode step | DIVERGENT (presentation: ours is the v0 / SGLang picture; §10 says so) |
-| §11 FP8 KV cache | `_quantize`: per-token, per-head dynamic `amax / 448`, scales stored per slot | `--kv-cache-dtype fp8` with a **per-tensor static** `k_scale` / `v_scale` per layer (`attention/layer.py`), calibrated offline or 1.0 | `--kv-cache-dtype fp8_e4m3`, same per-tensor scales | DIVERGENT (ours is LMDeploy-style online scaling; §11 states the trade-off) |
+| §10 CUDA graphs | Full-step capture per batch size in `cuda_graph_batch_sizes = (1, 2, 4, 8)`, attention included | **Piecewise** by default: `torch.compile` graphs everything between attention calls, attention runs eagerly; full-step capture is opt-in (`cudagraph_mode=FULL`) (`v1/worker/gpu_model_runner.py`) | `model_executor/cuda_graph_runner.py` captures the decode step | SIMPLIFIED (full-step capture, the v0 / SGLang picture, where vLLM v1 defaults to piecewise graphs around eager attention; §10 says so) |
+| §11 FP8 KV cache | `_quantize`: per-token, per-head dynamic `amax / 448`, scales stored per slot | `--kv-cache-dtype fp8` with a **per-tensor static** `k_scale` / `v_scale` per layer (`attention/layer.py`), calibrated offline or 1.0 | `--kv-cache-dtype fp8_e4m3`, same per-tensor scales | SIMPLIFIED (no calibration pass: dynamic per-(token, head) scales, LMDeploy-style, where the serving engines use one static per-tensor scale per layer; §11 states the trade-off) |
 | §12 tensor parallel | `shard_model_for_tp`: Megatron column/row split of attention and FFN, two all-reduces per layer; embeddings and `lm_head` replicated | `model_executor/layers/linear.py` (`ColumnParallelLinear`, `RowParallelLinear`), vocab sharded too (`VocabParallelEmbedding`) | `layers/linear.py`, same | SIMPLIFIED (Megatron-LM TP; vocabulary not sharded here) |
 | §13 prefill kernel | Triton FlashAttention over paged KV, one program per (sequence, query tile, head) | FlashAttention / FlashInfer backends under `v1/attention/backends/` | FlashInfer, `triton_ops/` | SIMPLIFIED (the `flash-attention` repo and Triton tutorial `06-fused-attention.py` are the full versions) |
 | §14 rejection sampling | `rejection_sample_verify` on the filtered target distribution, `DraftModelProposer` | `v1/sample/rejection_sampler.py`, `v1/spec_decode/` | `speculative/eagle_worker.py` | SAME (Leviathan 2023, Chen 2023) |
@@ -1301,7 +1306,7 @@ Extensions worth doing:
 - **Batch-invariant numerics**: make the engine's logits identical regardless of batch
   composition (fixed reduction order), then measure trainer/inference logprob mismatch
   with and without it.
-- **Close the two divergences of Appendix A.** (i) Pool sizing as vLLM does it, eq. 4: a
+- **Close two of Appendix A's gaps.** (i) Pool sizing as vLLM does it, eq. 4: a
   `profile_num_blocks()` that runs one forward at `max_num_seqs × max_tokens_per_step`,
   reads `torch.cuda.mem_get_info`, and sizes the pool from the remainder times a
   `gpu_memory_utilization`. (ii) A `scale_mode="per_tensor"` branch in `KVPool` that
@@ -1328,14 +1333,15 @@ What is left out, and the one paragraph you need on each:
   (8× less KV in Llama 3); MLA [25] caches a low-rank latent instead of K and V;
   sliding-window layers [26] need only `window` slots and a ring-buffer block table. The
   engine changes are small once §2 is understood; the decisions are made at pretraining time
-  and Module 13 trains all of them.
+  and Module 13 (`modules/13_attn/README.md`) trains all of them.
 - **Pipeline and expert parallelism.** Pipeline splits layers across GPUs and needs
   micro-batching to keep stages busy during decode [44]; expert parallelism places MoE
-  experts on different GPUs with an all-to-all per layer (Module 9). Both matter past one node.
-- **Async scheduling and the process architecture.** vLLM v1 [36] can run the scheduler one
-  step ahead of the GPU (`--async-scheduling`, opt-in) so Python overhead overlaps
-  execution, and splits API server, scheduler and workers into processes connected by
-  ZeroMQ. `torch.compile` fuses the non-attention parts of the forward. These are what
+  experts on different GPUs with an all-to-all per layer (Module 9, `modules/09_moe/README.md`).
+  Both matter past one node.
+- **Async scheduling and the process architecture.** vLLM v1 [36] splits API server,
+  scheduler and workers into processes connected by ZeroMQ so CPU work overlaps the GPU,
+  and later versions can run the scheduler one step ahead of the model
+  (`--async-scheduling`, opt-in) so Python overhead overlaps execution. `torch.compile` fuses the non-attention parts of the forward. These are what
   separate a research engine from a production one, and none of them changes a single
   output token.
 - **Offloading and heterogeneous serving** (FlexGen [42], DeepSpeed-Inference [41]): running
@@ -1429,7 +1435,7 @@ Eq. 10 with $k = 4$: at $\alpha = 0.7$, $\mathbb{E}[\tau] = (1 - 0.7^5) / 0.3 = 
 0.3 = 2.8$ tokens per step; at $\alpha = 0.3$, $(1 - 0.3^5) / 0.7 = (1 - 0.0024) / 0.7 = 1.4$.
 A verify step costing 1.1 decode steps gives speedups of $2.77 / 1.1 = 2.5\times$ and
 $1.43 / 1.1 = 1.3\times$. Speculation stops paying when $\mathbb{E}[\tau] < 1.1$, i.e.
-$1 + \alpha + \alpha^2 + \alpha^3 + \alpha^4 < 1.1$, which happens below $\alpha \approx 0.09$:
+$1 + \alpha + \alpha^2 + \alpha^3 + \alpha^4 < 1.1$, which happens below $\alpha \approx 0.091$:
 only a draft that is almost never right loses, and the loss is bounded by the 10 % verify
 overhead, while the upside at high acceptance approaches $k + 1 = 5$. This asymmetry is why
 engines turn n-gram speculation on by default for structured workloads.
@@ -1461,7 +1467,7 @@ compute-bound, because every added sequence brings 0.54 GB of cache reads along 
 GFLOP. At $T = 512$ the asymptote is 243 FLOP/B, still under the ridge; only shorter contexts,
 a smaller cache per token (GQA already gave 4× here; FP8 doubles the asymptote to 68 before scale bytes, 66 with them, Figure 3)
 or a smaller $T$ can get decode to the compute roof, which is the quantitative reason the
-field's attention variants (Module 13) are all cache-size variants.
+field's attention variants (Module 13, `modules/13_attn/README.md`) are all cache-size variants.
 
 </details>
 
@@ -1534,7 +1540,7 @@ $p(y) + 0 = p(y)$. The output is again exactly $p$, which is what
 12. T. Cai, Y. Li, Z. Geng, H. Peng, J. D. Lee, D. Chen, T. Dao. *Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads.* ICML 2024. https://arxiv.org/abs/2401.10774
 13. Y. Li, F. Wei, C. Zhang, H. Zhang. *EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty.* ICML 2024. https://arxiv.org/abs/2401.15077
 14. Y. Li, F. Wei, C. Zhang, H. Zhang. *EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees.* EMNLP 2024. https://arxiv.org/abs/2406.16858
-15. X. Miao, G. Oliaro, Z. Zhang, X. Cheng, Z. Wang, Z. Zhang, R. Y. Y. Wong, A. Zhu, L. Yang, X. Shi, C. Shi, Z. Chen, D. Arfeen, R. Abhyankar, Z. Jia. *SpecInfer: Accelerating Large Language Model Serving with Tree-based Speculative Inference and Verification.* ASPLOS 2024. https://arxiv.org/abs/2305.09781
+15. X. Miao, G. Oliaro, Z. Zhang, X. Cheng, Z. Wang, Z. Zhang, R. Y. Y. Wong, A. Zhu, L. Yang, X. Shi, C. Shi, Z. Chen, D. Arfeen, R. Abhyankar, Z. Jia. *SpecInfer: Accelerating Generative Large Language Model Serving with Tree-based Speculative Inference and Verification.* ASPLOS 2024. https://arxiv.org/abs/2305.09781
 16. P. Micikevicius, D. Stosic, N. Burgess, M. Cornea, P. Dubey, R. Grisenthwaite, S. Ha, A. Heinecke, P. Judd, J. Kamalu, N. Mellempudi, S. Oberman, M. Shoeybi, M. Siu, H. Wu. *FP8 Formats for Deep Learning.* arXiv:2209.05433, 2022. https://arxiv.org/abs/2209.05433
 17. S. Williams, A. Waterman, D. Patterson. *Roofline: An Insightful Visual Performance Model for Multicore Architectures.* Communications of the ACM 52(4), 2009. https://doi.org/10.1145/1498765.1498785
 18. P. Tillet, H. T. Kung, D. Cox. *Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations.* MAPL 2019. https://doi.org/10.1145/3315508.3329973
@@ -1555,12 +1561,12 @@ $p(y) + 0 = p(y)$. The output is again exactly $p$, which is what
 33. NVIDIA. *TensorRT-LLM.* GitHub repository, 2023–. https://github.com/NVIDIA/TensorRT-LLM
 34. InternLM Team. *LMDeploy: A Toolkit for Compressing, Deploying, and Serving LLMs.* GitHub repository, 2023–. https://github.com/InternLM/lmdeploy
 35. GeeeekExplorer. *Nano-vLLM: A Lightweight vLLM Implementation Built from Scratch.* GitHub repository, 2025. https://github.com/GeeeekExplorer/nano-vllm
-36. vLLM Team. *vLLM V1: A Major Upgrade to vLLM's Core Architecture.* Blog post, January 2025. https://blog.vllm.ai/2025/01/27/v1-alpha-release.html
+36. vLLM Team. *vLLM V1: A Major Upgrade to vLLM's Core Architecture.* Blog post, January 2025. https://vllm.ai/blog/2025-01-27-v1-alpha-release
 37. J. Yao, H. Li, Y. Liu, S. Ray, Y. Cheng, Q. Zhang, K. Du, S. Lu, J. Jiang. *CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion.* EuroSys 2025. https://arxiv.org/abs/2405.16444
 38. LMCache Team. *LMCache: Redis for LLMs, a KV cache layer for serving engines.* GitHub repository, 2024–. https://github.com/LMCache/LMCache
 39. M. Milakov, N. Gimelshein. *Online Normalizer Calculation for Softmax.* arXiv:1805.02867, 2018. https://arxiv.org/abs/1805.02867
 40. M. N. Rabe, C. Staats. *Self-attention Does Not Need O(n²) Memory.* arXiv:2112.05682, 2021. https://arxiv.org/abs/2112.05682
-41. R. Y. Aminabadi, S. Rajbhandari, M. Zhang, A. A. Awan, C. Li, D. Li, E. Zheng, J. Rasley, S. Smith, O. Ruwase, Y. He. *DeepSpeed-Inference: Enabling Efficient Inference of Transformer Models at Unprecedented Scale.* SC 2022. https://arxiv.org/abs/2207.00032
+41. R. Y. Aminabadi, S. Rajbhandari, M. Zhang, A. A. Awan, C. Li, D. Li, E. Zheng, J. Rasley, S. Smith, O. Ruwase, Y. He. *DeepSpeed Inference: Enabling Efficient Inference of Transformer Models at Unprecedented Scale.* SC 2022. https://arxiv.org/abs/2207.00032
 42. Y. Sheng, L. Zheng, B. Yuan, Z. Li, M. Ryabinin, D. Y. Fu, Z. Xie, B. Chen, C. Barrett, J. E. Gonzalez, P. Liang, C. Ré, I. Stoica, C. Zhang. *FlexGen: High-Throughput Generative Inference of Large Language Models with a Single GPU.* ICML 2023. https://arxiv.org/abs/2303.06865
 43. M. Stern, N. Shazeer, J. Uszkoreit. *Blockwise Parallel Decoding for Deep Autoregressive Models.* NeurIPS 2018. https://arxiv.org/abs/1811.03115
 44. D. Narayanan, M. Shoeybi, J. Casper, P. LeGresley, M. Patwary, V. Korthikanti, D. Vainbrand, P. Kashinkunti, J. Bernauer, B. Catanzaro, A. Phanishayee, M. Zaharia. *Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM.* SC 2021. https://arxiv.org/abs/2104.04473

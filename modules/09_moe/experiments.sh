@@ -4,8 +4,8 @@
 # data/moe/runs/<run_name>/ (or $NANO_DATA/moe/runs/...); the tokenized TinyStories ids are
 # read from data/dlm/ and the dense checkpoint for upcycling from data/base/ckpt/tinystories.pt.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-T="python -m cs336_basics.moe_train"
+cd "$(dirname "$0")/../.."
+T="python -m nano_everything.moe.train"
 DENSE="${NANO_DATA:-data}/base/ckpt/tinystories.pt"
 
 # equal-steps comparison: dense vs active-matched vs total-matched vs DeepSeekMoE (5k steps each)

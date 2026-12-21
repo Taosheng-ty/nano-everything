@@ -88,6 +88,10 @@ for every graded item, written questions beside the coding ones, a reference lis
          > (b) Written: compute / derive / explain … **Deliverable:** a one-to-two
          > sentence response / a table with one row per … / a derivation of ≤ 10 lines.
 
+     The `-k` terms must select exactly the tests that grade this Problem and no other
+     Problem's: pytest matches substrings, so prefer whole test-name fragments
+     (`denoise_reveals`, not `denoise`); check with `--collect-only -q`. A box's lines may
+     not start with `(i)` / `(ii)` (pandoc turns them into list items). The gate checks both.
    - **Notice**: the researcher's takeaway (unchanged from v1).
 8. **Written problems** are required: at least one *accounting* problem per module (parameters,
    FLOPs, cache bytes, latency or throughput at a named real system's shapes) and one *why*
