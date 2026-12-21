@@ -512,8 +512,8 @@ gen_length)`; with `cfg_scale > 0` the prompt positions are the `cfg_keep` set.
 > embedding and output head. Its blocks hold $N_{\text{blocks}} = 32 \cdot (4 d^2 + 3 d\, d_{ff})$
 > parameters and the output head $N_{\text{head}} = V d$; in eq. 9 use the sum
 > $N = N_{\text{blocks}} + N_{\text{head}}$ (the embedding lookup costs no FLOPs). Generate
-> $G = 256$ tokens from an empty prompt, so $S = 256$ throughout. (i) Compute $N$ and $F(256)$.
-> (ii) For the diffusion sampler at 256, 64 and 8 total steps, give the number of
+> $G = 256$ tokens from an empty prompt, so $S = 256$ throughout. (i) Compute $N$ and
+> $F(256)$. (ii) For the diffusion sampler at 256, 64 and 8 total steps, give the number of
 > full-sequence forward passes per generated token, the number of *token-forwards* (tokens
 > processed by the network) per generated token, and the FLOPs per generated token; add the
 > 64-step case with classifier-free guidance. (iii) For an autoregressive decoder with a KV
