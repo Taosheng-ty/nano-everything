@@ -944,8 +944,10 @@ class LatentDynamicsModel(nn.Module, WorldModel):
 
         ``recon`` trains the encoder and decoder (and the dynamics, through the decoder);
         ``latent`` makes the dynamics chase the encoder, with the **target detached** (the
-        collapse guard is the decoder, not a stop-gradient) and **divided by ``d``** so it is
-        a per-coordinate scale comparable with the pixel MSE.
+        collapse guard is the decoder, not a stop-gradient). Every term is an ``F.mse_loss``
+        *mean* over all entries, and the latent mean is **divided by ``d`` once more**: latent
+        coordinates are O(1) on the √d sphere while pixels lie in [0, 1], so the extra 1/d
+        keeps the two terms on a comparable scale (eq. 12 of the handout).
 
         Args:
             obs: ``(N, 3, 64, 64)`` floats.
