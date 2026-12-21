@@ -1,7 +1,7 @@
 # Module 4 results: text + image → image reference runs
 
 Produced by `python -m nano_everything.imggen.train eval --run full_90k --steps 50 --cfg 2.0`
-(see `modules/04_imggen/README.md` §7–§8). All numbers are from the EMA weights, evaluated on
+(see `modules/04_imggen/README.md` §7 and Try it). All numbers are from the EMA weights, evaluated on
 the same 1000 held-out COCO val2017 images at 64x64. The released checkpoint
 `$NANO_DATA/imggen/ckpt/final.pt` is the 90k one.
 
@@ -33,7 +33,7 @@ At cfg 1.0 the 90k checkpoint scores 21.98 / 0.891 on colorization (30k: 21.23 /
 Colorization loses to the gray copy baseline on PSNR with both checkpoints because a
 sampled palette that is plausible but not the photographed one is penalised more than
 zero chroma; luminance is reproduced to 0.002 mean abs error, and even the mean of four
-samples (24.2 dB) stays just below gray. See §8 of the handout for the full table and the
+samples (24.2 dB) stays just below gray. See §7 of the handout for the full table and the
 discussion.
 
 ## Sample sheets (90k checkpoint)

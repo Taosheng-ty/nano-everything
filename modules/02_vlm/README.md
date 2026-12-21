@@ -12,7 +12,8 @@ never seen. Alongside the code you do the accounting a VLM engineer does before 
 deployment: how many tokens a 1080p frame costs at Qwen2.5-VL's shapes, what those tokens
 cost in KV-cache bytes and attention FLOPs, and why a 2×2 merger and a pixel cap are the two
 knobs that decide it. Budget: about 500 lines of code, a day for the sections, and about 4
-GPU-hours on one H200 for every run in §7 (the first usable model takes 1.7).
+GPU-hours on one H200 for runs A, B and C of §7 (the first usable model takes 1.7; the
+optional C′ check adds one more hour).
 
 **Contents.**
 [0. Why a researcher should build this](#0-why-a-researcher-should-build-this) ·
@@ -58,7 +59,7 @@ GPU-hours on one H200 for every run in §7 (the first usable model takes 1.7).
 | §4 Splicing | 2 | 1 | CPU |
 | §5 M-RoPE | 3 + 2 | 3 | CPU |
 | §6 DeepStack (optional) | 1 | 0.5 | CPU |
-| §7 Training | 3 + 1 | 2 + waiting | about 4 GPU-hours (one H200) for every run; 1.7 for run A |
+| §7 Training | 3 + 1 | 2 + waiting | about 4 GPU-hours (one H200) for runs A, B, C; 1.7 for run A; +1 for the optional C′ |
 | **Total** | **15 + 8 = 23** | ~12 | |
 
 ---
@@ -158,7 +159,8 @@ three special tokens, and runs the forward itself from the LM's sub-modules so i
 rotary embedding and add image features. This mirrors how Qwen2-VL subclasses the text model
 rather than editing it.
 
-**Notation.** $H \times W$ image size in pixels; $p$ patch size (14), $m$ merge size (2),
+**Notation.** $H \times W$ image size in pixels (a size quoted as "1920 × 1080" is width ×
+height, the usual convention; grids are always $g_h \times g_w$, rows first); $p$ patch size (14), $m$ merge size (2),
 $f = p m$ the rounding factor (28); $(g_h, g_w) = (\bar H / p, \bar W / p)$ the patch grid
 after resizing to $\bar H \times \bar W$; $(m_h, m_w) = (g_h / m, g_w / m)$ the merged grid;
 $n = m_h m_w$ the LM tokens one image costs; $N = g_h g_w$ patches. $d_v$ ViT width (384), $d$
@@ -170,12 +172,12 @@ its three streams with section sizes $(s_t, s_h, s_w)$. $B$ batch, $T$ sequence 
 **Token accounting used throughout.** With $p = 14$ and $m = 2$ (the module's and
 Qwen2-VL's values), an image costs $n = (\bar H / 28)(\bar W / 28)$ LM tokens:
 
-| image (after `smart_resize`) | patch grid $g_h \times g_w$ | patches $N$ | LM tokens $n$ | M-RoPE advance $\max(m_h, m_w)$ |
+| image, width × height (after `smart_resize`) | patch grid $g_h \times g_w$ | patches $N$ | LM tokens $n$ | M-RoPE advance $\max(m_h, m_w)$ |
 |---|---|---|---|---|
 | 224 × 224 (this module's training size) | 16 × 16 | 256 | 64 | 8 |
 | 448 × 448 | 32 × 32 | 1,024 | 256 | 16 |
-| 1920 × 1080 → 1932 × 1092 (Qwen2.5-VL default cap) | 138 × 78 | 10,764 | 2,691 | 69 |
-| 1920 × 1080 → 1316 × 728 (cap $1280 \cdot 28^2$ pixels) | 94 × 52 | 4,888 | 1,222 | 47 |
+| 1920 × 1080 → 1932 × 1092 (Qwen2.5-VL default cap) | 78 × 138 | 10,764 | 2,691 | 69 |
+| 1920 × 1080 → 1316 × 728 (cap $1280 \cdot 28^2$ pixels) | 52 × 94 | 4,888 | 1,222 | 47 |
 
 `ImageProcessor.num_image_tokens(grid)` computes the fourth column; the §1 and §5 written
 problems price the last two rows in KV bytes and position ids.
@@ -197,8 +199,8 @@ $$
 \bar W = \max\big(f, \operatorname{rnd}_f(W)\big), \\
 \text{if } \bar H \bar W > P_{\max}:\quad
 \beta &= \sqrt{\tfrac{H W}{P_{\max}}}, \qquad
-\bar H = f \big\lfloor \tfrac{H}{\beta f} \big\rfloor, \qquad
-\bar W = f \big\lfloor \tfrac{W}{\beta f} \big\rfloor ,
+\bar H = \max\big(f, f \big\lfloor \tfrac{H}{\beta f} \big\rfloor\big), \qquad
+\bar W = \max\big(f, f \big\lfloor \tfrac{W}{\beta f} \big\rfloor\big) ,
 \end{aligned}
 \tag{1}
 $$
@@ -265,9 +267,10 @@ normalisation with the CLIP mean and std, and patchify; `num_image_tokens(grid)`
 resolution costs 4× the tokens, and attention over them 16×. The `max_pixels` knob is the
 single biggest lever on the cost of a multimodal rollout, and it is set per deployment, not
 per model. When a VLM "gets worse on small text", it is usually this cap. The written problem
-makes the point concrete: at Qwen2.5-VL's default cap a single 1080p frame costs more LM
-tokens than this module's entire training context, and its KV cache alone is a third of the
-model's weights per layer. Qwen2.5-VL's video path therefore caps pixels per frame *and*
+makes the point concrete: at Qwen2.5-VL's default cap a single 1080p frame costs ten times
+the LM tokens of this module's 256-token training context, and its KV cache is about 150 MB,
+so a hundred such frames would hold as many bytes of KV cache as the 7B model has bytes of
+weights in bf16 (about 15 GB). Qwen2.5-VL's video path therefore caps pixels per frame *and*
 merges pairs of frames in time; the per-frame accounting is the same as yours.
 
 ---
@@ -329,7 +332,7 @@ the offset.*
 *Where this differs from the real thing.* The architecture is Qwen2-VL's (bidirectional
 blocks, 2-D RoPE, no absolute table; Qwen2-VL rotates with the "rotate-half" layout where we
 use interleaved pairs, which is the same operation up to a fixed permutation of the channels).
-The initialisation is not: Qwen2-VL starts from a DFN ViT [14] of about 600M parameters that
+The initialisation is not: Qwen2-VL starts from a DFN ViT [14] of about 675M parameters that
 was pretrained contrastively; Qwen2.5-VL pretrains its own ViT with a CLIP objective before
 alignment; Qwen3-VL starts from SigLIP-2 [18]; LLaVA-1.5 keeps a frozen CLIP ViT-L. Ours has
 10.8M random parameters and learns to see from captions alone. Keep that in mind when you read
@@ -353,7 +356,10 @@ features `(B, N, d_v)` and the list of every block's un-normalised output.
 > ```bash
 > VLM_IMPL=skeleton python -m pytest modules/02_vlm/test_vlm.py -k "rope2d or rotate_interleaved or vision_block or vit_shapes"
 > ```
-> `test_rope2d_rows_then_cols` pins which half of the pairs carries the row.
+> `test_rope2d_position_ids_and_shapes` lists the six `(row, col)` pairs of a 2×3 grid in
+> raster order and requires $\cos^2 + \sin^2 = 1$; `test_rope2d_rows_then_cols` pins which
+> half of the pairs carries the row; `test_rotate_interleaved_matches_modules_rope` feeds
+> your helper the base `RotaryPositionalEmbedding`'s own tables and requires its output.
 > `test_rope2d_is_relative` checks that the attention score between two patches depends only
 > on their $(\Delta r, \Delta c)$ offset (eq. 5), to 1e-5.
 > `test_vision_block_is_translation_invariant` shifts every patch by the same offset and
@@ -443,8 +449,8 @@ d_v), grid) → (B, N/m², d_model)` is eq. 7.
 (M-RoPE coordinates, token counts, the scatter) is in merged-grid units. Getting the two
 grids mixed up is the most common bug in VLM code, which is why Figure 2 draws both and the
 test checks the exact raster ids inside a cell. The second thing to notice is in §3(b): at
-1080p the attention over image tokens is a tenth of the linear cost *with* the merger and a
-third of it without, so the merger is also what keeps a long multi-image context in the
+1080p the attention over image tokens is about 7% of the linear cost *with* the merger and
+about 28% without, so the merger is also what keeps a long multi-image context in the
 regime where the LM's cost is dominated by its weights rather than by its sequence length.
 
 ---
@@ -511,8 +517,10 @@ counter, a text token at $c$ gets $(c, c, c)$ and advances $c$ by one; an image 
 grid $(m_h, m_w)$ gives its $i$-th pad token
 
 $$
-(t_i, h_i, w_i) = \big(c,\; c + \lfloor i / m_w \rfloor,\; c + (i \bmod m_w)\big), \quad i = 0, \dots, m_h m_w - 1,
-\qquad \text{then } c \leftarrow c + \max(m_h, m_w) ,
+\begin{aligned}
+(t_i, h_i, w_i) &= \big(c,\; c + \lfloor i / m_w \rfloor,\; c + (i \bmod m_w)\big), \qquad i = 0, \dots, m_h m_w - 1, \\
+\text{then } c &\leftarrow c + \max(m_h, m_w) ,
+\end{aligned}
 \tag{9}
 $$
 
@@ -567,7 +575,9 @@ carrying the position ids and extending all three streams by one per text token.
 > §4 first (otherwise these tests fail with `NotImplementedError` in §4 code).
 > `test_mrope_position_ids_layout` is exact on Figure 3's sequence;
 > `test_mrope_text_only_is_arange_and_equals_1d_rope` requires `torch.equal` with the LM's
-> table, not `allclose`; `test_vlm_text_only_matches_plain_lm_exactly` is the key test: with
+> table, not `allclose`; `test_mrope_sections_cover_table` feeds three different ids per
+> stream with section $(1, 1, 2)$ and checks which table row each column was read from (eq.
+> 10); `test_vlm_text_only_matches_plain_lm_exactly` is the key test: with
 > no image, the VLM's forward and `TransformerLM.forward` agree to 1e-6.
 > `test_vlm_forward_shapes_and_image_dependence` and
 > `test_generate_returns_token_lists_and_strips_eos` grade the image-conditioned forward and
@@ -598,8 +608,9 @@ When you read a multimodal model card, the position-id scheme is the thing to lo
 
 **Background.** In the plain recipe, image information enters at the embedding layer only,
 through the final ViT features. Qwen3-VL's DeepStack [3], from Meng et al. [10], additionally
-takes features from intermediate ViT layers, passes each through its own merger, and *adds*
-them to the hidden states at the image positions after the first few LM layers. With
+takes features from intermediate ViT layers (three levels of the encoder), passes each
+through its own merger, and *adds* them to the hidden states at the image positions after
+the first three LM layers (one level per layer). With
 $x^{(i)}$ the residual stream after LM block $i$, $M$ the set of image positions, and
 $e^{(k)}$ the output of merger $k$ on ViT block $v_k$'s features,
 
@@ -629,6 +640,11 @@ the input to the next block's `ln1` (or to `ln_final`).
 > positions (eq. 11), for injection after layer 0 and after the last layer;
 > `test_deepstack_changes_output_only_when_enabled` requires the plain model back when the
 > extra merger's output projection is zeroed.
+>
+> There is no separate stub for this problem: `VLM.encode_images` and `VLM.forward` belong to
+> Problem (mrope), and the DeepStack branch is step 3 of the first TODO block and step 5 of
+> the second. With `deepstack_vit_layers` empty (the default) those steps are no-ops, so §5's
+> tests pass without them; implement them here to earn this point.
 
 **Notice.** The reference runs train both variants under the same budget (§7): DeepStack
 reaches a lower training loss (1.54 vs 1.81) and a *lower* BLEU-4 (0.140 vs 0.161) with more
@@ -795,8 +811,8 @@ with "Mia. Mia loved to play with her toys. One day, she found a new object in h
 The run-A language model, after 18,000 caption-only steps at lr 1e-4, answers
 "Fir<|endoftext|>" and its TinyStories perplexity has gone from 3.57 to 67.2. Catastrophic
 forgetting of the text distribution is the default outcome of full-parameter multimodal
-fine-tuning. Run B mixes 30% text-only batches back in for 3,000 steps (one twentieth of the
-compute of run A): perplexity returns to 4.82, the same prompt continues "Mia. Mia loved to
+fine-tuning. Run B mixes 30% text-only batches back in for 3,000 steps (about a seventh of
+run A's 20,000 steps; 10 minutes of wall clock against 65): perplexity returns to 4.82, the same prompt continues "Mia. Mia loved to
 play with her toys. One day, she found a new toy…", and BLEU-4 moves from 0.161 to 0.156,
 within noise. The §4 test guaranteed no forgetting *before* training; only the data mixture
 guarantees it after. This is why open multimodal recipes that unfreeze the LM report mixing
@@ -961,9 +977,9 @@ real one is; OMITTED says why it is not here.
 | Data | COCO 2017 captions, 118k images, 5 captions each | Qwen2-VL: web image-text pairs, OCR, grounding, interleaved documents, video (billions of examples) | SIMPLIFIED (one task, one dataset) |
 | Dynamic resolution (§1) | `smart_resize` to multiples of 28 within a pixel budget, aspect preserved | Qwen2-VL `smart_resize` in `image_processing_qwen2_vl.py` (same code, `min_pixels` / `max_pixels` per deployment); LLaVA-1.5 uses a fixed 336 px | SAME |
 | Patchify (§1) | 14-px patches in raster order, `merge_groups` gathers each 2×2 | Qwen2-VL stores patches so each 2×2 merge group is contiguous; same tokens, different order | SAME (ordering convention) |
-| Vision encoder (§2) | ViT $d_v = 384$, 6 layers, trained from scratch on captions | Qwen2-VL: DFN ViT (about 600M) pretrained contrastively; Qwen2.5-VL: own ViT with CLIP pretraining then alignment; Qwen3-VL: SigLIP-2; LLaVA-1.5: frozen CLIP ViT-L/14-336 | SIMPLIFIED, and the one real divergence: every real system starts from a contrastively pretrained encoder (Module 12); this is why our captions trail |
+| Vision encoder (§2) | ViT $d_v = 384$, 6 layers, trained from scratch on captions | Qwen2-VL: DFN ViT (about 675M) pretrained contrastively; Qwen2.5-VL: own ViT with CLIP pretraining then alignment; Qwen3-VL: SigLIP-2; LLaVA-1.5: frozen CLIP ViT-L/14-336 | SIMPLIFIED, and the one real divergence: every real system starts from a contrastively pretrained encoder (Module 12); this is why our captions trail |
 | Vision position (§2) | 2-D RoPE on interleaved pairs, no absolute table | Qwen2-VL / 2.5-VL: 2-D RoPE with the rotate-half layout, no absolute table; Qwen3-VL adds an interpolated absolute table alongside | SAME for 2-VL / 2.5-VL up to a channel permutation; SIMPLIFIED vs 3-VL |
-| Window attention | none; full attention in every ViT layer | Qwen2.5-VL: 112-px windows (8×8 patches, 4×4 merged tokens) in all but 4 layers (`fullatt_block_indexes`) | OMITTED (16×16 grids make it moot; §2(c) prices it, Appendix B builds it) |
+| Window attention | none; full attention in every ViT layer | Qwen2.5-VL: 112-px windows (8×8 patches, 4×4 merged tokens) in all but 4 layers (`fullatt_block_indexes`) | OMITTED (16×16 grids make it moot; §2(c) prices it, Appendix B lists it as an extension) |
 | Patch merger (§3) | RMSNorm → 2×2 concat → Linear → SiLU → Linear | Qwen2-VL `PatchMerger`: LayerNorm → concat → Linear → GELU → Linear; Qwen2.5-VL switches to RMSNorm; LLaVA: 2-layer MLP, no merge | SIMPLIFIED (norm and activation borrowed from `modules.py`) |
 | Interleaving (§4) | `<\|vision_start\|>`, `<\|image_pad\|>`×n, `<\|vision_end\|>`; `masked_scatter`; loss on text only | identical in `Qwen2VLModel.forward`; LLaVA uses one `<image>` token expanded the same way | SAME |
 | M-RoPE (§5) | three id streams, chunked sections of one frequency ladder, text resumes at max + 1 | Qwen2-VL `get_rope_index` + `apply_multimodal_rotary_pos_emb`, `mrope_section = (16, 24, 24)`; Qwen2.5-VL scales the temporal id by wall-clock time; Qwen3-VL interleaves the sections; LLaVA and Gemma 3 use 1-D ids | SAME (Qwen2-VL); SIMPLIFIED vs 2.5-VL / 3-VL |
@@ -979,7 +995,7 @@ The same mapping by system, for reading the papers side by side:
 | Our piece | Qwen2-VL | Qwen2.5-VL | Qwen3-VL | LLaVA-1.5 |
 |---|---|---|---|---|
 | `smart_resize` | same | same | same | fixed 336 px |
-| ViT | from scratch (ours) vs DFN-600M pretrained | own ViT, CLIP-pretrained, 112-px window attention | SigLIP-2 init | frozen CLIP ViT-L |
+| ViT | from scratch (ours) vs DFN-675M pretrained | own ViT, CLIP-pretrained, 112-px window attention | SigLIP-2 init | frozen CLIP ViT-L |
 | vision PE | 2-D RoPE (ours: interleaved pairs) | 2-D RoPE | 2-D RoPE + interpolated absolute | learned absolute |
 | `PatchMerger` | LayerNorm + GELU MLP | RMSNorm + GELU MLP | same as 2.5 | 2-layer MLP, no merge |
 | M-RoPE | sections (16, 24, 24), chunked | same, absolute-time temporal id | interleaved sections | 1-D |
@@ -992,15 +1008,15 @@ Where to read the real code, by section:
 | Section | Code to read |
 |---|---|
 | §1 preprocess | `transformers` `image_processing_qwen2_vl.py` (`smart_resize`, the patch flattening with `merge_size`); Qwen2-VL paper §2.1 (naive dynamic resolution) |
-| §2 ViT | `modeling_qwen2_vl.py` (`VisionRotaryEmbedding`, `Qwen2VLVisionBlock`, `rot_pos_emb`); Qwen2.5-VL report §2.1 (window attention, `fullatt_block_indexes`); RoFormer §3 |
-| §3 merger | `modeling_qwen2_vl.py` `PatchMerger`; `modeling_qwen2_5_vl.py` (RMSNorm variant) |
+| §2 ViT | `modeling_qwen2_vl.py` (`VisionRotaryEmbedding`, `Qwen2VLVisionBlock`, `rot_pos_emb`); Qwen2.5-VL report §2.1.1 and Table 1 (window attention, the four full-attention block indexes); RoFormer §3.2 (derivation) and §3.4 (the proof) |
+| §3 merger | `modeling_qwen2_vl.py` `PatchMerger` (LayerNorm, GELU); `modeling_qwen2_5_vl.py` `Qwen2_5_VLPatchMerger` (RMSNorm, GELU) |
 | §4 interleave | `Qwen2VLModel.forward` (`masked_scatter` of `image_embeds` into `inputs_embeds`); LLaVA `prepare_inputs_labels_for_multimodal` |
-| §5 M-RoPE | `modeling_qwen2_vl.py` `get_rope_index` and `apply_multimodal_rotary_pos_emb`; Qwen2-VL paper §2.1 (M-RoPE figure); Qwen2.5-VL report (absolute-time ids) |
-| §6 DeepStack | `modeling_qwen3_vl.py` (`deepstack_visual_indexes`, the per-layer add at `visual_pos_masks`); Meng et al. 2024 §3 |
-| §7 recipe | Qwen2-VL paper §2.2 (three-stage training); LLaVA §4 (two-stage, projector first) |
+| §5 M-RoPE | `modeling_qwen2_vl.py` `get_rope_index` and `apply_multimodal_rotary_pos_emb`; Qwen2-VL paper §2.1 and Figure 3 (M-RoPE); Qwen2.5-VL report §2.1.3 (absolute-time ids); Qwen3-VL report §2.1 (interleaved sections) |
+| §6 DeepStack | `modeling_qwen3_vl.py` (`deepstack_visual_indexes`, the per-layer add at `visual_pos_masks`); Qwen3-VL report §2.2; Meng et al. 2024 §3.2 and Algorithm 1 |
+| §7 recipe | Qwen2-VL paper §2.2 (three-stage training); LLaVA §4.2 (two-stage, projector first) |
 
 Reading order: the Qwen2-VL paper [1] for §1, §2, §5; the Qwen2.5-VL report [2] for window
-attention and absolute-time M-RoPE; the Qwen3-VL material [3] for DeepStack and interleaved
+attention and absolute-time M-RoPE; the Qwen3-VL report [3] for DeepStack and interleaved
 M-RoPE; the LLaVA papers [4, 5] for the two-stage recipe in its simplest form.
 
 ## Appendix B: extensions
@@ -1062,11 +1078,11 @@ for the image $2{,}691 \cdot 57{,}344 = 1.54 \times 10^8$ B ≈ 150 MB.
 1316$ ($728 \cdot 1316 = 958{,}048 \le P_{\max}$). Grid $52 \times 94$, $4{,}888$ patches,
 $n = 26 \cdot 47 = 1{,}222$ tokens, $1{,}222 \cdot 57{,}344 = 7.0 \times 10^7$ B ≈ 70 MB.
 
-| | resized | patch grid | LM tokens | KV bytes, image |
+| | resized (width × height) | patch grid $g_h \times g_w$ | LM tokens | KV bytes, image |
 |---|---|---|---|---|
-| (i) default cap, merger | 1932 × 1092 | 138 × 78 | 2,691 | 150 MB |
-| (iii) default cap, no merger | 1932 × 1092 | 138 × 78 | 10,764 | 620 MB |
-| (iv) cap $1280 \cdot 28^2$, merger | 1316 × 728 | 94 × 52 | 1,222 | 70 MB |
+| (i) default cap, merger | 1932 × 1092 | 78 × 138 | 2,691 | 150 MB |
+| (iii) default cap, no merger | 1932 × 1092 | 78 × 138 | 10,764 | 620 MB |
+| (iv) cap $1280 \cdot 28^2$, merger | 1316 × 728 | 52 × 94 | 1,222 | 70 MB |
 
 The merger is a fixed 4× (620 → 150 MB); the cap is whatever the deployment sets, and the
 common 1280-token cap buys another 2.2× here (150 → 70 MB). Together a 1080p frame costs
@@ -1133,8 +1149,9 @@ $d_v = 384$ and $d = 512$, is $1536^2 + 1536 \cdot 512 = 3.1$M, the number in §
 
 The linear layers, the embedding scatter and the KV cache all scale with $n$, so the merger's
 $m^2 = 4$ shows up as 4×; the attention matmuls scale with $n^2$, so the same merger shows up
-as $m^4 = 16\times$. With the merger, attention over the image is 7% of the linear cost;
-without it, 29%.
+as $m^4 = 16\times$. With the merger, attention over the image is 7% of the linear cost
+($2.9 / 41$ TFLOP); without it, 28% ($46.5 / 164$ TFLOP before rounding; the ratio is
+$2 n d L / P$, so it grows with $n$).
 
 </details>
 
@@ -1189,7 +1206,7 @@ BLEU-1 $= 0.78 \cdot 1.00 = 0.78$. BLEU-4 $= 0.78 \cdot (1.00 \cdot 0.857 \cdot 
 
 1. P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, Y. Fan, K. Dang, M. Du, X. Ren, R. Men, D. Liu, C. Zhou, J. Zhou, J. Lin. *Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution.* arXiv:2409.12191, 2024. https://arxiv.org/abs/2409.12191
 2. S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, H. Zhong, Y. Zhu, M. Yang, Z. Li, J. Wan, P. Wang, W. Ding, Z. Fu, Y. Xu, J. Ye, X. Zhang, T. Xie, Z. Cheng, H. Zhang, Z. Yang, H. Xu, J. Lin. *Qwen2.5-VL Technical Report.* arXiv:2502.13923, 2025. https://arxiv.org/abs/2502.13923
-3. Qwen Team. *Qwen3-VL.* Model cards and technical blog, 2025. https://github.com/QwenLM/Qwen3-VL
+3. S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding et al. (Qwen Team). *Qwen3-VL Technical Report.* arXiv:2511.21631, 2025. https://arxiv.org/abs/2511.21631 (code and model cards: https://github.com/QwenLM/Qwen3-VL)
 4. H. Liu, C. Li, Q. Wu, Y. J. Lee. *Visual Instruction Tuning.* NeurIPS 2023. https://arxiv.org/abs/2304.08485
 5. H. Liu, C. Li, Y. Li, Y. J. Lee. *Improved Baselines with Visual Instruction Tuning.* CVPR 2024. https://arxiv.org/abs/2310.03744
 6. A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, J. Uszkoreit, N. Houlsby. *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale.* ICLR 2021. https://arxiv.org/abs/2010.11929
