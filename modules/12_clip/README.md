@@ -235,7 +235,7 @@ unit embeddings.
 > change *before* the EOT does reach it. `test_tower_attention_pool_shape_and_set_invariance`
 > permutes the patch tokens and requires the same pooled vector to 1e-5.
 > `test_tower_logit_scale_init_and_clamp` sets $\sigma = 10$ and expects `scale()` to be
-> exactly 100. `test_tower_loads_base_lm_weights_except_head` checks the loaded count and two
+> 100 to 1e-5. `test_tower_loads_base_lm_weights_except_head` checks the loaded count and two
 > tensors bit-for-bit.
 >
 > (b) *Written: what the pooling head costs* (1 point). At this module's shapes
@@ -283,7 +283,7 @@ $$
 $$
 
 which is where every CLIP run starts (6.24 nats at $B = 512$; the first logged loss of the
-released run is 6.20), and InfoNCE is a lower bound on the mutual information between the
+released run, averaged over steps 1–50, is 6.20), and InfoNCE is a lower bound on the mutual information between the
 two views that saturates at $\log B$ [3]: $I(X; Y) \ge \log B - \mathcal{L}$, so with $B$
 candidates the model can never be asked to do more than $\log B$ nats of work per pair.
 
@@ -375,8 +375,9 @@ $$
 $$
 
 so only a $b \times b$ block is ever live per device, no all-gather of the embeddings happens,
-and the $B \times B$ matrix is never materialised anywhere. The SigLIP authors trained with
-batches up to one million this way and report that $D_\text{dev}$ collective permutes are
+and the $B \times B$ matrix is never materialised anywhere. A full rotation of the text
+chunks takes $D_\text{dev} - 1$ permutes (Figure 2). The SigLIP authors trained with batches up
+to one million this way and report (§3.3) that even $D_\text{dev}$ collective permutes are
 typically faster than the two all-gathers CLIP needs.
 
 ![Figure 2](samples/fig_siglip_chunked.png)
@@ -532,7 +533,7 @@ the probe with full-batch AdamW.
 > separable clusters and the kNN at chance when the labels are shuffled.
 >
 > (b) *Written: chance levels and the best-of-five protocol* (1 point). With $N = 5{,}000$
-> images and $M = 25{,}014$ captions (five per image, three images have six), compute the
+> images and $M = 25{,}014$ captions (five per image; 12 images have six and one has seven), compute the
 > chance R@1 and R@10 of a random ranking in both directions of eq. 10. Then compute the
 > binomial standard error of a measured R@1 of 0.082 over $M$ captions and of 0.101 over $N$
 > images. **Deliverable:** a table with one row per direction (chance R@1, chance R@10,
@@ -558,16 +559,18 @@ All runs share the recipe: COCO 2017 train (118,287 images, one random caption p
 per visit), 112 px random crops with a horizontal flip, bf16 autocast, AdamW
 (β = 0.9/0.98, ε = 1e-6, weight decay 0.1 on matrices), lr 5e-4 for the image tower and
 projections and 2.5e-4 for the pretrained text tower, 5% linear warmup then cosine to 5%,
-gradient clipping at 1.0, **32 epochs = 3.79M pairs for every run**. Only the batch size,
+gradient clipping at 1.0, **32 epochs ≈ 3.79M pairs for every run**. Only the batch size,
 the objective and the initialisation change. The batch sweep is therefore at *equal pairs
-seen*, so the number of optimiser steps is
+seen*. The trainer drops the last partial batch of each epoch, so the number of optimiser
+steps is
 
 $$
-\text{steps} = \frac{E \cdot N_\text{train}}{B} = \frac{32 \cdot 118{,}287}{B}:
-\qquad 29{,}568 \text{ at } B = 128, \quad 7{,}392 \text{ at } 512, \quad 1{,}824 \text{ at } 2048 .
+\text{steps} = E \cdot \Big\lfloor \frac{N_\text{train}}{B} \Big\rfloor = 32 \cdot \Big\lfloor \frac{118{,}287}{B} \Big\rfloor:
+\qquad 29{,}568 \text{ at } B = 128, \quad 7{,}392 \text{ at } 512, \quad 1{,}824 \text{ at } 2048 ,
 \tag{13}
 $$
 
+i.e. 3,784,704 pairs at batch 128 and 512 and 3,735,552 (1.3% fewer) at batch 2048.
 Evaluation is on all 5,000 val images and 25,014 captions.
 
 ```bash
@@ -605,7 +608,7 @@ python -m nano_everything.clip.train plots   # → modules/12_clip/samples/{curv
 | run | batch | steps | text→image R@1 / R@5 / R@10 | image→text R@1 / R@5 / R@10 | CIFAR-10 zero-shot | kNN | linear probe |
 |---|---|---|---|---|---|---|---|
 | random init (step 0) | – | 0 | 0.000 / 0.001 / 0.002 | 0.000 / 0.001 / 0.001 | 0.113 | 0.341 | 0.365 |
-| CLIP, batch 128 | 128 | 29,568 | 0.077 / 0.228 / 0.329 | **0.103** / 0.280 / 0.390 | 0.306 | **0.656** | **0.644** |
+| CLIP, batch 128 | 128 | 29,568 | 0.077 / 0.228 / 0.329 | **0.103** / 0.280 / **0.390** | 0.306 | **0.656** | **0.644** |
 | **CLIP, batch 512 (released)** | 512 | 7,392 | 0.082 / 0.230 / 0.331 | 0.101 / 0.276 / 0.385 | 0.276 | 0.647 | 0.643 |
 | CLIP, batch 2048 | 2048 | 1,824 | 0.071 / 0.209 / 0.304 | 0.095 / 0.249 / 0.351 | 0.273 | 0.635 | 0.635 |
 | SigLIP, batch 128 | 128 | 29,568 | 0.076 / 0.227 / 0.330 | 0.098 / 0.267 / 0.383 | 0.262 | 0.645 | 0.629 |
@@ -620,10 +623,11 @@ during training is on a 1,000-image gallery and is about 2.5× higher (0.203 tex
 the released run): recall depends on the gallery size, which is why retrieval numbers are
 only comparable at the same gallery.
 
-The learned scalars at the end of each run, from the training logs (first logged value at
-step 50, then the final value):
+The learned scalars at the end of each run, from the training logs. The trainer logs every
+50 steps and each logged loss is the mean over the 50 steps since the previous log, so the
+first logged value is the average loss of steps 1–50, not the step-0 value:
 
-| run | first logged loss (step 50) | $\log B$ | final loss | final scale $s$ | final bias $b$ |
+| run | first logged loss (mean of steps 1–50) | $\log B$ | final loss | final scale $s$ | final bias $b$ |
 |---|---|---|---|---|---|
 | CLIP 128 / 512 / 2048 | 4.87 / 6.20 / 7.43 | 4.85 / 6.24 / 7.62 | 0.49 / 1.01 / 2.87 | 32.7 / 36.1 / 21.6 | – |
 | SigLIP 128 / 512 / 2048 | 7.62 / 7.77 / 8.67 | – | 1.27 / 2.07 / 4.20 | 21.6 / 23.0 / 14.8 | −10.51 / −10.40 / −10.20 |
@@ -712,14 +716,15 @@ python -m nano_everything.clip.train train --out clip_b512 --loss clip --batch 5
 python -m nano_everything.clip.train eval  --ckpt data/clip/runs/clip_b512/final.pt
 ```
 
-What the log looked like for that run: the CLIP loss starts at $\log B$ (6.20 at step 50
-for batch 512), is 4.10 after three epochs (step 700), 3.38 at step 1,400, 2.09 at step
-3,700 and 1.01 at the end; the logit scale rises from 14.3 and is still rising when the
-learning rate decays (17.6 at step 1,400, 26.6 at 3,700, 36.1 at the end); the held-out
-R@1 on 1,000 images printed every tenth of the run ends at 0.203 text→image / 0.266
-image→text. SigLIP's loss is 7.8 at step 50 (the positives' term of eq. 9, already down from
-about 10 at step 0, plus a little from the negatives), ends at 2.07, and its scale ends lower
-than CLIP's (23 vs 36) with the bias at −10.4. Both curves are in Figure 4; neither run has
+What the log looked like for that run: the CLIP loss starts at $\log B$ (6.20 averaged over
+steps 1–50 for batch 512, against $\log 512 = 6.24$), is 4.10 after three epochs (step 700),
+3.38 at step 1,400, 2.09 at step 3,700 and 1.01 at the end; the logit scale is flat at 14.3
+for about 400 steps, then rises and is still rising when the learning rate decays (17.6 at
+step 1,400, 26.6 at 3,700, 36.1 at the end); the held-out R@1 on 1,000 images printed every
+tenth of the run ends at 0.203 text→image / 0.266 image→text. SigLIP's first logged loss is
+7.8 (the mean of steps 1–50: the positives' term of eq. 9 starts at about 10 at step 0 and is
+already falling), it ends at 2.07, and its scale ends lower than CLIP's (23 vs 36) with the
+bias at −10.4. Both curves are in Figure 4; neither run has
 plateaued, so more epochs would help both. The sweep's seven runs took about 1.5 GPU-hours in
 total with the two lanes of `experiments.sh` sharing one H200. `--init-vit
 data/vlm/ckpt/final.pt` starts the image tower from Module 2 instead of from noise (the last
@@ -731,7 +736,7 @@ table row). Pick a GPU with `CUDA_VISIBLE_DEVICES`.
 
 `play` defaults to `data/clip/ckpt/final.pt` (which is where `bash
 scripts/download_checkpoints.sh clip` puts it), runs on CPU, and embeds a gallery of 1,000
-held-out COCO val images and their 5,000 captions on first use (about 30 seconds on 8 CPU
+held-out COCO val images and their 5,003 captions on first use (about 30 seconds on 8 CPU
 threads, then cached under `data/clip/play/`). Every command prints its ranking and writes a
 bannered PNG (amber = what went in, green = what came out) next to the cache.
 
@@ -876,14 +881,14 @@ counterpart here (why).
 | Component | This module (`clip/reference.py`) | Real system | Verdict |
 |---|---|---|---|
 | Data | COCO 2017: 118k images × 5 human captions, one caption per image per batch; 5k val for retrieval | CLIP: 400M web pairs (WIT); OpenCLIP: LAION-400M/2B, DataComp-1B; SigLIP: WebLI (10B); alt-text, not human captions | SIMPLIFIED (118k curated pairs vs $10^8$–$10^{10}$ noisy ones; the loss and the retrieval protocol are the standard ones) |
-| Image preprocessing | 224 → 128 px, random 112 px crop + flip at train, center crop at eval, CLIP's mean/std | CLIP: random square crop only, 224 px (336 for L/14@336); SigLIP: 224/256/384/512 px, inception-crop; no flip in either | SIMPLIFIED (resolution; we add a flip because 118k images are revisited 32 times) |
+| Image preprocessing | 224 → 128 px, random 112 px crop + flip at train, center crop at eval, CLIP's mean/std | CLIP: random square crop only, 224 px (336 for L/14@336); SigLIP: resize to 224 px with no crop ("only resize augmentation"; released checkpoints also at 256/384/512 px); no flip in either | SIMPLIFIED (resolution; we add a crop and a flip because 118k images are revisited 32 times) |
 | Image tower | Module 2's `VisionTransformer`: patch 14, width 384, 6 layers, 2-D RoPE, no class token, 12.7M params incl. the MAP head | CLIP: ViT-B/32 … ViT-L/14 (24 layers, width 1024, 16 heads) with a `[CLS]` token and learned absolute positions; SigLIP: ViT-B/16 … So400m with learned positions and a MAP head; OpenCLIP: up to ViT-G/14 | SAME (a ViT with pooling and projection); SIMPLIFIED (size; RoPE instead of learned positions; CLIP's `[CLS]` replaced by SigLIP's MAP head) |
 | Image pooling | `AttentionPool`: one learned probe, MHA over patches, residual RMSNorm → SwiGLU (eq. 2) | SigLIP / Big Vision `MAPHead`: identical structure with LayerNorm → GELU MLP; CLIP: `[CLS]` token then LayerNorm | SAME (SigLIP); the `"mean"` option is the ablation |
 | Text tower | The base `TransformerLM` (4 layers, width 512, 16 heads, 17.7M params) initialised from the TinyStories LM, 10k BPE, causal mask, pooled at EOT, context 48 | CLIP: 12-layer width-512 causal Transformer (63M; width 768 for ViT-L/14), 49,408 BPE, context 76, **from scratch**, pooled at the `[EOS]` token; SigLIP: from-scratch Transformer pooled at the last token; OpenCLIP: same as CLIP | SAME (causal Transformer with EOT pooling and projection); SIMPLIFIED (pretrained init on a children's-story LM instead of from scratch on alt-text; size) |
 | Projection + normalisation | Bias-free `Linear` to 256-d on each side, `F.normalize` (eq. 1) | CLIP: `visual.proj` / `text_projection` (no bias) to 512–768-d, L2-normalised; SigLIP: head `Dense` to 768–1152-d | SAME |
-| Temperature | `logit_scale` init $\log(1/0.07)$, clamped at $\log 100$, learned | CLIP §2.5: identical init (from Wu et al. [4]) and clamp, "necessary to prevent training instability"; OpenCLIP: identical (`logit_scale` parameter, clamped to 100 in `train_one_epoch`) | SAME |
+| Temperature | `logit_scale` init $\log(1/0.07)$, clamped at $\log 100$, learned | CLIP §2.5: identical init (from Wu et al. [4]) and clamp, "necessary to prevent training instability"; OpenCLIP: identical (`logit_scale` parameter, clamped to $\ln 100$ after every optimiser step by `clamp_logit_scale`, called from `train_one_epoch`) | SAME |
 | Objective (CLIP) | `clip_loss`: symmetric cross-entropy over the in-batch $B \times B$ logits (eq. 4) | CLIP Fig. 3 / OpenCLIP `ClipLoss`: identical formula; computed over the *global* batch of 32,768 after all-gathering embeddings across GPUs, each GPU computing only its own rows | SAME (formula); OMITTED (all-gather: one GPU here) |
-| Objective (SigLIP) | `siglip_loss`: pairwise $-\log \sigma(z (s c + b))$ summed over $B^2$ and divided by $B$ (eq. 7); $\sigma = \log 10$, $b = -10$ learned | SigLIP eq. 2, identical init; Big Vision computes it in chunks swapping text embeddings between devices (eq. 8); OpenCLIP `SigLipLoss` with neighbour exchange | SAME (formula and init); OMITTED (the chunked multi-device exchange) |
+| Objective (SigLIP) | `siglip_loss`: pairwise $-\log \sigma(z (s c + b))$ summed over $B^2$ and divided by $B$ (eq. 7); $\sigma = \log 10$, $b = -10$ learned | SigLIP §3.2 and its Algorithm 1 pseudocode (`logits = zimg @ ztxt.T * t + b`, `-sum(log_sigmoid(labels * logits)) / n`), identical init; the paper's displayed equation writes the bias with the opposite sign to the pseudocode, and we follow the pseudocode; Big Vision computes it in chunks swapping text embeddings between devices (eq. 8); OpenCLIP `SigLipLoss` with neighbour exchange | SAME (formula and init); OMITTED (the chunked multi-device exchange) |
 | Batch size | 128 / 512 / 2048 pairs on one GPU (§5) | CLIP: 32,768; OpenCLIP: up to 160k across hundreds of GPUs; SigLIP: 32k (quality saturates there), up to 1M tested | SIMPLIFIED (scale; the sweep shows the trend) |
 | Recipe | AdamW β₂ = 0.98, ε = 1e-6, wd 0.1, cosine with 5% warmup, 32 epochs, bf16, grad clip 1.0 | CLIP: Adam with decoupled wd 0.2, β₂ = 0.98, ε = 1e-6 (ViT), cosine, 2,000 warmup steps, 32 epochs, mixed precision, lr 4e-4 (L/14); SigLIP: similar with β₂ = 0.95 | SAME (32 epochs, same optimiser family) |
 | Inference | `play`: embed the gallery once, text query = one forward pass + matrix–vector product | Same; production adds an ANN index (FAISS) over billions of embeddings | SAME |
@@ -896,11 +901,11 @@ Where to read the real code, by section:
 
 | Section | Code to read |
 |---|---|
-| §1 towers | OpenAI `CLIP/clip/model.py` (`VisionTransformer`, `encode_text` with `argmax` EOT pooling, `logit_scale`); Big Vision `models/vit.py` (`MAPHead`) and `models/proj/image_text/two_towers.py` |
+| §1 towers | OpenAI `CLIP/clip/model.py` (`VisionTransformer`, `encode_text` with `argmax` EOT pooling, `logit_scale`); Big Vision `models/vit.py` (`MAPHead`, LayerNorm → GELU MLP) and `models/proj/image_text/text_transformer.py` (`pool_type = "last"`); Hugging Face `SiglipMultiheadAttentionPoolingHead` |
 | §2 CLIP loss | OpenCLIP `src/open_clip/loss.py` (`ClipLoss`, `gather_features`); CLIP paper §2.5 and Fig. 3 |
 | §3 SigLIP loss | Big Vision `trainers/proj/image_text/siglip.py` (chunked loss); OpenCLIP `SigLipLoss` (`neighbour_exchange`); SigLIP paper §3.2–3.3 and Fig. 1 |
 | §4 evaluation | OpenCLIP `zero_shot.py` and `zero_shot_metadata.py` (the ImageNet templates); CLIP paper §3.1.4 (prompt ensembling) |
-| §5 batch | CLIP §2.5; SigLIP §3.1 and Fig. 2 (batch size sweep); OpenCLIP's reproducible scaling laws [7] |
+| §5 batch | CLIP §2.5; SigLIP §4.1–4.2 and Fig. 2 (batch size sweep, 512 to 1M); OpenCLIP's reproducible scaling laws [7] |
 
 ## Appendix B: extensions and what is left out
 
@@ -922,8 +927,8 @@ with multi-GPU all-gather), SigLIP 2's extra losses, and data curation.
   compare to §5 (iv).
 - **Use the tower downstream**: swap this module's image tower into Module 2's VLM as a
   frozen encoder (the LLaVA recipe [14]) and compare captioning BLEU against Module 2's
-  from-scratch ViT; or feed its text embeddings to Module 4's DiT as the conditioning
-  (the Stable Diffusion recipe).
+  from-scratch ViT; or feed its text embeddings to the DiT of Module 4
+  (`modules/04_imggen/README.md`) as the conditioning (the Stable Diffusion recipe).
 
 ## Appendix C: scoring
 
@@ -950,9 +955,10 @@ The image tower is $10{,}847{,}616 + 1{,}770{,}240 + 98{,}304 = 12{,}716{,}160$,
 $1{,}770{,}240 / 12{,}716{,}160 = 13.9\%$ of it. A ViT block has the same attention
 ($589{,}824$) and SwiGLU ($1{,}179{,}648$) plus two RMSNorm gains ($768$): $1{,}770{,}240$ as
 well. The MAP head costs exactly one more Transformer block whose attention has a single
-query, and six blocks plus the head account for $7 \cdot 1{,}770{,}240 = 12{,}391{,}680$; the
-remaining $226{,}176$ of the ViT are the patch embedding ($3 \cdot 14 \cdot 14 \cdot 384 =
-225{,}792$) and the final norm. Mean pooling costs nothing.
+query, and six blocks plus the head account for $7 \cdot 1{,}770{,}240 = 12{,}391{,}680$ of the
+image tower's $12{,}716{,}160$; the remaining $324{,}480$ are the patch embedding ($3 \cdot 14
+\cdot 14 \cdot 384 = 225{,}792$), the ViT's final norm ($384$) and the projection ($98{,}304$).
+Mean pooling costs nothing.
 
 </details>
 
@@ -986,7 +992,7 @@ $\mathbb{E}_p[c] = p_{ii}$, so $\partial \ell_i / \partial s = p_{ii} - 1 = -(B 
 At $s = 14.3$, $B = 512$: $e^{14.3} = 1.62 \times 10^{6}$, so $\partial \ell_i / \partial s
 = -511 / (1.62 \times 10^{6} + 511) = -3.2 \times 10^{-4}$ for every row and column, hence
 $\partial \mathcal{L} / \partial s = -3.2 \times 10^{-4}$ and $\partial \mathcal{L} / \partial \sigma
-= 14.3 \cdot (-3.2 \times 10^{-4}) = -4.5 \times 10^{-3}$: negative (the scale rises) and
+= 14.3 \cdot (-3.2 \times 10^{-4}) = -4.6 \times 10^{-3}$: negative (the scale rises) and
 already small, because a perfectly separated batch at $s = 14.3$ is almost solved.
 
 </details>
@@ -1009,10 +1015,11 @@ Negative: gradient descent *raises* the bias at first, because every positive wa
 logit above zero and the negatives are already satisfied. At $b = 0$: positives $-\sigma(0) = -0.5$,
 negatives $+0.5$ each; $\partial \mathcal{L} / \partial b = \frac{1}{B}\big[ -0.5 B + 0.5 (B^2 - B) \big] = 0.5 (B - 2) = 255$,
 a gradient 260× larger that drives the bias hard negative in the first steps, the
-"massive over-correction" the SigLIP paper's init avoids. In the real runs the bias drifts
-down slowly over training instead (−10.4 at batch 512, −10.5 at 128, −10.2 at 2048): once
-the positives have $s c_{ii} + b > 0$ their pull fades, and the negatives with positive
-cosine (hard negatives) take over.
+"massive over-correction" the SigLIP paper's init avoids. The logs confirm the sign: at
+batch 512 the bias rises from −10.00 to −9.93 over the first 1,400 steps, then drifts down
+slowly for the rest of training (−10.4 at batch 512, −10.5 at 128, −10.2 at 2048): once the
+positives have $s c_{ii} + b > 0$ their pull fades, and the negatives with positive cosine
+(hard negatives) take over.
 
 (iii) Eq. 7 is a sum of $B^2$ terms each of which depends only on $(I_i, T_j, s, b)$; deleting
 pair $k$ deletes the terms with $i = k$ or $j = k$ and changes no other, whereas each row
@@ -1026,8 +1033,8 @@ Text→image: a random ranking puts the one correct image at rank 0 with probabi
 $1/N = 1/5000 = 2.0 \times 10^{-4}$ and in the top 10 with probability $10/5000 = 2.0 \times 10^{-3}$.
 Image→text: the best of an image's $n_i$ captions is at rank 0 when the top-ranked caption of
 $M$ is one of its own, probability $n_i / M$; averaged over images, $\frac{1}{N} \sum_i n_i / M =
-M / (N M) = 1/N = 2.0 \times 10^{-4}$, the same as the other direction (the three six-caption
-images change nothing at this precision). For R@10 the chance that at least one of five own
+M / (N M) = 1/N = 2.0 \times 10^{-4}$, the same as the other direction, exactly, whatever the
+13 images with a sixth or seventh caption contribute. For R@10 the chance that at least one of five own
 captions lands in ten random slots is $1 - \binom{M-5}{10} / \binom{M}{10} \approx 50 / 25{,}014 = 2.0 \times 10^{-3}$,
 again equal.
 
