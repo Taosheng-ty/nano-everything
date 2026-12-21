@@ -17,7 +17,7 @@ honestly: an in-repo action classifier as a judge, an FVD-style distance you can
 within one table, continuation PSNR against two dumb baselines, and a motion statistic that
 exposes a model that just copies the first frame. Budget: one day of implementation if you do
 every section, about 3.5 GPU-hours of training on one H200 (VAE 1.1 h, judge 0.4 h, DiT 1.5 h, encode +
-evaluation + showcase 0.5 h; add 1.3 h for the optional wider DiT run reported below).
+evaluation + showcase 0.5 h; add 1.3 h for the optional wider DiT run and 4.5 h for the 105M scale-up reported below).
 
 At this scale the samples are blurry 64×64 clips, not footage. What you should expect, and what
 the released checkpoints deliver, is coherent motion of the right kind — a figure that keeps
@@ -406,8 +406,10 @@ says little by itself (§4 of Module 5). The periodic eval, 64 held-out clips at
 Read the motion row first: at 2k steps the samples flicker (motion 14–19, far above the real 8.8), by 10k
 the statistics match the data, and PSNR-4 barely moves after that. A second run with twice the width and
 depth (`d_model 512`, 12 layers, 62M, 30k steps × 32 clips, 75 min) ended at the same place — I2V judge top-1
-0.49 vs 0.51, FD 4.5 vs 4.6, motion 7.3 vs 8.6, T2V judge 0.27 vs 0.34 — so at 20k training clips capacity is
-not the bottleneck and the smaller model is the released one.
+0.49 vs 0.51, FD 4.5 vs 4.6, motion 7.3 vs 8.6, T2V judge 0.27 vs 0.34 — but it had also seen only 38% as many
+clips (30k × 32 against 40k × 64), so by itself it does not separate capacity from data passes. The scale-up at
+the end of this section does; the 31M model stays the released default because `play` runs it on a CPU in
+seconds.
 
 **The full evaluation (`eval`, 512 held-out clips, 32 Euler steps, guidance 2; `docs/rvideo_samples.md`).**
 FD = Fréchet distance in the judge's 384-d features against the 512 real test clips. The "other half" row
@@ -444,13 +446,46 @@ pays on PSNR. The 7 dB over the random clip says the first frame was used; the 3
 is the price of generating motion plus the VAE's round trip (the reconstruction ceiling is 30.6 dB).
 (iii) *T2V works but worse*: 0.34 top-1 against chance 0.01, FD 9.4 — above the frozen-frame baseline. The
 caption carries the class; it does not carry the scene, so text-only samples are "a plausible UCF-101 clip of
-roughly that action", which is what the examples below look like.
+roughly that action", which is what the examples below look like. This is also the number that moves most
+with more compute (0.67 for the 105M model below).
 (iv) *Guidance trades distribution for class*: the judge climbs monotonically with the CFG scale (0.44 → 0.61
 top-1), FD is best at 2–3 and PSNR-4 and motion start to degrade at 5 (over-saturated, jittery samples, the
 usual high-CFG failure). The released default is 2; use 3 when you care about the action more than the scene.
 (v) *Class coverage is uneven*: UCF-101's short classes lose clips to the 4.1 s window (JumpingJack has no test
 clip at all and 2 train clips; the median class has 165 train / 41 test), so per-class numbers for the rare
 classes are noise.
+
+**What more compute buys (`dit_large`: `d_model 640`, 14 layers, 10 heads, 105M, 60 000 steps × 64 clips, 3.6 h
+on one idle H200 at 4.7 it/s, ≈ 4.5 GPU-hours with the chained eval and showcase).** Same VAE, same judge, same
+512 clips, 32 Euler steps, guidance 2; the only changes are 3.4× the parameters and 1.5× the clips seen
+(3.8M, about 190 passes over the 19.9k training clips).
+
+| | released `dit` (31M, 40k × 64) | `dit_large` (105M, 60k × 64) | reference row |
+|---|---|---|---|
+| I2V judge top-1 / top-5 | 0.510 / 0.746 | **0.545 / 0.795** | real clips 0.523 / 0.773 |
+| I2V FD vs real test | 4.6 | **3.9** | real-vs-real floor 5.6 |
+| I2V PSNR-4 / SSIM-4 | 19.21 / 0.590 | **19.74 / 0.619** | repeat first frame 22.93 / 0.735 |
+| I2V motion | 8.63 | 7.31 | real 8.56 |
+| T2V judge top-1 / top-5 | 0.340 / 0.639 | **0.674 / 0.873** | chance 0.01 / 0.05 |
+| T2V FD vs real test | 9.4 | **8.5** | repeat-first-frame baseline 7.7 |
+| T2V motion | 8.22 | 5.91 | real 8.56 |
+| CFG 1 / 2 / 3 / 5, I2V judge top-1 | 0.44 / 0.53 / 0.58 / 0.61 | 0.51 / 0.59 / 0.63 / 0.68 | |
+| showcase, all criteria (I2V / text only) | 67/160 (42%) / 10/24 (42%) | **75/160 (47%) / 11/24 (46%)** | |
+| showcase, strict top-1 judge (I2V / text only) | 78/160 (49%) / 7/24 (29%) | **93/160 (58%) / 18/24 (75%)** | |
+| training loss (EMA) at step 30k | 0.487 | 0.440 | |
+
+Read it against the two baselines, not against zero. *Text-only generation is where the compute went*: the
+judge's top-1 doubles (0.34 → 0.67) and three of four text-only showcase candidates now pass the strict check,
+against one in four before. The small model learned the first-frame pathway (which carries most of the scene)
+and under-used the caption; the larger one can condition on the caption alone. *First-frame-conditioned
+generation moves little*: +0.035 judge top-1 is about 1.6 standard errors at N = 512, PSNR-4 gains half a
+decibel, and FD drops below the real-vs-real floor, i.e. into the noise. The first frame already gives the judge
+most of what it measures, so there is not much left to buy there. *Motion gets more conservative* (7.3 vs the
+real 8.6; text-only 5.9), the usual sign of a model that has seen the same 20k clips 190 times; a 3.4× model
+wants more data, not more passes, which is why real systems scale data and parameters together. The
+checkpoint is released as `data/rvideo/ckpt/dit_large.pt` (447 MB); pass `--dit data/rvideo/ckpt/dit_large.pt`
+to `eval`, `play` or the showcase script. Its samples and the scored gallery are in
+`docs/rvideo_samples_large/`, summarised in `docs/rvideo_samples.md`.
 
 ---
 
@@ -498,6 +533,21 @@ first 4 generated frames vs the real continuation: PSNR 16.81 dB (repeat-first-f
 The wave keeps breaking and the surfer stays on it; the model moves less than the real clip (motion 4.8 vs
 12.2) — the general tendency of this model, visible in the showcase's median too (6.9 vs 6.7 is the median
 over all clips, but fast clips are under-shot).
+
+The same scene through the scaled-up model (`--dit data/rvideo/ckpt/dit_large.pt`, 105M; three times slower on a
+CPU, 22 s here) — the judge is as sure, the wave moves a little more, and text-only prompts are where it pulls
+ahead (0.90 for the drummer below vs 0.91 with the small model on this one example, 0.67 vs 0.34 top-1 over 512):
+
+```
+$ python -m nano_everything.rvideo_train play --first-frame test:4206 --text "a person surfing" --cfg 3 --dit data/rvideo/ckpt/dit_large.pt --out docs/rvideo_samples_large/play_surf_large
+text: "a person surfing"
+first frame: held-out test clip 4206 (Surfing)
+checkpoints: data/rvideo/ckpt/vae.pt + data/rvideo/ckpt/dit_large.pt
+sampled 32 euler steps, cfg 3.0, on cpu in 22.0s
+judge top-3: Surfing 0.88, FrontCrawl 0.01, Nunchucks 0.01; asked class Surfing p=0.88 OK
+first 4 generated frames vs the real continuation: PSNR 17.23 dB (repeat-first-frame 17.93); motion 5.9 vs real 12.2
+```
+![](rvideo_samples_large/play_surf_large.gif)
 
 ```
 $ python -m nano_everything.rvideo_train play --first-frame test:1234 --text "a person swinging a golf club" --out docs/rvideo_samples/play_golf

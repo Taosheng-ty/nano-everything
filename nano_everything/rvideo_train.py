@@ -604,7 +604,7 @@ def play(args, parser: argparse.ArgumentParser):
     el = time.time() - t0
     asked = R.class_of_caption(args.text)
     verdict_parts = [f"{out.shape[0]} frames at {R.FPS:.0f} fps, {R.SIZE}x{R.SIZE}; motion {R.motion_magnitude(out[None]).item():.1f}"]
-    print(f'text: "{args.text}"\nfirst frame: {source}\ncheckpoints: {show(ckpt_path("rvideo", "vae.pt"))} + {show(ckpt_path("rvideo", "dit.pt"))}'
+    print(f'text: "{args.text}"\nfirst frame: {source}\ncheckpoints: {show(args.vae or ckpt_path("rvideo", "vae.pt"))} + {show(args.dit or ckpt_path("rvideo", "dit.pt"))}'
           f'\nsampled {args.steps} {args.method} steps, cfg {args.cfg}, on {device} in {el:.1f}s')
     if clf is not None:
         with torch.no_grad():

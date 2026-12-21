@@ -1,6 +1,6 @@
 # Module 17 samples and metrics: real video in a 3-D causal VAE latent space
 
-Checkpoints `data/rvideo/ckpt/vae.pt`, `data/rvideo/ckpt/dit.pt` (step 40000), `data/rvideo/ckpt/classifier.pt`. 512 held-out UCF-101 test clips (33 frames, 8 fps, 64x64), 32 Euler steps, guidance 2.0. Written by `python -m nano_everything.rvideo_train eval`.
+Checkpoints `data/rvideo/ckpt/vae.pt`, `data/rvideo/ckpt/dit.pt` (step 40000), `data/rvideo/ckpt/classifier.pt`; the scaled-up `data/rvideo/ckpt/dit_large.pt` is reported in the last section. 512 held-out UCF-101 test clips (33 frames, 8 fps, 64x64), 32 Euler steps, guidance 2.0. Written by `python -m nano_everything.rvideo_train eval`.
 
 ## VAE reconstruction (held-out clips)
 
@@ -92,3 +92,32 @@ the worst cases.
 `play` examples from the handout's "Try it" section (`docs/rvideo_tutorial.md`): `play_golf.gif`, `play_golf_cello.gif`
 (same first frame, a caption that contradicts it), `play_surf.gif`, `play_horses.gif` (a fast clip the model cannot
 follow), `play_drums_t2v.gif` (text only).
+
+## Scaled-up DiT: `dit_large` (105M, 60 000 steps × 64 clips)
+
+Same VAE, judge, 512 held-out clips, 32 Euler steps and guidance 2 as above; the DiT has `d_model 640`, 14 layers
+and 10 heads (3.4× the released model) and saw 1.5× as many clips. Trained in 3.6 h on one idle H200. Full JSON in
+[`rvideo_samples_large/metrics.json`](rvideo_samples_large/metrics.json); the handout's Training section reads the
+two models side by side.
+
+| clips | judge top-1 | judge top-5 | FD vs real test | PSNR-4 | SSIM-4 | motion |
+|---|---|---|---|---|---|---|
+| I2V: first frame + caption (`dit`, released) | 0.510 | 0.746 | 4.6 | 19.21 | 0.590 | 8.63 |
+| I2V: first frame + caption (`dit_large`) | 0.545 | 0.795 | 3.9 | 19.74 | 0.619 | 7.31 |
+| T2V: caption only (`dit`, released) | 0.340 | 0.639 | 9.4 | — | — | 8.22 |
+| T2V: caption only (`dit_large`) | 0.674 | 0.873 | 8.5 | — | — | 5.91 |
+| real test clips / FD floor | 0.523 | 0.773 | 0.0 / 5.6 | — | — | 8.56 |
+
+| guidance (I2V, 256 clips, `dit_large`) | judge top-1 | judge top-5 | FD | PSNR-4 | motion |
+|---|---|---|---|---|---|
+| 1.0 | 0.508 | 0.754 | 6.5 | 19.79 | 7.11 |
+| 2.0 | 0.594 | 0.812 | 6.4 | 19.72 | 7.54 |
+| 3.0 | 0.625 | 0.836 | 6.6 | 19.41 | 8.03 |
+| 5.0 | 0.680 | 0.871 | 7.2 | 18.73 | 9.17 |
+
+The same showcase script, run on `dit_large` with `--dit` and `--out docs/rvideo_samples_large`, keeps 75 of 160
+first-frame clips on all criteria (released model: 67) and 93 on the strict top-1 judge (78); text only 18 of 24
+pass the strict judge (7 before). Criteria, pass rates and worst cases:
+[`rvideo_samples_large/showcase.md`](rvideo_samples_large/showcase.md).
+
+![](rvideo_samples_large/showcase_gallery.gif)
