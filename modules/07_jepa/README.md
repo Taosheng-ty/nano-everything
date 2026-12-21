@@ -239,10 +239,11 @@ token three, so the head dimension is split into one chunk per axis and each chu
 by its own coordinate with the base model's 1D rotation $R(\cdot)$:
 
 $$
-\operatorname{RoPE}_A(q, p) = \big[\, R(p_1)\, q^{(1)} \,;\, \dots \,;\, R(p_A)\, q^{(A)} \,\big],
-\qquad
+\begin{aligned}
+\operatorname{RoPE}_A(q, p) &= \big[\, R(p_1)\, q^{(1)} \,;\, \dots \,;\, R(p_A)\, q^{(A)} \,\big], \\
 \big\langle \operatorname{RoPE}_A(q, p),\, \operatorname{RoPE}_A(k, p') \big\rangle
-= \sum_{a = 1}^{A} \big\langle q^{(a)},\, R(p'_a - p_a)\, k^{(a)} \big\rangle ,
+&= \sum_{a = 1}^{A} \big\langle q^{(a)},\, R(p'_a - p_a)\, k^{(a)} \big\rangle ,
+\end{aligned}
 \tag{2}
 $$
 
@@ -306,8 +307,12 @@ $B_{\text{ctx}}$ with $\sigma \in [0.85, 1.0]$ and aspect 1, and the union of th
 removed from it; the context is resampled if fewer than `min_context` patches remain.
 
 **Spec.** `sample_masks(rng, spec=MaskSpec())` returns `(ctx, [t_1, ..., t_4])` as sorted long
-tensors, one pair per batch. The procedure, the four targets, the aspect range 0.75 to 1.5 and
-the context scale are I-JEPA's (`src/masks/multiblock.py`); the target scale is not: I-JEPA draws
+tensors, one pair per batch; all randomness goes through the `numpy` generator `rng`, and the
+context draw is retried up to 100 times until at least `min_context = 8` patches survive the
+removal. The procedure, the four targets, the aspect range 0.75 to 1.5 and
+the context scale are I-JEPA's (`src/masks/multiblock.py`; one difference of convention: I-JEPA
+applies the aspect ratio as height / width, eq. 3 as width / height, so its blocks lean tall and
+these lean wide); the target scale is not: I-JEPA draws
 each target at 0.15 to 0.2 of the image, which on an 8 × 8 grid would be 10 to 13 patches per block,
 and four of them would cover most of the frame, so `MaskSpec` uses 0.06 to 0.15 (blocks of 2 × 2 to about 3 × 4
 patches). Same mechanism, smaller blocks for a smaller grid. `_sample_block` (provided) draws
@@ -365,8 +370,10 @@ I-JEPA keeps both, as do V-JEPA and V-JEPA 2.
   `mask_token` per target position, run the blocks over `[context ; targets]` with RoPE at each
   token's grid position, keep the *target* slice (the last `len(tgt_idx)` tokens), apply `ln` and
   project back with `out`. Input `(B, Nc, d_model)`, output `(B, Nt, d_model)`.
-- `ema_momentum(step, total)`: eq. 5, linear 0.996 to 1.0, reaching 1.0 exactly at step
-  `total - 1`. `ema_update(target, online, m)`: in-place $\bar\theta \leftarrow m \bar\theta + (1 - m) \theta$.
+- `ema_momentum(step, total, start=0.996, end=1.0)`: eq. 5, linear from `start` to `end`,
+  reaching `end` exactly at step `total - 1` (and `start` when `total <= 1`); the §3 test calls it
+  with `0.99, 1.0`. `ema_update(target, online, m)`: in-place $\bar\theta \leftarrow m \bar\theta + (1 - m) \theta$
+  over `zip(target.parameters(), online.parameters())`, under `no_grad`.
 - `IJEPA.loss(patches, ctx_idx, tgt_list, use_stopgrad=True)`: eq. 4. Targets from the target
   encoder under `torch.no_grad()`, per-token LayerNorm without affine (as in I-JEPA's
   `train.py`), smooth-L1 on the target positions averaged over blocks. The I-JEPA paper writes
@@ -440,11 +447,13 @@ entropy of the normalised singular values of the $(n, D)$ embedding matrix $Z$,
 $$
 \operatorname{RankMe}(Z) = \exp\Big( -\sum_{k} p_k \log p_k \Big),
 \qquad
-p_k = \frac{\sigma_k(Z)}{\sum_j \sigma_j(Z)} + \epsilon ,
+p_k = \frac{\sigma_k(Z)}{\sum_j \sigma_j(Z) + \epsilon} + \epsilon ,
+\qquad \epsilon = 10^{-7},
 \tag{6}
 $$
 
-which reads as an effective rank between 1 and $\min(n, D)$.
+which reads as an effective rank between 1 and $\min(n, D)$ (the $\epsilon$ inside the log keeps
+$0 \log 0$ from being formed; the one in the denominator guards an all-zero matrix).
 
 **Spec.** `per_dim_variance(z)`: `(..., D)` to `(D,)` biased variances over all other axes.
 `effective_rank(z)`: eq. 6 on the flattened `(n, D)` matrix, **no centering** (a representation
@@ -503,7 +512,9 @@ T_m^{\text{tube}} = \bigcup_{t = 0}^{N_t - 1} \{\, i + 64\, t : i \in T_m \,\} .
 $$
 
 **Spec.** `tubelets(clips, t_patch)`: `(B, T, 3, 64, 64)` to `(B, (T / t_patch) · 64, t_patch · 192)` in
-(time, row, col) order; `video_positions(num_t)` (provided) gives the matching `(t, row, col)`
+(time, row, col) token order, the features inside a tubelet flattened as (frame, channel, row,
+column), so a tubelet is the `t_patch` consecutive patch vectors of eq. 1 concatenated;
+`video_positions(num_t)` (provided) gives the matching `(t, row, col)`
 table; `sample_tube_masks(rng, num_t)`: call `sample_masks` once and offset every index by
 `t · 64` for each time step (eq. 7), so the *same* spatial cells are hidden in every frame. `VJEPA`
 (provided) wires them into the I-JEPA class with a 3-axis RoPE; its default width is 144 with 6
@@ -612,7 +623,8 @@ it over `--unroll` free-running steps (default 1).
 **Notice.** This section contains the one real failure of the reference run, kept on purpose.
 With plain smooth-L1 on all tokens the predictor trained to a loss of 4e-4 and looked converged,
 yet its one-step position accuracy was 0.43, which is the fraction of transitions where the agent
-does not move (STAY, or walking into a wall). Dividing the loss by the mean squared change in the
+does not move (STAY, or walking into a wall; the loss-variant study in §8 re-measured the same
+failure at 0.42). Dividing the loss by the mean squared change in the
 batch makes the objective O(1) exactly on the moving tokens: one-step accuracy went to 0.99 with
 no other change, and to 1.00 at 6k steps (§8). The papers never needed this because natural video
 moves: a robot arm changes a large fraction of the patches between frames, so plain L1 or MSE
@@ -664,8 +676,9 @@ frame; `<` instead of `<=` would hide a frame from itself.*
 - `BlockCausalPredictor.forward(z (B, K, N, D), actions (B, K)) -> (B, K, N, D)`: project to the
   predictor's own width `d_pred` (`inp`), prepend one action-embedding token per frame, flatten
   the frames into one sequence, run the blocks with 3D RoPE on `(frame, row, col)` (action token
-  at `(t, 8, 8)`) and the block-causal mask, drop the action slots, project back (`out`) and
-  return `ln(out + z)` with the residual from the *same* frame. `K` may be anything up to `window`.
+  at `(t, 8, 8)`) and the block-causal mask, drop the action slots, normalise in the predictor's
+  width (`ln_pred`, an RMSNorm over `d_pred`), project back (`out`) and return `ln(out(ln_pred(x)) + z)`
+  with the residual from the *same* frame and `ln` an RMSNorm over `D`. `K` may be anything up to `window`.
 - `BlockCausalPredictor.rollout(z0 (B, N, D), actions (B, H)) -> (B, H, N, D)`: keep a history
   that starts at `[z0]`; at step `t` run `forward` on the last `window` frames of the history and
   the matching actions, keep the *last* frame's prediction, append it.
@@ -850,8 +863,8 @@ reads:
   return `WorldModel(cfg, enc, dyn).eval()`.
 
 The training script writes `data/jepa/ckpt/world_model.pt`. Latents are `(B, 64, 128)`; actions
-are integers 0..4 as in `BlockWorld`. The config's `extra` dict records the run directory and the
-path of the trained `TemporalDistance` head (`temporal_distance.pt`, loadable with
+are integers 0..4 as in `BlockWorld`. The config's `extra` dict records the run directory, the
+`--unroll` setting and the path of the trained `TemporalDistance` head (`temporal_distance.pt`, loadable with
 `TemporalDistance(128, max_gap=8).load_state_dict(...)`) for planners that want a monotone cost.
 
 > **Problem (interface): The checkpoint contract (1 point)**
@@ -875,11 +888,14 @@ path and your class name forever.
 
 ## §8 Experiments
 
-All stages use one recipe: BlockWorld with the goal marker drawn (`draw_goal=True`), 20,000
-random-policy trajectories, AdamW with peak learning rate 1e-3, cosine decay with 200 warmup
-steps, weight decay 0.05 for the pretraining and video stages and 0.01 for the dynamics stages,
-batch 128 (64 clips for video), fp32, one H200 shared with two other
-jobs (peak memory under 6 GB). The encoder is $D = 128$, 4 layers, 4 heads over 8 × 8 patches of
+All stages use one recipe: BlockWorld with the goal marker drawn (`draw_goal=True`),
+random-policy data from `--n-train 20000` (20,000 one-step trajectories, 40,000 frames, for
+pretraining; 5,000 four-frame clips for video; 10,000 transitions for dynamics; 5,000 eight-step
+trajectories for the temporal-distance head), AdamW with peak learning rate 1e-3, cosine decay
+to 1e-5 with 200 warmup steps, weight decay 0.05 for the pretraining and video stages and 0.01
+for the dynamics stages, gradient-norm clipping at 1.0 for the JEPA and latent-dynamics
+objectives, batch 128 (64 clips for video), fp32, one H200 shared with two other jobs (peak
+memory under 6 GB). The encoder is $D = 128$, 4 layers, 4 heads over 8 × 8 patches of
 64 × 64 frames (64 tokens); the predictor $d_\text{pred} = 64$, 2 layers; the action-conditioned
 dynamics 3 layers.
 
@@ -915,10 +931,10 @@ python -m nano_everything.jepa.train block_causal --bc-loss normalized_delta  # 
 
 ![pretrain loss](results/pretrain_loss.png) ![rank](results/pretrain_rank.png)
 
-*Figure 4. Left: the I-JEPA smooth-L1 loss and the pixel autoencoder's MSE over 6000 steps.
-Right: per-dimension variance and RankMe effective rank of the target encoder's latents. The
-rank dips to 2 around step 700 before the EMA target starts carrying information, then climbs
-to 14 of 128.*
+*Figure 4. First panel: the I-JEPA smooth-L1 loss and the pixel autoencoder's MSE over 6000
+steps. Second panel: the RankMe effective rank of the target encoder's latents (the table below
+gives the per-dimension variance). The rank dips to 2 around step 700 before the EMA target
+starts carrying information, then climbs to 14 of 128.*
 
 | | step 0 | step 5999 |
 |---|---|---|
@@ -992,8 +1008,8 @@ held-out trajectories, with the single-step §5 predictor as the baseline:
 ![block-causal rollout, L1](results/block_causal_rollout_l1.png) ![block-causal rollout, normalized delta](results/block_causal_rollout_normalized_delta.png)
 
 *Figure 7. Free-running and teacher-forced decoded accuracy of the block-causal predictor
-against horizon, trained with L1 (left, the paper's loss) and with the normalised-delta loss
-(right), each against the single-step predictor from the same run.*
+against horizon, trained with L1 (the paper's loss) in the first panel and with the
+normalised-delta loss in the second, each against the single-step predictor from the same run.*
 
 | horizon | single-step free | block-causal, L1, free | block-causal, L1, teacher-forced | block-causal, normalized delta, free | block-causal, normalized delta, teacher-forced |
 |---|---|---|---|---|---|
@@ -1058,8 +1074,8 @@ Reading, one paragraph per finding:
   took one-step accuracy to 0.99 at 3k steps and 1.00 at 6k. Unrolling during training did not
   help from scratch (stuck at 0.42 at 3k; 0.60 at horizon 8 vs 0.97 for one-step training at 6k).
   The §5b rows repeat the finding with the paper's full recipe: L1 plus teacher forcing plus a
-  four-step rollout loss stays at 0.39 (the no-op rate; teacher-forced accuracy 0.35 to 0.47 at
-  every horizon), and the same layout with eq. 9 is the best model in the module, 1.000 at every
+  four-step rollout loss stays at 0.39 (the no-op rate; teacher-forced accuracy between 0.34 and
+  0.48 at every horizon), and the same layout with eq. 9 is the best model in the module, 1.000 at every
   horizon with a latent error that stays flat (3.1e-4) instead of growing fourfold. History and a
   rollout term buy long-horizon stability once the loss sees the motion, and nothing before that.
 - (c) *Planning costs.* Final-state L2 is nearly flat in BFS distance (correlation 0.26) yet plans
@@ -1192,9 +1208,9 @@ system, §5's single-step predictor and its loss); OMITTED = no counterpart here
 |---|---|---|---|
 | Data / environment | 64 × 64 renders of an 8 × 8 deterministic grid world, random-policy trajectories (`core/blockworld.py`) | I-JEPA: ImageNet-1k; V-JEPA: VideoMix2M (2M videos); V-JEPA 2: 1M+ hours of video, then 62 h of unlabeled Droid robot video for 2-AC; DINO-WM: offline trajectories from simulated manipulation / navigation suites | SIMPLIFIED (toy, exact oracles instead of scale) |
 | Patchify and positions (§1, §2a) | 8 px patches = one grid cell; `MultiAxisRoPE`, 2D `(row, col)` for images, 3D `(t, row, col)` for video | I-JEPA / V-JEPA: 16 px patches (V-JEPA 2 × 16 × 16 tubelets), fixed sin-cos absolute positions; V-JEPA 2: 3D RoPE | SAME as V-JEPA 2 (RoPE); I-JEPA and V-JEPA use absolute sin-cos |
-| Masking (§2b) | 4 target blocks, scale 0.06 to 0.15, aspect 0.75 to 1.5; one context block, scale 0.85 to 1.0, minus the targets (`sample_masks`) | I-JEPA `src/masks/multiblock.py`: 4 targets at scale 0.15 to 0.2, same aspect range, same context rule | SIMPLIFIED (smaller target scale for an 8 × 8 grid; procedure identical) |
+| Masking (§2b) | 4 target blocks, scale 0.06 to 0.15, aspect (width / height) 0.75 to 1.5; one context block, scale 0.85 to 1.0, minus the targets, resampled up to 100 times until at least 8 patches remain (`sample_masks`) | I-JEPA `src/masks/multiblock.py`: 4 targets at scale 0.15 to 0.2, aspect 0.75 to 1.5 read as height / width (`h = round(sqrt(keep · a))`), same context rule with `min_keep` 10 and a retry that drops one target constraint after 20 failed draws | SIMPLIFIED (smaller target scale for an 8 × 8 grid; the aspect ratio is applied as width / height, so blocks lean wide where the paper's lean tall; the retry rule is simpler) |
 | Encoder (§2a) | `ViTEncoder`: pre-norm blocks from `modules.py` (RMSNorm, SwiGLU, bidirectional attention), $D$ 128, 4 layers | ViT-B/L/H (I-JEPA), ViT-L/H (V-JEPA), ViT-g (V-JEPA 2) with LayerNorm + GELU MLP blocks; context encoder sees only visible patches, as here | SAME up to block flavour and scale |
-| EMA target encoder and target normalisation (§2c) | `ema_momentum`: linear 0.996 to 1.0 over training; targets `F.layer_norm`-ed per token under `no_grad` | I-JEPA: EMA 0.996 to 1.0 linear, `F.layer_norm` on targets (`train.py`); V-JEPA the same schedule from 0.998, V-JEPA 2 the same recipe | SAME |
+| EMA target encoder and target normalisation (§2c) | `ema_momentum`: linear 0.996 to 1.0 over training; targets `F.layer_norm`-ed per token under `no_grad` | I-JEPA: EMA 0.996 to 1.0 linear over training (`ipe_scale` 1.0), `F.layer_norm` on targets (`train.py`); V-JEPA the same schedule from 0.998 but stretched by `ipe_scale` 1.25, so it ends near 0.9996 rather than at 1.0; V-JEPA 2 the same recipe | SAME |
 | Predictor (§2c) | `Predictor`: narrow ($d_\text{pred}$ 64 vs encoder 128), learned mask token per target position, RoPE at the target's position, keep the target slice | I-JEPA `VisionTransformerPredictor`: width 384 regardless of encoder size, mask tokens + target position embeddings, 6 to 16 layers depending on the encoder | SAME |
 | Objective (§2c) | smooth-L1 between predicted and layer-normed target latents, averaged over target blocks | I-JEPA: L2 in the paper, `F.smooth_l1_loss` in the released `src/train.py`; V-JEPA and V-JEPA 2: L1 | SAME as I-JEPA's code (V-JEPA's L1 also works here) |
 | Collapse diagnostics (§3) | `per_dim_variance`, `effective_rank` (RankMe), the no-stop-gradient ablation | RankMe [9] and variance are the analysis tools of the JEPA papers; VICReg's variance term [8]; BYOL / SimSiam for the stop-gradient story [6, 7] | SAME (diagnostics, not a training term) |
@@ -1348,7 +1364,7 @@ P(\text{hit}) = 1 - \big( 1 - 5^{-6} \big)^{512} = 1 - \exp\big( 512 \ln(1 - 6.4
 $$
 
 about 3.2 % per seed (the first-order estimate $512 / 15{,}625 = 3.3\,\%$), and
-$0.032^3 = 3.4 \times 10^{-5}$ for all three seeds. CEM finds it every time because the Hamming
+$0.0322^3 = 3.4 \times 10^{-5}$ for all three seeds. CEM finds it every time because the Hamming
 cost is separable over steps: among the 8 best of 64 random sequences, those that match the
 target at step $t$ are over-represented (a match lowers the cost by one regardless of the other
 steps), so the refit of eq. 13 raises $\pi_t(\text{target}_t)$ above $1 / 5$ at *every* step at

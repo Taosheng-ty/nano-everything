@@ -19,7 +19,8 @@ other jobs; peak memory under 6 GB.
 
 Model: ViT encoder d_model 128, 4 layers, 4 heads, 8 x 8 patches of 64 x 64 frames (64
 tokens); predictor d_pred 64, 2 layers; action-conditioned dynamics 3 layers; AdamW lr 1e-3,
-cosine, weight decay 0.01. Frames are rendered with the goal marker (`draw_goal=True`).
+cosine, weight decay 0.05 for the pretraining and video stages and 0.01 for the dynamics
+stages. Frames are rendered with the goal marker (`draw_goal=True`).
 
 ## §1 to §3: representation learning, no collapse
 
@@ -27,7 +28,7 @@ cosine, weight decay 0.01. Frames are rendered with the goal marker (`draw_goal=
 
 | | step 0 | step 5999 |
 |---|---|---|
-| I-JEPA stage loss (smooth-L1; the paper uses L2) | 0.563 | 0.017 |
+| I-JEPA stage loss (smooth-L1, as in I-JEPA's code; the paper writes L2) | 0.563 | 0.017 |
 | per-dim variance of latents | 0.028 | 0.324 |
 | RankMe effective rank (of 128) | 2.87 | 14.30 |
 | pixel-AE MSE | 1.19 | < 1e-7 |
