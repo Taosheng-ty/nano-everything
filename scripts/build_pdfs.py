@@ -35,6 +35,8 @@ HEADER = r"""
 \setlength{\parskip}{4pt plus 1pt}
 \usepackage{float}
 \floatplacement{figure}{H}
+% unicode-math maps \setminus to U+29F5, which neither Latin Modern Math nor DejaVu Math has (null glyph)
+\AtBeginDocument{\let\setminus\smallsetminus}
 """
 
 
@@ -96,8 +98,10 @@ def greek_to_math(body: str) -> str:
     code blocks and existing math are left alone."""
     parts = re.split(r"(```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]+\$)", body, flags=re.S)
     for i in range(0, len(parts), 2):          # even indices are prose
+        parts[i] = re.sub(r"π0\.5", r"$\\pi_{0.5}$", parts[i])   # before the π0 rule; "$\\pi$0.5" breaks pandoc math
         parts[i] = re.sub(r"π(?:₀|0(?![\d.]))", r"$\\pi_0$", parts[i])
         parts[i] = re.sub(r"π", r"$\\pi$", parts[i])
+        parts[i] = parts[i].replace("≪", "$\\ll$").replace("≫", "$\\gg$")   # DejaVu Serif has no U+226A/B
     return "".join(parts)
 
 
