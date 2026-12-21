@@ -616,7 +616,7 @@ class DiTBlock(nn.Module):
 
 
 class MMDiTBlock(nn.Module):
-    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §2.3).
+    """(optional) Dual-stream block, the SD3 / FLUX "MMDiT" design (Esser et al. 2024, §4).
 
     Spec: two DiTBlock-sized weight sets, ``txt`` for the first ``n_text`` tokens and ``img``
     for the rest (reference + target). Each stream has its own ``norm1, norm2, ffn, adaLN``
@@ -1028,7 +1028,9 @@ def random_hole_mask(b: int, h: int, w: int, generator: torch.Generator | None =
         ``(B, 1, H, W)`` float mask, 1 inside the hole, 0 outside.
     Pitfalls:
         ``test_make_reference_and_baselines`` checks the hole area is between ``0.3²`` and
-        ``0.6²`` of the image, so clamp but do not round the side lengths up.
+        ``0.6²`` of the image on a seeded draw, so keep the draw order above (one ``rand(B, 2)``
+        for the two fractions, then ``randint`` for top and left per image) and floor the side
+        lengths: your holes are then the reference's holes.
     """
     # TODO — Problem (tasks), §5, 1 point. Steps:
     #   1. ``fr = min_frac + (max_frac - min_frac) · rand(B, 2)``; ``hh = (fr[:, 0] h).long().clamp(1, h)``, same for ``ww``.
