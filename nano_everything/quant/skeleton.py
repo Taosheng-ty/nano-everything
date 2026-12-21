@@ -555,6 +555,8 @@ def block_linear_bytes(model: nn.Module) -> int:
                 total += mod.weight.numel() * mod.weight.element_size()
             elif isinstance(mod, FakeQuantLinear):
                 total += mod.weight.numel() * mod.fmt.bits // 8
+            elif isinstance(mod, LoRAQuantLinear):   # the frozen base plus its unmerged adapters
+                total += mod.base.nbytes() + sum(p.numel() * p.element_size() for p in (mod.lora_A, mod.lora_B))
     return total
 
 
@@ -1504,6 +1506,8 @@ def weight_bytes_per_token(model: nn.Module) -> int:
             total += mod.weight.numel() * mod.weight.element_size()
         elif isinstance(mod, FakeQuantLinear):
             total += mod.weight.numel() * 2
+        elif isinstance(mod, LoRAQuantLinear):   # its base QuantLinear is visited separately; add the adapters a decode step also reads
+            total += sum(p.numel() * p.element_size() for p in (mod.lora_A, mod.lora_B))
         elif isinstance(mod, QuantEmbedding):
             total += mod.embedding_dim + 4
         elif isinstance(mod, (Embedding, nn.Embedding)):

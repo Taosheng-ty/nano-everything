@@ -19,7 +19,7 @@ The fp16 model's own continuations are well-formed on 72% of the prompts (the te
 
 ## Kept prompts
 
-**Selection:** prompts where every model's continuation is well-formed; three where all quantized models are token-identical to fp16, three where int4-g128 GPTQ diverges earliest. Sorted by prompt length.
+**Selection:** prompts where every model's continuation is well-formed; three where int4-g128 GPTQ diverges earliest, and three where all quantized models are token-identical to fp16 (when fewer than three such prompts exist, the next well-formed prompts fill the gallery). Sorted by prompt length.
 
 | file | prompt | int8 prefix | int4-g128 GPTQ prefix | int4-g128 AWQ prefix | FP8 W8A8 prefix | W8A8 SmoothQuant prefix | int4-g128 QAT prefix |
 |---|---|---|---|---|---|---|---|

@@ -315,7 +315,7 @@ Scales must stay strictly positive.
 > error follows the mantissa (2⁻⁴ relative for e4m3, 2⁻³ for e5m2); the NF4 test checks that
 > NF4 beats symmetric int4 on Gaussian weights; `test_formats_e2m1_block_scaled_mxfp4_and_nvfp4`
 > checks that a block whose maximum is $6 \cdot 2^{k}$ reproduces the e2m1 grid exactly at MXFP4
-> scale $2^{k}$, that the eight midpoints round to even, that every MX scale is a power of two
+> scale $2^{k}$, that the seven midpoints round to even and 7.9 saturates to 6, that every MX scale is a power of two
 > with $\operatorname{amax} / s \in [4, 8)$, that every NVFP4 block scale is an e4m3 value times
 > the tensor scale, and that NVFP4's error is below MXFP4's on Gaussian weights.
 >
@@ -637,8 +637,9 @@ act_quant="per_tensor"` is the all-static-shaped variant that int8 cannot afford
 activations without smoothing: **+0.34** nats. Per-tensor `e4m3` weights *and* activations,
 without smoothing: **+0.0054**. Per-token `e4m3`: **+0.0045**, against +0.0017 for fp8
 weights alone, so quantizing every activation to 3 mantissa bits costs about 0.003 nats, a
-sixth of int4-g128 GPTQ's gap and a sixtieth of what the same granularity costs int8. That
-is the entire reason the industry moved: SmoothQuant is a repair for a grid that cannot
+sixth of int4-g128 GPTQ's gap; per tensor the activations cost 0.004 (+0.0054 against
++0.0017) where one int8 grid per tensor costs 0.34, about a ninetieth. That is the entire
+reason the industry moved: SmoothQuant is a repair for a grid that cannot
 represent outliers, and a floating grid does not need the repair. The cost shows up in
 agreement rather than loss: a third of the greedy continuations stay identical to fp16 (0.34)
 against 0.78 for int8 weight-only and 0.53 for smoothed int8 W8A8, because the activation
@@ -869,8 +870,9 @@ $$
 which in code is one line: `w + (fake_quant(w) − w).detach()`. The scale is recomputed from
 the current weights every step, so weights can migrate across grid boundaries. QAT is current
 practice again: Google released Gemma 3 in QAT int4 checkpoints (2025) [19] trained this way
-for a few thousand steps from the bf16 model, and Meta's Llama 3.2 1B / 3B "SpinQuant" [23]
-and "QLoRA" variants are QAT with rotations and with adapters respectively. QLoRA [7] is the
+for a few thousand steps from the bf16 model, and Meta's Llama 3.2 1B / 3B quantized releases
+come as "QLoRA" (QAT with LoRA adapters) and "SpinQuant" [23] (post-training, with learned
+rotations). QLoRA [7] is the
 cheaper cousin and the reason NF4 exists: freeze the base in NF4 (here: the `int4-g128` GPTQ
 model, or `nf4-g64`), train fp16 low-rank adapters next to it, and keep them unmerged at
 inference,
@@ -1003,17 +1005,18 @@ int4 weights with at most 64 rows on CUDA when `use_kernel` is set.
 graph so you see device time, not Python. The fp16 GEMV reaches 4.3 TB/s at n = 16384 (the
 H200's HBM3e peak is 4.8), so cuBLAS *is* memory-bound and the only way to beat it is to read
 fewer bytes. The reference kernel reads 3.7× fewer bytes (4-bit codes plus a scale and zero per
-128 weights) and is nevertheless *slower*: 0.5–0.8× the speed of fp16 at batch 1, 0.35–0.5×
+128 weights) and is nevertheless *slower*: 0.36–0.83× the speed of fp16 at batch 1, 0.33–0.50×
 at 8 rows, pulling 740 GB/s of int4 at n = 16384 where it would need 1.2 TB/s just to break
 even. It is compute-bound in the dequantization arithmetic: each weight costs a shift, a mask,
 two int→float conversions and a multiply-add in fp32, and an un-tuned Triton reduction runs
-those at about a tenth of the GPU's fp32 rate. Marlin gets to 3.9× of fp16 at batch 1 with
+those at about a tenth of the GPU's fp32 rate. Marlin reaches 3.87× of fp16 at batch 1 (the
+ceiling once the group scales are counted, per its README) with
 asynchronous copies, a weight layout permuted to match the tensor-core fragment order so the
 nibble split is a single `lop3` and the dequantized fragment lands directly in a `mma`
 register, and a careful split-K; those are engineering, not new ideas, but they are the
 difference between a kernel that proves the structure and one you would ship. The
 end-to-end number on the 4-layer model is the other lesson. In eager mode every format decodes
-at 90–180 tok/s and the ordering is launch cost (a Linear here is a 512 × 512 or 1344 × 512
+at 80–180 tok/s and the ordering is launch cost (a Linear here is a 512 × 512 or 1344 × 512
 GEMV that cuBLAS finishes in 3 µs of device time, while the eager Triton path costs about 95 µs
 of host time per call), so the eager column of §11 says nothing about formats. Under the
 engine's CUDA graphs (Module 1, §10), which capture the quantized models unchanged, the device
@@ -1059,7 +1062,7 @@ sweep below and `report` writes `modules/16_quant/results.md` with the figures.
 > does not, (e) where MXFP4 and NVFP4 land between `int4-g128`, `int4-g32` and fp8, and why.
 >
 > ```bash
-> python -m nano_everything.quant.train eval --model tinystories      # the sweep, ~20 min on one H200
+> python -m nano_everything.quant.train eval --model tinystories      # the sweep, ~10 min on one H200
 > python -m nano_everything.quant.train eval --model owt
 > python -m nano_everything.quant.train kv --model tinystories && python -m nano_everything.quant.train kv --model owt
 > python -m nano_everything.quant.train bench && python -m nano_everything.quant.train outliers
@@ -1106,8 +1109,8 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
 - (a) *RTN vs GPTQ vs AWQ.* At int8 all three are lossless (+0.0001 to +0.0002) and the
   calibration run buys nothing. At int4 GPTQ is best on both models and at both group sizes,
   cutting RTN's penalty by 30–40%; AWQ removes 2–11% of it. Group size is the other lever:
-  `g32` RTN (+0.019) already beats `g128` GPTQ's RTN baseline (+0.030) at a cost of one extra
-  bit per weight; the two knobs trade bits for calibration compute. NF4 at `g64` lands between
+  `g32` RTN (+0.019) beats `g128` RTN (+0.030) and nearly matches `g128` GPTQ (+0.017) at a
+  cost of one extra bit per weight; the two knobs trade bits for calibration compute. NF4 at `g64` lands between
   int4-g128 RTN and int4-g32 RTN, as its bit budget (4.6 bits) suggests. The QAT and QLoRA
   rows then show what 400 steps of training buy on top of GPTQ: another 20–33% of the gap.
 - (b) *W8A8.* Per-tensor int8 activations without smoothing are catastrophic (+0.34 nats on
@@ -1148,13 +1151,13 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
   closer copy of the fp16 one.
 - (e) *MXFP4 and NVFP4.* Plain rounding is unkind to MXFP4: +0.039 / +0.037, worse than
   int4-g128 RTN (+0.030 / +0.027) at almost the same bytes, because its power-of-two scale
-  leaves up to a quarter of each block's range unused or saturated and e2m1 has only 15
-  values. GPTQ repairs a quarter to a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
+  leaves up to a third of each block's range unused (at $\operatorname{amax} / s = 4$) or
+  saturates its top quarter (as $\operatorname{amax} / s \to 8$), and e2m1 has only 15 values. GPTQ repairs a quarter to a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
   it: the format assumes a quantization-aware or error-compensating pipeline, not RTN. NVFP4
   is the better format on every row: RTN +0.024 / +0.022 (NF4's level, better than int4-g128
   RTN), GPTQ **+0.016 / +0.017**, the best 4-bit-class result after `int4-g32` GPTQ (+0.011 /
   +0.012, which spends 5.25 bits per weight against NVFP4's 4.5), and the highest greedy
-  agreement of any 4-bit row on both models (0.28 identical, 0.50 prefix). Blocks of 16 with
+  agreement of any 4-bit row on both models (0.28 identical, 0.49–0.50 prefix). Blocks of 16 with
   an e4m3 scale track local magnitude as well as `g32` does with an fp32 scale and a zero point,
   at 0.75 bit less. The tok/s column for the MX rows measures the simulation (a gather-based
   dequantizer) and says nothing about the formats; on Blackwell they run at twice the fp8 rate.
@@ -1235,9 +1238,10 @@ reference on CPU at the cost of the memory saving, and `--kernel` on a GPU uses 
 The gallery is picked by `modules/16_quant/make_showcase.py`, not by hand: 32 prompts × 6
 released models, greedy, 32 tokens; a continuation is *well-formed* when at least 95% of its
 words occur in the TinyStories validation text and no word 3-gram repeats, and the headline
-per model is the share of prompts whose 32 tokens are identical to fp16's. Three kept prompts
-are ones where every quantized model agrees with fp16 token for token, three are ones where
-int4 GPTQ diverges early while every model's text stays well-formed. The per-format
+per model is the share of prompts whose 32 tokens are identical to fp16's. The selector keeps
+prompts on which every model's text is well-formed: three where int4 GPTQ diverges earliest,
+and three more (its first choice, prompts where all six quantized models are token-identical
+to fp16, did not occur; "Once upon a time" comes closest with four of six). The per-format
 agreement rates, every candidate's exact prefix length and the worst divergences verbatim are
 in `modules/16_quant/results/showcase.md`.
 
@@ -1264,14 +1268,14 @@ load-bearing component with no counterpart here (why).
 | §1 NF4 | bitsandbytes' 16-value grid, absmax per block of 64, `argmin` lookup | `bitsandbytes` `quantize_4bit(quant_type="nf4")`, block 64, plus double quantization of the absmax to 8 bits | SIMPLIFIED (no double quantization) |
 | §2 RTN, embeddings, head | Block Linears at the main format, `lm_head` int8 with the same method, embeddings int8 per row | GPTQ / AWQ releases: head and embeddings usually fp16; llama.cpp `Q4_K_M`: `output.weight` Q6_K, `token_embd` Q4_K | SIMPLIFIED (one policy; the real ones are per-tensor-type choices) |
 | §3 Hessian collection | `Calibrator`: forward hooks, running `2/n Σ x xᵀ`, block-by-block on the partially quantized model | `gptq.py: GPTQ.add_batch`, same formula and same sequential-block loop (`llama_sequential`) | SAME |
-| §3 GPTQ | `gptq_quantize`: dead columns, 1% damping, Cholesky of `H⁻¹` (upper), blocks of 128, group parameters from the compensated columns | `gptq.py: GPTQ.fasterquant`, identical; plus `actorder` (quantize columns by decreasing `H_ii`, needs `g_idx`) and `static_groups` | SIMPLIFIED (no act-order; Appendix B) |
+| §3 GPTQ | `gptq_quantize`: dead columns, 1% damping, Cholesky of `H⁻¹` (upper), blocks of 128, group parameters from the compensated columns | `gptq.py: GPTQ.fasterquant`, identical at `g128` (= its block size); when `g` is smaller than the block, `gptq.py` reads a group's parameters from `W`, compensated by earlier *blocks* only, where this module reads the columns compensated by every earlier column; plus `actorder` (quantize columns by decreasing `H_ii`, needs `g_idx`) and `static_groups` | SIMPLIFIED (no act-order; Appendix B) |
 | §4 AWQ scale search | Per scale group: `s = mean\|x\|^α / √(max·min)`, `α` on a 21-point grid, loss = Σ over the group's Linears of the layer output error on sampled inputs; folded into RMSNorm gains or the previous Linear's rows | `awq/quantize/auto_scale.py`: same `s` and grid (`n_grid=20`); the loss is on the *block* output (`module2inspect`, e.g. the whole attention for qkv); `auto_clip.py` then grid-searches a per-channel clipping of `max\|w\|`; `scale_ln_fcs` / `scale_fc_fc` are the same folds | SIMPLIFIED (per-Linear loss, no clipping search) |
 | §6 SmoothQuant | `smooth_scale`: `max\|x\|^α / max\|W\|^(1−α)`, `α = 0.5`, `max\|x\|` from calibration, folded as in §4 | `smoothquant/smooth.py: smooth_ln_fcs`, same formula and `α`; activation stats from 512 calibration samples (`calibration.py`) | SAME |
 | §6 int8 W8A8 | `W8A8Linear`: per-channel int8 weights, dynamic per-token (or per-tensor) int8 activations, `torch._int_mm` | SmoothQuant's `W8A8Linear` (`fake_quant.py`) with the same `per_token` / `per_tensor` modes; TensorRT-LLM / vLLM int8 kernels use *static* per-tensor activation scales calibrated offline | SAME (dynamic); OMITTED (static calibrated activation scales) |
 | §8 KV-cache quantization | Per-(token, head) int8 / int4 / fp8 scales on K after RoPE and on V; measured by fake quantization in a flat forward | Module 1's `KVPool(kv_dtype=fp8)` (bit-identical fp8 branch); vLLM `--kv-cache-dtype fp8` with *static per-layer* `k_scale, v_scale`; KIVI: per-channel K and per-token V at 2 bits, grouped, with a small fp16 residual window | SAME (Module 1 scheme); SIMPLIFIED (no per-channel K, no residual window) |
-| §9 QAT | `FakeQuantLinear`: STE `w + (fq(w) − w).detach()`, scale recomputed each step, init from the GPTQ model, 400 steps, exported exactly | LLM-QAT: same STE on weights (and activations, KV) with data-free distillation from the fp model for 100k steps; `torchao` `Int4WeightOnlyQATQuantizer` recomputes scales per step the same way | SIMPLIFIED (weights only, no distillation, 2% of pretraining tokens) |
+| §9 QAT | `FakeQuantLinear`: STE `w + (fq(w) − w).detach()`, scale recomputed each step, init from the GPTQ model, 400 steps, exported exactly | LLM-QAT: same STE on weights (and activations, KV) with data-free distillation from the fp model on 100k model-generated samples; `torchao` `Int4WeightOnlyQATQuantizer` recomputes scales per step the same way | SIMPLIFIED (weights only, no distillation, 2% of pretraining tokens) |
 | §9 QLoRA | `LoRAQuantLinear`: frozen `QuantLinear` + `(α/r) B A x`, `B = 0` init, adapters fp32, unmerged | QLoRA: frozen NF4 base with double quantization, bf16 LoRA on every Linear, paged optimizers; adapters stay unmerged at inference or are merged into a dequantized copy | SAME (mechanism); SIMPLIFIED (int4-g128 GPTQ base instead of NF4; no paged optimizer) |
-| §10 W4A16 kernel | Triton: nibble split, in-register dequant, `tl.dot` against even/odd activation columns, split-K with per-split partial sums; a separate GEMV kernel for batch 1 | Marlin (`vllm/.../marlin`): `cp.async` pipelining, a weight layout permuted to the `mma.sync` fragment order, split-K with a tiny reduction kernel, 16× fewer scale loads; exllama `q4_matmul`; llama.cpp `mul_mat_vec_q` (dp4a / int8 dot products) | SIMPLIFIED (same dataflow, none of the layout and pipelining work; §10 Notice quantifies the cost) |
+| §10 W4A16 kernel | Triton: nibble split, in-register dequant, `tl.dot` against even/odd activation columns, split-K with per-split partial sums; a separate GEMV kernel for batch 1 | Marlin (`vllm/.../marlin`): `cp.async` pipelining, a weight layout permuted to the `mma.sync` fragment order, split-K with a tiny reduction kernel, group scales reshuffled offline into the same order; exllama `q4_matmul`; llama.cpp `mul_mat_vec_q` (dp4a / int8 dot products) | SIMPLIFIED (same dataflow, none of the layout and pipelining work; §10 Notice quantifies the cost) |
 | §11 evaluation | Fixed-batch val loss, bytes (actual storage), batch-1 decode tok/s through Module 1's engine, greedy 32-token agreement with fp16 on 32 prompts | Papers: WikiText-2 / C4 perplexity at 2048 context and downstream accuracy (`lm-eval-harness`); engines: throughput and latency under load | SIMPLIFIED (the agreement metric is this module's addition; see §11 (d)) |
 | Inference integration | Module 1's `LLMEngine` serves the swapped model unchanged (it calls `layer.attn.q_proj(h)` etc.) | vLLM / SGLang select a quantization method per checkpoint (`quantization=` config), with fused kernels per format | SAME (by construction of Module 1) |
 | FP8 training | none; everything here is post-training on an fp32 checkpoint | DeepSeek-V3 (2024): fp8 `e4m3` GEMMs for every Linear in the forward and backward passes, activations scaled per 1×128 tile and weights per 128×128 block (so one outlier cannot flatten a row or a column), fp32 accumulation promoted to CUDA cores every 128 elements, bf16 master weights and optimizer states; the released checkpoint is the same `e4m3` + block-scale layout | OMITTED (needs a training run; §5's per-token / per-channel scales are the serving-time coarse version of its tiles) |
@@ -1325,7 +1329,8 @@ Where to read the real code, by section:
 - **3-bit formats** (one line, because nobody deploys them): `parse_format("int3-g128")` already
   works; in the reference runs int3-g128 lost +0.147 (RTN) / +0.091 (GPTQ) nats on TinyStories
   and +0.134 / +0.096 on OpenWebText, stored unpacked at more bytes than int4, which is the
-  argument against them in one row.
+  argument against them in one row (not part of the `eval` sweep; reproduce with
+  `quantize --model tinystories --format int3-g128 --method rtn --eval`, which runs on a CPU).
 - **Perplexity at 2048 context** on WikiText-2 with the OWT model (needs the §13 kernel from
   Module 1 or a lot of memory) to connect the numbers here to the ones in the papers.
 
@@ -1404,7 +1409,7 @@ embeddings are $1.05$ GB each.
 | NVFP4 | 4.5 | 3.93 GB | 4.98 GB | 4.45 GB | 1,078 | 3.4× |
 
 (int8 block bytes: $6.979$ GB of codes plus $1{,}376{,}256$ rows × 5 B $= 6.9$ MB of scales and
-zeros. int4-g128: $6{,}979{,}321{,}856 \times 0.5390625 = 3.762$ GB.) The int8 head is a fifth
+zeros. int4-g128: $6{,}979{,}321{,}856 \times 0.5390625 = 3.762$ GB.) The int8 head is an eighth
 of the 4-bit decode bytes, which is why real 4-bit releases argue about the head's format.
 NVFP4 reads 5% more bytes than MXFP4 because its scale is one byte per 16 weights instead of
 per 32; §7 shows that the extra quarter-bit buys the e4m3 scale that puts every block's

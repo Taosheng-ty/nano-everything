@@ -28,7 +28,7 @@ Fixed validation protocol: 100 seeded batches of 32 × 256 tokens, identical for
 | w8a8-pertensor | smooth | 1.3041 | +0.0294 | 3.68 | 22.9 | 12.5 | 17.7 MB | 91 | 526 | 0.47 | 0.66 |
 | w8a8-pertensor-nosmooth | smooth | 1.6153 | +0.3406 | 5.03 | 22.9 | 12.5 | 17.7 MB | 84 | 526 | 0.03 | 0.30 |
 | int4-g128 | qat | 1.2886 | +0.0139 | 3.63 | 17.1 | 6.7 | 11.9 MB | 140 | 931 | 0.12 | 0.37 |
-| int4-g128 | qlora | 1.2863 | +0.0116 | 3.62 | 19.5 | 0.0 | 11.9 MB | 97 | 683 | 0.09 | 0.32 |
+| int4-g128 | qlora | 1.2863 | +0.0116 | 3.62 | 19.5 | 9.2 | 14.4 MB | 97 | 683 | 0.09 | 0.32 |
 
 Worst greedy divergence per selected row (prompt → fp16 continuation | quantized continuation; number = tokens before the first difference):
 
