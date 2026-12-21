@@ -473,7 +473,12 @@ class DraftLMDrafter(Drafter):
 @dataclass
 class SpecStats:
     """What one speculative run records: per-step accepted counts (drafts only, without the
-    bonus token), the drafted and accepted tokens per step for rendering, and the totals."""
+    bonus token), the drafted and accepted tokens per step for rendering, and the totals.
+
+    Each entry of ``steps`` is a dict with ``gamma``, ``accepted`` (= n), ``draft``, ``committed``,
+    ``start`` (= S, the committed length when the step began) and the loop's invariant as
+    observed at that moment: ``cache_len`` and ``bank_len``, both of which must equal ``S − 1``
+    (``test_cache_and_bank_invariant`` asserts it for every step)."""
 
     accepted: list[int] = field(default_factory=list)
     steps: list[dict] = field(default_factory=list)
@@ -524,8 +529,13 @@ def speculative_generate(target: CachedLM, drafter: Drafter, ids: torch.Tensor, 
 
     Pitfalls:
         The cache must be truncated to ``S + n`` (one less than the new committed length),
-        not to ``S + n + 1``: the bonus token has no K/V yet. ``test_lossless_greedy_*`` and
-        ``test_cache_and_bank_invariant`` fail if the invariant drifts.
+        not to ``S + n + 1``: the bonus token has no K/V yet; ``test_lossless_greedy_*`` catch
+        that because a stale K/V entry changes the target's logits. The bank must grow by
+        ``n + 1`` (the accepted drafts AND the bonus / corrected token, whose hidden states the
+        verification forward produced), not by ``n``: a bank one position short is NOT caught by
+        the losslessness tests (a drafter fed a stale feature is still verified exactly, it only
+        drafts worse), which is why ``test_cache_and_bank_invariant`` checks the recorded
+        ``bank_len`` and ``cache_len`` against ``start − 1`` at every step.
     """
     # TODO — Problem (specsample), §1, 5 points. Steps:
     #   1. Build the cache (``P + max_new + γ + 1`` slots) and the bank; prefill the target on
@@ -537,7 +547,8 @@ def speculative_generate(target: CachedLM, drafter: Drafter, ids: torch.Tensor, 
     #   ``new = speculative_accept(softmax(logits / T), draft, probs, generator)``.
     #   6. ``n = len(new) − 1``; trim ``new`` to the remaining budget; append ``new`` to ``ids``;
     #   ``bank.append(out, n + 1)``; ``cache.truncate(S − 1 + n + 1)``.
-    #   7. Record the step (``gamma``, ``n``, the draft and the committed tokens); stop on EOS.
+    #   7. Record the step (``gamma``, ``n``, the draft and the committed tokens, ``start`` = S,
+    #   and ``cache_len`` / ``bank_len`` as they were at the top of the iteration); stop on EOS.
     # Grader: SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec/test_specdec.py -k "residual or greedy_accept or sampling_matches or expected_tau or draft_lm or invariant or sampled"
     raise NotImplementedError
 
@@ -723,7 +734,7 @@ class EagleDrafter(Drafter):
         Pitfalls:
             Order inside the concatenation is ``[feature ; embedding]`` (the test
             ``test_eagle_forward_shapes_and_fusion`` checks that zeroing the feature half changes
-            the output as much as zeroing the token half, i.e. both are used).
+            the output and that zeroing the token half changes it too, i.e. both are used).
         """
         # TODO — Problem (eagle), §3, 4 points. Steps:
         #   1. ``x = fc(cat([feats, embed(ids)], -1))``.
@@ -782,7 +793,10 @@ def eagle_loss(pred_feat: torch.Tensor, target_feat: torch.Tensor, logits: torch
     For input position ``t`` the drafter predicted ``f̂_t`` from ``[f_{t−1} ; e(x_t)]``; the
     regression target is the target's true feature ``f_t`` (Smooth-L1), and the classification
     target is ``x_{t+1}`` through the frozen head (cross-entropy). EAGLE weights them
-    ``1.0 : 0.1``.
+    ``1.0 : 0.1``. The paper's classification term is the cross-entropy between the target's
+    full distribution ``softmax(head(f_t))`` and the drafter's (``eagle/train/main.py``,
+    ``ploss``); this module uses its one-sample form, the hard target-generated token
+    ``x_{t+1}`` (handout Appendix A).
 
     Args:
         pred_feat: ``(B, T, D)`` predicted features.

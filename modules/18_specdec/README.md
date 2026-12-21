@@ -66,8 +66,8 @@ Module 1's cache section.
 ## 0. Why a researcher should build this
 
 Every serving stack ships speculative decoding today: vLLM and SGLang have n-gram, draft-model,
-Medusa and EAGLE backends; the frontier labs report it as a standard multiplier on decode
-throughput. The reason is the shape of the decode step. One forward of a 7B model at batch 1
+Medusa and EAGLE backends [15, 16]; the frontier labs report it as a standard multiplier on decode
+throughput (Xia et al. [14] survey the field). The reason is the shape of the decode step. One forward of a 7B model at batch 1
 reads 14 GB of weights to produce one token; the arithmetic for one token is 14 GFLOP, which an
 H100 does in 14 µs, while reading the weights takes 4 ms. Feeding eight tokens instead of one
 costs eight times the arithmetic (still ~0.1 ms) and the same weight reads. The verification of
@@ -161,9 +161,11 @@ is rolled back to $S + n$ entries and the bank extended by $n + 1$. The bank is 
 back because the hidden states of accepted positions are exact. The losslessness tests catch
 any drift of the *cache* (a stale or missing K/V entry changes the target's logits); a *bank*
 that is one position short is not caught by them, because a drafter fed the wrong feature is
-still verified exactly and only drafts worse, so check `bank.len` against $S - 1$ yourself the
-first time the loop runs (with the released checkpoints,
-`test_released_lossless_and_tau_ordering` would then fail on $\tau$).
+still verified exactly and only drafts worse. The loop therefore records `cache_len` and
+`bank_len` as it finds them at the top of every step (in `SpecStats.steps`, next to `start`
+$= S$), and `test_cache_and_bank_invariant` asserts that both equal $S - 1$ at every step; with
+the released checkpoints a short bank would also show up as a lower $\tau$ in
+`test_released_lossless_and_tau_ordering`.
 
 **Cost accounting used throughout.** The base model has 22.7M parameters ($D = 512$, 4 layers,
 $d_\text{ff} = 1344$); one layer has $4D^2 + 3 D d_\text{ff} = 1.05\text{M} + 2.06\text{M} = 3.1\text{M}$
@@ -272,9 +274,11 @@ machinery is given: `CachedLM` wraps any `TransformerLM` with a static per-layer
 > code passing `-k "draft_lm or invariant or sampled"`. `test_lossless_greedy_draft_lm` requires
 > 40 greedy tokens through the loop to equal the plain greedy loop *exactly*;
 > `test_draft_lm_perfect_drafter_accepts_everything` makes the draft LM the target itself and
-> requires $n = \gamma$ at every step; `test_cache_and_bank_invariant` checks that the per-step
-> records add up to the token budget and that `FeatureBank.append` / `hidden` reproduce a plain
-> forward's hidden states.
+> requires $n = \gamma$ at every step; `test_cache_and_bank_invariant` checks that the
+> `cache_len` and `bank_len` the loop records at the top of every step both equal $S - 1$ (a
+> bank that grows by $n$ instead of $n + 1$ passes every other test), that the per-step
+> records add up to the token budget, and that `FeatureBank.append` / `hidden` reproduce a
+> plain forward's hidden states.
 >
 > (c) *Written: why the rule is exact* (2 points). Fix one position with target distribution $p$
 > and draft distribution $q$ over a finite vocabulary. The draft $x \sim q$ is accepted with
@@ -292,9 +296,11 @@ machinery is given: `CachedLM` wraps any `TransformerLM` with a static per-layer
 **Notice.** Two things about the loop are easy to get wrong and both are hidden by the
 losslessness tests passing "most of the time". First, the cache is rolled back to $S + n$, one
 *less* than the new committed length: the bonus token has been sampled but its K/V do not
-exist until the next verification feeds it. Second, the last step must be trimmed to the token
-budget *after* the bank and cache have been updated for all $n + 1$ positions, or the next
-run's bank is one position short. Then notice the asymmetry that makes the whole field work:
+exist until the next verification feeds it. Second, the bank grows by $n + 1$, one *more* than
+the accepted drafts: the verification forward produced the hidden state of the bonus or
+corrected token's position too, and a bank that stores only $n$ of them feeds every feature
+drafter a stale feature from then on while every losslessness test keeps passing; only the
+recorded `bank_len` gives it away. Then notice the asymmetry that makes the whole field work:
 the target's verification forward has $\gamma + 1$ queries and $S + \gamma$ keys, which in the
 memory-bound regime costs the same as one query, while the drafter is paid $\gamma$ times. The
 draft LM of this section is the baseline every later drafter is compared with in §5: it knows
@@ -305,7 +311,8 @@ what that ignorance costs.
 
 ## §2 Medusa heads
 
-**Background.** Medusa [3] asked why the drafter should be a separate model at all. The
+**Background.** Medusa [3] asked why the drafter should be a separate model at all (reviving
+the blockwise parallel decoding of Stern et al. [8]). The
 target's last hidden state $\bar h_t$ already encodes a distribution over $x_{t+1}$ through the
 LM head; a small extra head on the same vector can guess $x_{t+2}$, another $x_{t+3}$, and so
 on. Head $k$ ($k = 1 \dots K$) is a residual block followed by its own LM head,
@@ -352,9 +359,9 @@ temperature $T$ with the head's softmax as $q_k$).
 > $k + 1$ offset is predictable; `test_lossless_greedy_medusa` requires exact equality with the
 > greedy loop through randomly perturbed heads.
 >
-> (b) *Written: what Medusa costs at Vicuna-7B shapes* (1 point). Medusa's released heads for
-> Vicuna-7B use $K = 5$, $D = 4096$, $V = 32{,}000$, one residual block per head (eq. 5, with
-> bias). Count the parameters of the five heads and give them as a fraction of the 6.7B
+> (b) *Written: what Medusa costs at Vicuna-7B shapes* (1 point). Medusa trains $K = 5$ heads
+> for Vicuna-7B ([3], Appendix B.2) at $D = 4096$, $V = 32{,}000$, one residual block per head
+> (eq. 5, with bias). Count the parameters of the five heads and give them as a fraction of the 6.7B
 > target; then count the multiply-accumulates the heads add to one decode step and give them as
 > a fraction of the target's own ($\approx 6.7 \times 10^9$ MACs per token). **Deliverable:** the
 > two fractions with the formulas.
@@ -401,7 +408,10 @@ $$
 $$
 
 the regression term keeping $\hat f$ on the target's feature manifold so that it can be fed
-back, the classification term making the head's output useful [4, §3.2]. EAGLE-3 [5] later
+back, the classification term making the head's output useful [4, §3.2]. One detail is
+simplified here: EAGLE's classification term is the cross-entropy between the target's *full*
+distribution $p_{t+1}$ and the drafter's, $\mathrm{CE}(p_{t+1}, \hat p_{t+1})$; eq. 8 uses its
+one-sample form, the hard target-generated token $x_{t+1}$ (Appendix A). EAGLE-3 [5] later
 dropped the regression term, took features from several target layers, and trained with the
 drafter's own outputs fed back ("training-time test"); DFlash in §4 inherits the multi-layer
 features and goes a different way on the autoregression.
@@ -454,9 +464,10 @@ cost DFlash removes.
 
 ## §4 DFlash: block diffusion with KV injection
 
-**Background.** Module 3 (`modules/03_dlm/README.md`) built a masked-diffusion LM: a
+**Background.** Module 3 (`modules/03_dlm/README.md`) built a masked-diffusion LM [12, 13]: a
 bidirectional Transformer that fills `[MASK]` tokens, trained on randomly masked text, sampled
-by unmasking in steps. DFlash [6] observes that a *drafter* is the ideal customer for that
+by unmasking in steps; Block Diffusion [11] runs the same machine one block at a time over a
+causal context. DFlash [6] observes that a *drafter* is the ideal customer for that
 machine: the context is fixed, the block is short, and a single denoising step is enough,
 because the target will check every token anyway. The drafter's input is a block of $B$ tokens,
 
@@ -587,7 +598,7 @@ ablation drafter: identical, but $H_t = \operatorname{RMSNorm}(W_c\, e(x_t))$ fr
 > $6\times$ speedup? **Deliverable:** four numbers with the arithmetic and one sentence on the
 > comparison.
 >
-> (d) *Written: block drafter versus autoregressive drafter* (2 points). At Qwen3-8B shapes one
+> (d) *Written: block drafter versus autoregressive drafter* (2 points). At Qwen3-8B shapes [19] one
 > decoder layer has $D = 4096$, $d_\text{ff} = 12{,}288$, 32 query heads and 8 KV heads of
 > $d_h = 128$ (so $W_Q, W_O$ are $D \times D$ and $W_K, W_V$ are $D \times 1024$), SwiGLU with
 > three $D \times d_\text{ff}$ matrices; weights in bf16; an H100 reads 3.35 TB/s and does
@@ -620,7 +631,7 @@ what eq. 4 rewards.
 ## §5 Experiments
 
 All drafters are trained for the same frozen target (the released base LM, 22.7M parameters,
-greedy validation loss 1.27) with the same optimiser (AdamW β 0.9/0.95, weight decay 0.01,
+validation loss 1.27) with the same optimiser (AdamW β 0.9/0.95, weight decay 0.01,
 cosine LR $10^{-3} \to 10^{-4}$ with 300 warmup steps, batch 64 sequences of 256 tokens, grad
 clip 1.0, fp32, one H200). The draft LM trains on TinyStories itself for 3,000 steps; Medusa and
 EAGLE train for 8,000 steps and every DFlash variant for 16,000 on **continuations sampled from
@@ -812,7 +823,7 @@ detail dropped (what the real one is); OMITTED = no counterpart here (why).
 | Cache rollback | `KVCache.truncate(S + n)` on the static cache | the same cursor move on paged / radix caches (Module 1 §7) | SAME |
 | Draft LM | 2-layer $D = 256$ LM trained on the corpus, own KV cache, $\gamma$ forwards | a small LM of the same family (e.g. Llama-68M for Llama-7B, Qwen3-0.6B for Qwen3-8B), served as a second model inside the scheduler | SAME (scale) |
 | Medusa heads | $K = 4$, `ResBlock` + own LM head copied from the target's, decay $0.8^k$, target frozen (Medusa-1) | $K = 5$, the same head; Medusa-2 also fine-tunes the target with a self-distillation recipe; tree of top-$k$ candidates per head | SIMPLIFIED (no tree, no Medusa-2) |
-| EAGLE drafter | `fc: 2D → D` on $[f_{t-1}; e(x_t)]$, one `TransformerBlock`, frozen embedding / `ln_final` / LM head, loss eq. 8, chain drafting | EAGLE-1: identical architecture and loss; EAGLE-2 adds dynamic draft trees; EAGLE-3 fuses low/mid/high-layer features, drops the regression loss and trains with its own outputs fed back ("training-time test") | SAME (EAGLE-1); OMITTED (trees, EAGLE-3 recipe) |
+| EAGLE drafter | `fc: 2D → D` on $[f_{t-1}; e(x_t)]$, one `TransformerBlock`, frozen embedding / `ln_final` / LM head, loss eq. 8 with a hard-label CE on the target-generated token, chain drafting | EAGLE-1: identical architecture, SmoothL1 + 0.1 · CE, but the CE is against the target's full next-token distribution (`ploss` in `eagle/train/main.py`); EAGLE-2 adds dynamic draft trees; EAGLE-3 fuses low/mid/high-layer features, drops the regression loss and trains with its own outputs fed back ("training-time test") | SAME (architecture); SIMPLIFIED (hard-label CE instead of the soft target distribution); OMITTED (trees, EAGLE-3 recipe) |
 | DFlash block | anchor = last committed token + $B - 1$ `[MASK]`, one bidirectional forward, $B = 16$ (ablations 8, 4) | identical block design; $B = 16$ by default, 10 for LLaMA-3.1; Table 8 studies 8 vs 16 at train and test time | SAME |
 | DFlash target features | layers 1, 2, 3 of 4 → `fuse: 3D → D` → RMSNorm (eq. 9) | 5 target layers uniformly selected between the second and the third-to-last → $W_c \in \mathbb{R}^{D \times 5D}$ → RMSNorm; 3 features ablated and found worse (Table 7) | SAME (ratio) |
 | KV injection | `InjectedAttention`: $K = [W_K H_t; W_K H_d]$ per layer, queries from block tokens only, no mask, context K/V cached across iterations | the same: $H_t$ projected by each layer's own $W^K, W^V$ and prepended along the sequence axis, bypassing $W^Q$, $W^O$ and the FFN, cached in the draft KV cache; Table 9 shows KV injection beats input fusion (Qwen3-4B, block 8, GSM8K: τ 4.2 vs 3.5) | SAME |
@@ -829,7 +840,7 @@ Where to read the real code, by section:
 | Section | Code to read |
 |---|---|
 | §1 | Leviathan et al. 2023 §2 (Algorithm 1) and Appendix A.1 (the exactness proof); vLLM `vllm/v1/worker/gpu/spec_decode/rejection_sampler.py` (`RejectionSampler`); Module 1 §7 and §14 of this series (the same rule inside a scheduler) |
-| §2 | `FasterDecoding/Medusa` `medusa/model/medusa_model.py` (`ResBlock`, `MedusaModel.medusa_head`), `medusa/train/train.py` (the $0.8^k$ loss) |
+| §2 | `FasterDecoding/Medusa` `medusa/model/medusa_model.py` (`ResBlock`, `MedusaModelABC.medusa_head`: a `ResBlock` stack then a bias-free `Linear(D, V)` per head), `medusa/train/train_legacy.py` (the offset-$(k+1)$ pairing, `labels[..., 2 + i:]`; the released script sums the heads unweighted, the $\lambda_k = 0.8^k$ of eq. 6 is the paper's recipe, [3] eq. 1 and Appendix B.2) |
 | §3 | `SafeAILab/EAGLE` `eagle/model/cnets1.py` (the EAGLE-1/2 drafter; `Model.forward`: `fc` on `cat(embeds, hidden)`, the opposite order of eq. 7, which only permutes the columns of $W_\text{fc}$; `cnets.py` is EAGLE-3), `eagle/train/main.py` (`vloss`/`ploss` weights); EAGLE-3 paper §3 (multi-layer fusion, training-time test); SGLang `python/sglang/srt/speculative/eagle_worker_v2.py` |
 | §4 | `z-lab/dflash` (the drafter module: feature projection + RMSNorm, the per-layer context K/V, the FlexAttention training mask, the loss weights); DFlash paper §3 (method), Table 1 (Qwen3 results), Table 8 (block sizes at train and test time), Table 9 (KV injection vs input fusion), Table 13 (random anchors); SGLang `python/sglang/srt/speculative/dflash_worker_v2.py` (the served version); Module 3 of this series for the masked-diffusion denoiser the block descends from |
 | §5 | vLLM docs "Speculative decoding" (how $\tau$ and acceptance are reported); SGLang docs "Speculative decoding" (EAGLE-3 and DFlash configuration) |
@@ -856,6 +867,9 @@ Where to read the real code, by section:
   feature cache) and measure throughput at batch 8–64, where the verification stops being free.
 - **Self-speculation** (Draft & Verify [17]): draft with a subset of the target's own layers
   (skip the rest), no training at all; compare its $\tau$ to the draft LM's.
+- **Multi-token-prediction heads** (Gloeckle et al. [18]): train the base model itself with
+  $K$ extra output heads from the start instead of bolting Medusa heads onto a frozen target;
+  use them as the §2 drafter and compare $\tau$ to the post-hoc heads.
 
 ## Appendix C: scoring
 
@@ -963,8 +977,9 @@ parameters and ten times the FLOPs it moves 37% fewer bytes and finishes in 0.58
 0.92 ms, i.e. 36 µs per draft token against 115 µs: at batch 1 the drafter, like the target, is
 paid in weight reads per *forward*, not per token, and a deeper drafter that produces its whole
 block in one forward is cheaper per draft than a shallow one that produces its drafts one at a
-time (and the FLOPs it adds are three orders of magnitude below the bandwidth time). This is
-the arithmetic behind Figure 3 and behind the paper's choice of five layers over one.
+time (and the FLOP time stays far below the bandwidth time for both: 0.03 ms against 0.58 ms
+for the block drafter, 0.003 ms against 0.92 ms for the autoregressive one). This is the
+arithmetic behind Figure 3 and behind the paper's choice of five layers over one.
 
 </details>
 

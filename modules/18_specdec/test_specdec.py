@@ -183,8 +183,9 @@ def test_speculative_sampled_mode_runs_and_reports_tau():
 
 
 def test_cache_and_bank_invariant():
-    """After generating, the bank holds every committed position but the last, and the
-    stored hidden states equal a plain forward's."""
+    """At the top of every verification step the target's cache and the feature bank both hold
+    exactly S − 1 positions (S = committed length), the stored hidden states equal a plain
+    forward's, and the per-step records add up to the token budget."""
     target = _target(0)
     drafter = S.DraftLMDrafter(S.CachedLM(_lm(seed=1, layers=1, d=32, heads=4, dff=48), max_len=MAX_LEN), gamma=4)
     # run the loop by hand for a few steps to inspect the bank
@@ -197,6 +198,12 @@ def test_cache_and_bank_invariant():
     bank.append(ref, S_total - 1)
     assert bank.len == S_total - 1
     assert torch.allclose(bank.hidden(LAYERS), ref.hidden[LAYERS])
+    # the loop's invariant, observed by the loop itself at the top of every step: a bank that
+    # grows by n instead of n + 1 passes every losslessness test (the drafter only drafts worse)
+    # and is caught only here
+    assert all(s["bank_len"] == s["start"] - 1 for s in stats.steps), [(s["start"], s["bank_len"]) for s in stats.steps]
+    assert all(s["cache_len"] == s["start"] - 1 for s in stats.steps), [(s["start"], s["cache_len"]) for s in stats.steps]
+    assert stats.steps[-1]["start"] > 9                    # more than one step, so the invariant was re-established
     # the steps add up
     assert sum(len(s["committed"]) for s in stats.steps) == 20
     assert all(s["accepted"] <= s["gamma"] for s in stats.steps)
