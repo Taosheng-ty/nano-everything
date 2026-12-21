@@ -263,8 +263,10 @@ h_i[k] = \frac{f_b}{o}\, \operatorname{sinc}(\tau)\, \cos^2\!\Big(\frac{\pi \tau
 \tag{7}
 $$
 
-with $f_b = 0.99 \min(o, n)$ the cutoff (99% of the lower Nyquist rate), $W = 6$ zero
-crossings of half-width, and $\operatorname{sinc}(\tau) = \sin(\pi\tau) / (\pi\tau)$. The $n$
+with $f_b = 0.99 \min(o, n)$ the pass-band width in cycles per block, so the low-pass cuts off
+at $f_b / 2$, 99% of the lower Nyquist frequency ($\operatorname{sinc}(f_b t)$ passes
+$|f| < f_b / 2$), $W = 6$ zero crossings of half-width, and
+$\operatorname{sinc}(\tau) = \sin(\pi\tau) / (\pi\tau)$. The $n$
 kernels stack into one `conv1d` weight of shape $(n, 1, 2\lceil W o / f_b \rceil + o)$ applied
 with stride $o$, and the $n$ output channels are interleaved in time. This is exactly
 torchaudio's `resample` with `sinc_interp_hann`, and the test demands it to 1e-5.
@@ -310,11 +312,12 @@ invariant to small shifts (moving a 25 ms frame by a few samples barely changes 
 pooling matches the ear's frequency resolution, and the log compresses a 60+ dB dynamic range
 into values a Transformer can normalise. It also *discards* the phase, which is fine for
 recognition and fatal for synthesis (§6 has to invent a phase back with Griffin-Lim). That
-split predicts what happens when the front end is learned: wav2vec 2.0's seven-layer strided
-conv encoder over raw waveform (20 ms stride, no mel bank anywhere; HuBERT [18] uses the same
-stack) [4], pretrained and then fine-tuned for recognition, is reported to learn first-layer
-filters that look like a mel bank (Sainath et al. [21] saw the same for learned filterbanks),
-while neural codecs built for reconstruction (SoundStream, EnCodec [22, 23]) keep the phase
+split predicts what happens when the front end is learned: Sainath et al. [21] trained a
+filterbank from raw waveform for recognition and found its filters came out spaced like a mel
+bank; wav2vec 2.0's seven-layer strided conv encoder over raw waveform (20 ms stride, no mel
+bank anywhere; HuBERT [18] uses the same stack) [4] is the modern instance of that design,
+pretrained and then fine-tuned for recognition, while neural codecs built for reconstruction
+(SoundStream, EnCodec [22, 23]) keep the phase
 and pay for it with adversarial and perceptual losses. Fixed, lossy features win when the task
 throws information away; learned ones win when the task must keep it. Resampling is the one
 place where details bite: naive linear interpolation aliases, and a recogniser trained on
@@ -333,8 +336,9 @@ the target alphabet is in §4: the output sequence must be shorter than the fram
 $S + (\text{adjacent repeats}) \le T'$, which 1.6 CTC frames per character satisfies for every
 LJSpeech clip and a BPE vocabulary satisfies with room to spare.
 
-**Spec.** `normalize_text`: lower-case, map curly quotes, keep `a-z`, space and apostrophe,
-turn everything else into a space, collapse whitespace. `CharVocab`: `symbols[0]` is the blank,
+**Spec.** `normalize_text`: lower-case, map curly single quotes to the apostrophe and delete
+curly double quotes, keep `a-z`, space and apostrophe, turn everything else into a space,
+collapse whitespace and strip. `CharVocab`: `symbols[0]` is the blank,
 then space, apostrophe, `a`–`z`; `encode` normalises first and never emits the blank; `decode`
 drops blanks and *keeps* repeats (collapsing is the decoder's job, §4).
 
@@ -363,7 +367,8 @@ comparable only when they share one.
 what follows. So the encoder is the base Transformer *without* the causal mask, with a padding
 mask instead, over frames that were first subsampled 4x by two strided convolutions (100
 frames/s is too many; 25/s is about two per phoneme). The subsampler is the Conformer one
-(ESPnet's `Conv2dSubsampling`: two `Conv2d(k=3, s=2)` layers, 4x in time [3]; Whisper instead
+(ESPnet's `Conv2dSubsampling`: two `Conv2d(k=3, s=2)` layers with 64 channels, each followed
+by an activation (SiLU here, ReLU in ESPnet), 4x in time [3]; Whisper instead
 uses two `Conv1d` layers for 2x). With padding 1, a `k=3, s=2` convolution maps $L$ frames to
 $\lceil L / 2 \rceil$, so
 
@@ -477,9 +482,11 @@ to the next state, or skip a blank, and the skip is allowed only when the target
 from the label two states back (otherwise the two copies would merge):
 
 $$
-\alpha_t(s) = y_t(l'_s) \cdot \Big( \alpha_{t-1}(s) + \alpha_{t-1}(s-1)
-+ \big[\, l'_s \ne \varepsilon \ \wedge\ l'_s \ne l'_{s-2} \,\big]\, \alpha_{t-1}(s-2) \Big),
-\qquad \alpha_0 = \big( y_0(\varepsilon),\ y_0(l_1),\ 0,\ \dots \big),
+\begin{aligned}
+\alpha_t(s) &= y_t(l'_s) \cdot \Big( \alpha_{t-1}(s) + \alpha_{t-1}(s-1)
++ \big[\, l'_s \ne \varepsilon \ \wedge\ l'_s \ne l'_{s-2} \,\big]\, \alpha_{t-1}(s-2) \Big), \\
+\alpha_0 &= \big( y_0(\varepsilon),\ y_0(l_1),\ 0,\ \dots \big),
+\end{aligned}
 \tag{12}
 $$
 
@@ -558,7 +565,9 @@ as the bracket in eq. 12.
    loss is wrong while looking perfectly reasonable. Figure 3 is that bracket drawn.
 
 The training script uses torch's CTC for speed after verifying yours matches; your Python
-loop over $T$ is correct and about 50x slower.
+loop over $T$ is correct and about ten times slower on CPU at the training batch shape
+($T' = 115$, 50 clips, $S = 71$: 18 ms against 2 ms for `F.ctc_loss`), and the gap widens on a
+GPU, where the loop launches $T'$ small kernels in sequence.
 
 > **Problem (ctc_beam): Prefix beam search, optional (1 point)**
 >
@@ -709,10 +718,13 @@ the token-based TTS that goes with it.
 **Spec.** `TTSModel._run(text (B, S), text_lengths, mel_in (B, M, F·r))` → `(B, M, d)` hidden
 states of the mel positions, with mask = causal ∧ key-padding (Figure 4); `forward(...)` →
 `(mel_pred (B, M, F·r), stop_logits (B, M))`; `generate(text (1, S), max_steps, min_steps)` →
-`(1, M·r, F)` autoregressive until `sigmoid(stop) > 0.5` (after `min_steps`) or `max_steps`;
+`(1, M·r, F)` autoregressive from an all-zero GO chunk, stopping after the first chunk whose
+`sigmoid(stop) > 0.5` once `min_steps` chunks exist (that chunk is kept) or after `max_steps`,
+so $M$ lies in $[\text{min\_steps}, \text{max\_steps}]$;
 `mel_to_linear(mel_power (B, 80, T), fbank (F, 80))` via `pinv`; `griffin_lim(magnitude (B, F, T),
-n_fft, hop, n_iter, momentum)` (eq. 17) → `(B, (T-1)·hop)`; `log_mel_to_audio(log_mel, sample_rate,
-n_fft, hop, n_iter)` chaining exp → `mel_to_linear` → sqrt → `griffin_lim`. The prenet wrapper
+n_fft, hop, n_iter, momentum, generator)` (eq. 17; the generator draws the initial phase) →
+`(B, (T-1)·hop)`; `log_mel_to_audio(log_mel, sample_rate, n_fft, hop, n_iter, generator)` chaining
+exp → `mel_to_linear` → sqrt → `griffin_lim`. The prenet wrapper
 `_prenet` (given) forces dropout on.
 
 > **Problem (tts): A decoder-only mel model, a stop token and a phase (4 + 3 points)**
@@ -961,22 +973,22 @@ recipes), wav2vec 2.0 (Baevski et al. 2020 [4], `fairseq/models/wav2vec/wav2vec2
 (Radford et al. 2022 [5], `whisper/audio.py` and `whisper/model.py`), Tacotron 2 (Shen et al.
 2018 [8]) and Transformer-TTS (Li et al. 2019 [9]); for the parts this module leaves out, VITS
 [16], F5-TTS [14], CosyVoice [15], HiFi-GAN [12] and Vocos [13]. SAME: the mechanism matches up
-to scale. SIMPLIFIED: same mechanism, a detail dropped. DIVERGENT: a different mechanism from
-the named system. OMITTED: a load-bearing component with no counterpart here.
+to scale. SIMPLIFIED: same role, a different or reduced mechanism, named in the cell. OMITTED: a
+load-bearing component with no counterpart here.
 
 | Component | This module | Real systems | Verdict |
 |---|---|---|---|
 | Data | LJSpeech 1.1: 24 h, one speaker, 22.05 kHz; ASR features at 16 kHz; 504 held-out clips | Conformer-CTC / wav2vec 2.0: LibriSpeech 960 h (wav2vec 2.0 pretrains on up to 60k h of LibriVox); Whisper: 680k h of multilingual web audio with its bandwidth and noise variety (hence the 8 kHz failure in Try it); Tacotron 2: 24.6 h of one professional speaker, i.e. LJSpeech-sized; F5-TTS / CosyVoice: ~100k h multi-speaker | SIMPLIFIED (scale, one speaker) |
-| Front end (§1) | 80-bin HTK mel, natural log floored at `1e-5`, 25 ms / 10 ms; per-bin mean/std from the training set | Conformer-CTC: same fbank with CMVN; Whisper `audio.py::log_mel_spectrogram`: same STFT, Slaney filters, `log10`, floor at max − 8, `(x+4)/4`, 30 s padding, 128 bins in large-v3; wav2vec 2.0 / HuBERT `ConvFeatureExtractionModel`: no mel at all, 7 strided 1-D convs (512 channels, kernels 10,3,3,3,3,2,2, strides 5,2,2,2,2,2,2) on raw waveform, 20 ms stride | SAME (Conformer), SIMPLIFIED (Whisper), DIVERGENT (wav2vec 2.0) |
+| Front end (§1) | 80-bin HTK mel, natural log floored at `1e-5`, 25 ms / 10 ms; per-bin mean/std from the training set | Conformer-CTC: same fbank with CMVN; Whisper `audio.py::log_mel_spectrogram`: same STFT, Slaney filters, `log10`, floor at max − 8, `(x+4)/4`, 30 s padding, 128 bins in large-v3; wav2vec 2.0 / HuBERT `ConvFeatureExtractionModel`: no mel at all, 7 strided 1-D convs (512 channels, kernels 10,3,3,3,3,2,2, strides 5,2,2,2,2,2,2) on raw waveform, 20 ms stride | SAME (Conformer); SIMPLIFIED (Whisper: Slaney filters, `log10`, fixed normalisation); OMITTED (wav2vec 2.0's learned waveform conv stack, which replaces the mel front end) |
 | Resampling (§1) | windowed-sinc polyphase, Hann window, width 6, rolloff 0.99 | torchaudio `resample` (the same algorithm); `sox` / `libsamplerate` in Kaldi and ESPnet pipelines (Kaiser-windowed sinc, higher order) | SAME |
 | Text targets (§2) | 28 characters + blank | wav2vec 2.0 fine-tuning: characters; NeMo Conformer-CTC: SentencePiece BPE, 128–1024 units; Whisper: GPT-2 byte-level BPE plus task and language tokens | SAME (wav2vec 2.0), SIMPLIFIED (BPE) |
 | ASR encoder (§3) | 8 bidirectional pre-norm blocks, RMSNorm, SwiGLU, RoPE, 19.4M params | Conformer block (Gulati 2020, Fig. 1): macaron half-step FFN, MHSA with relative positions, depthwise-conv module, half-step FFN; Whisper `model.py::AudioEncoder`: pre-norm Transformer, GELU, sinusoidal positions; wav2vec 2.0: Transformer with a grouped conv (kernel 128, 16 groups) as relative positional embedding | SIMPLIFIED (no conv module, no macaron FFN) |
 | Subsampling (§3) | `ConvSubsample`: two `Conv2d(k=3, s=2, p=1)` + SiLU, 4x in time, channels×bins → `Linear` | ESPnet `Conv2dSubsampling`: two `Conv2d(k=3, s=2)` + ReLU, 4x, then `Linear`; Whisper: `Conv1d(k=3)` + `Conv1d(k=3, s=2)` with GELU, 2x (50 frames/s); wav2vec 2.0: the waveform conv stack itself (320x on samples, 50 frames/s) | SAME (Conformer, up to SiLU vs ReLU and padding) |
-| CTC objective (§4) | forward algorithm in log space, matched to `F.ctc_loss`, which the training script uses | Conformer-CTC: same (the Conformer paper itself uses an RNN-T decoder; ESPnet trains hybrid CTC + attention); wav2vec 2.0: CTC only at fine-tuning, after contrastive + diversity pretraining over quantised latents; Whisper: autoregressive text decoder with cross-entropy | SAME (CTC); OMITTED (self-supervised pretraining, Appendix B); DIVERGENT (Whisper) |
+| CTC objective (§4) | forward algorithm in log space, matched to `F.ctc_loss`, which the training script uses | Conformer-CTC: same (the Conformer paper itself uses an RNN-T decoder; ESPnet trains hybrid CTC + attention); wav2vec 2.0: CTC only at fine-tuning, after contrastive + diversity pretraining over quantised latents; Whisper: autoregressive text decoder with cross-entropy | SAME (CTC); OMITTED (self-supervised pretraining, and Whisper's attention decoder, both Appendix B) |
 | Decoding (§4) | greedy; prefix beam search with no LM | greedy is the production default for CTC; wav2vec 2.0 and NeMo add n-gram (KenLM) or Transformer LM fusion inside the beam; Whisper: beam 5 with temperature fallback | SIMPLIFIED (no LM fusion) |
 | SpecAugment (§5) | 2 frequency masks ≤ 15 bins, 2 time masks ≤ 5% of the utterance, filled with the utterance mean, applied after normalisation | Park et al. 2019 LibriSpeech policy: F = 27 with 2 frequency masks, time masks T = 100, values set to zero on mean-normalised features (our mean fill), plus time warping; Conformer: F = 27 and 10 time masks ≤ 5% of length; wav2vec 2.0 masks latent time-steps with a learned mask vector instead; Whisper added SpecAugment in large-v2 | SAME (masking); OMITTED (time warping, which Park et al. report matters least) |
 | WER eval (§5) | WER and CER on 504 held-out LJSpeech clips after `normalize_text` | LibriSpeech test-clean / test-other; Whisper runs `normalizers/english.py` on both sides before scoring | SIMPLIFIED (one speaker, no standard test set) |
-| TTS architecture (§6) | decoder-only causal Transformer over `[text][GO][mel chunks]`, r = 4, 6 layers, `d_model` 384, L1 loss, no postnet | Tacotron 2 (Shen 2018, §2): conv + BiLSTM encoder, location-sensitive attention, 2-layer LSTM decoder, r = 1, 5-conv postnet, MSE, WaveNet; Transformer-TTS: encoder–decoder Transformer with cross attention, same prenet/postnet/stop; Tacotron 1: r = 2; VALL-E / CosyVoice: decoder-only prefix layout over codec tokens | DIVERGENT from Tacotron 2; SAME layout as the AR stage of token TTS, with continuous frames |
+| TTS architecture (§6) | decoder-only causal Transformer over `[text][GO][mel chunks]`, r = 4, 6 layers, `d_model` 384, L1 loss, no postnet | Tacotron 2 (Shen 2018, §2): conv + BiLSTM encoder, location-sensitive attention, 2-layer LSTM decoder, r = 1, 5-conv postnet, MSE, WaveNet; Transformer-TTS: encoder–decoder Transformer with cross attention, same prenet/postnet/stop; Tacotron 1: r = 2; VALL-E / CosyVoice: decoder-only prefix layout over codec tokens | SIMPLIFIED (Tacotron 2's encoder–attention–decoder, postnet and MSE become one decoder-only causal stack with L1; the prenet, stop token and reduction factor are kept); SAME layout as the AR stage of token TTS, with continuous frames |
 | Prenet and stop token (§6) | 2 × (`Linear` → ReLU → Dropout 0.5), dropout on at inference; stop = BCE with positive weight 8, read at `sigmoid > 0.5` | Tacotron 2 §2.2: same prenet, dropout 0.5 kept at inference, stop token thresholded at 0.5; Transformer-TTS reports weighting the positive stop token 5–8x; F5-TTS has no stop token (length is fixed from the text) | SAME |
 | Vocoder (§6) | Griffin-Lim with momentum 0.99 (Perraudin 2013), 32 iterations by default, 60 in `say` and `roundtrip`; mel → linear by `pinv` | Tacotron 2: WaveNet conditioned on the mel; HiFi-GAN: transposed-conv generator, multi-period + multi-scale discriminators, mel + feature-matching loss; Vocos: ConvNeXt stack predicting STFT magnitude and phase, ISTFT head, GAN + mel loss (F5-TTS's vocoder); CosyVoice: HiFi-GAN family | SIMPLIFIED (stand-in); the neural codec is built in Module 11 (`modules/11_audio/README.md`) |
 | TTS paradigm | autoregressive mel regression | 2024–25 production: F5-TTS (DiT, flow matching on mel, text padded to mel length, infilling, no duration model), CosyVoice (AR LM over semantic speech tokens → flow matching → vocoder), VITS (VAE + normalising flows + adversarial training, monotonic alignment search, waveform out; not flow matching) | OMITTED here; the token-LM paradigm is Module 11 (`modules/11_audio/README.md`) |
@@ -989,7 +1001,7 @@ Where to read the real code, by section:
 |---|---|
 | §1 front end | `torchaudio/functional/functional.py` (`spectrogram`, `melscale_fbanks`, `_get_sinc_resample_kernel`); `whisper/audio.py` (`log_mel_spectrogram`, `mel_filters`); `fairseq` `ConvFeatureExtractionModel` |
 | §3 encoder | ESPnet `espnet/nets/pytorch_backend/transformer/subsampling.py` (`Conv2dSubsampling`); NeMo `ConformerEncoder`; `whisper/model.py` (`AudioEncoder`) |
-| §4 CTC | Graves et al. 2006 §4 (eqs. 6–8, the forward-backward algorithm); `torch/csrc/api` / ATen `LossCTC.cpp`; Hannun et al. 2014 Algorithm 1 (prefix beam search); `torchaudio.models.decoder.ctc_decoder` (flashlight, with KenLM) |
+| §4 CTC | Graves et al. 2006 §4.1 (eqs. 5–8: the forward variable, its recursion and $p(l \mid x)$); `torch/csrc/api` / ATen `LossCTC.cpp`; Hannun et al. 2014 Algorithm 1 (prefix beam search); `torchaudio.models.decoder.ctc_decoder` (flashlight, with KenLM) |
 | §5 SpecAugment | Park et al. 2019 §2; `torchaudio.transforms.FrequencyMasking` / `TimeMasking`; NeMo `SpectrogramAugmentation` |
 | §6 TTS | Shen et al. 2018 §2.2 (prenet, stop token); NVIDIA `tacotron2/model.py` (`Prenet`, `Decoder.decode`); Li et al. 2019 §3; `torchaudio.transforms.GriffinLim` and `InverseMelScale` |
 | §7 round trip | F5-TTS `eval/eval_infer_batch.py` (Whisper-large-v3 as WER judge); CosyVoice evaluation scripts |

@@ -538,8 +538,9 @@ def infill_auto(model: MaskedDiffusionLM, pieces: list[torch.Tensor], steps: int
     punctuation and a fresh clause. Holes are resolved left to right. For the current
     hole every ``L`` in ``hole_lengths`` is tried: ``L`` masks are inserted (later holes
     provisionally get the median candidate length so the right context stays in place),
-    the **greedy** fill plus ``n_candidates`` sampled fills are produced in one batch from
-    a generator seeded with ``seed``, every fill is scored with :func:`window_nll_bound`
+    the **greedy** fill and then ``n_candidates`` sampled fills (one batch) are produced,
+    each :func:`infill` call from a fresh generator seeded with ``seed``, every fill is
+    scored with :func:`window_nll_bound`
     in **total** nats, and the lowest non-degenerate one wins. Degenerate = the fill's
     first token repeats the token before the hole, its last token repeats the token after
     it, or the optional ``reject(fill_ids, left_ids, right_ids)`` returns True; if every

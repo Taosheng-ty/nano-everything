@@ -150,7 +150,7 @@ def fig_patchify_tokens() -> None:
         if t == 1:
             ax.annotate("v₆₄ = (1,0,0)", xy=(ox + 0.5 * cell, oy + (g - 0.5) * cell), xytext=(ox + g * cell + 0.15, oy + g * cell - 0.05),
                         fontsize=6.5, color=ACCENT2, va="top", arrowprops=dict(arrowstyle="-", color=ACCENT2, lw=0.6))
-            ax.annotate("v₁₄₅ = (1,2,5) = 64·1 + 8·2 + 5", xy=(ox + 5.5 * cell, oy + (g - 2.5) * cell),
+            ax.annotate("v₈₅ = (1,2,5) = 64·1 + 8·2 + 5", xy=(ox + 5.5 * cell, oy + (g - 2.5) * cell),
                         xytext=(ox + g * cell + 0.15, oy + g * cell - 0.55), fontsize=6.5, color=ACCENT2, va="top",
                         arrowprops=dict(arrowstyle="-", color=ACCENT2, lw=0.6))
         ax.text(ox - 0.05, oy + g * cell / 2, "h ↓", fontsize=7, color=MUTED, ha="right", va="center")
@@ -167,7 +167,7 @@ def fig_patchify_tokens() -> None:
     labels.append((ACCENT3, "T23", "(23,23,23)"))
     labels += [(ACCENT, "V0", "(24,24,24)"), (ACCENT, "V1", "(24,24,25)"), ("#93c5fd", "…", "…"), (ACCENT, "V8", "(24,25,24)"),
                ("#93c5fd", "…", "…"), (ACCENT, "V63", "(24,31,31)"), (ACCENT2, "V64", "(25,24,24)"), ("#fca5a5", "…", "…"),
-               (ACCENT2, "V145", "(25,26,29)"), ("#fca5a5", "…", "…"), (ACCENT2, "V1023", "(39,31,31)")]
+               (ACCENT2, "V85", "(25,26,29)"), ("#fca5a5", "…", "…"), (ACCENT2, "V1023", "(39,31,31)")]
     for i, (fc, lab, pid) in enumerate(labels):
         x = 0.3 + i * (tw + 0.14)
         ax.add_patch(Rectangle((x, y0), tw, 0.4, facecolor=fc if lab != "…" else "white", edgecolor=INK if lab != "…" else "none", linewidth=0.6))

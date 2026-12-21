@@ -585,7 +585,9 @@ def dt_loss(model: DecisionTransformer, batch: dict[str, torch.Tensor]) -> torch
         3. ``m = mask.reshape(-1).float()``; return ``(ce * m).sum() / m.sum().clamp_min(1)``.
     Pitfalls:
         ``test_dt_loss_masks_padding`` changes the targets at masked steps (and therefore the
-        action *inputs* after them) and requires the loss to be unchanged.
+        action *inputs* after them) and requires the loss to be unchanged. Windows are
+        right-padded, so the causal mask already hides padding from every valid token; the
+        mask is needed only here, in the loss.
     """
     logits = model(batch["goal"], batch["rtg"], batch["obs"], batch["actions"], batch["timesteps"])
     ce = F.cross_entropy(logits.reshape(-1, NUM_ACTIONS), batch["actions"].reshape(-1), reduction="none")
