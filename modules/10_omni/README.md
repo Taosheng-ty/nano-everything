@@ -270,9 +270,9 @@ time first, $T_m = 1 + N / 160$. `audio_token_count(T_m) = ceil(ceil(T_m/2)/2)` 
 > stem has one stride-1 and one stride-2 convolution and a 30 s input window; Qwen2-Audio and
 > Qwen2.5-Omni add a stride-2 average pool after Whisper-large-v3's encoder; Qwen3-Omni's AuT
 > downsamples the mel frames $8\times$; Qwen2.5-Omni trains with sequences of 8,192 tokens and,
-> in its last stage, 32,768; its ViT uses 14-px patches and a $2 \times 2$ merger. Compute
-> (i) the encoder positions of Whisper's 30 s window; (ii) the LM tokens that 30 s of speech
-> cost at 50, 25 and 12.5 Hz; (iii) the minutes of speech alone that fit an 8,192- and a
+> in its last stage, 32,768; its ViT uses 14-px patches and a $2 \times 2$ merger. Compute (i)
+> the encoder positions of Whisper's 30 s window; (ii) the LM tokens that 30 s of speech cost
+> at 50, 25 and 12.5 Hz; (iii) the minutes of speech alone that fit an 8,192- and a
 > 32,768-token sequence at 25 Hz and at 12.5 Hz; (iv) at this module's shapes (eq. 1), the tokens
 > of a 10 s clip and the seconds of speech that cost the same as one 224-px picture (64 tokens),
 > and at Qwen2.5-Omni's shapes the tokens of one $448 \times 448$ image and the seconds of speech
