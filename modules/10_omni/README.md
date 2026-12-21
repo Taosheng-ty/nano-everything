@@ -638,11 +638,13 @@ python -m nano_everything.omni.train eval --ckpt data/omni/runs/stageB/final.pt 
 speaking Module 2's LM, not this one), is at 3.5 by step 500 and settles at 3.28; over the
 same stretch the LJSpeech loss falls from 5.3 to 3.9 and the Flickr8k one from 4.8 to 3.5.
 The frozen TinyStories LM cannot transcribe, but the encoder has learned to push content into
-it: on the 504 held-out LJSpeech clips the stage A checkpoint's loss is 4.0 nats per target
-token with the clip and 8.2 when the clip's log-mels are replaced by their per-bin mean.
+it: on the 504 held-out LJSpeech clips the stage A checkpoint's loss (eq. 5) is 4.0 nats per
+target token with the clip, 8.2 when every frame is replaced by the training set's per-bin mean
+(the stored `mel_mean`, so the encoder sees zeros after normalisation), 7.7 with the clip's own
+per-bin mean and 7.2 with all-zero log-mels; the released checkpoint scores 0.37 against 6.2.
 Stage B: the audio losses collapse within 2,000 steps of unfreezing (LJSpeech 1.8 at step
 1,000 → 0.99 at 2,000 → 0.52 at 4,000 → 0.14 at the end; Flickr8k 0.22), the matching loss
-goes 0.38 → 0.09, COCO drifts from 2.68 to 2.17, and the text-replay loss *rises* from 1.40
+goes from 0.38 at step 1,000 to 0.09, COCO drifts from 2.68 to 2.17, and the text-replay loss *rises* from 1.40
 to a peak of 1.71 around step 10,000 and recovers to 1.63 as the learning rate decays. That
 rise is the forgetting the replay is there to bound.
 Wall clock on one H200: stage A 10 min, stage B 50 min, `eval` 71 s. The whole recipe is
@@ -753,7 +755,8 @@ for a *different* image that happens to fit). Spoken: accuracy **0.782**, AUC 0.
 closes: when the decision is about meaning rather than wording, the recogniser's errors stop
 mattering.
 
-**Text.** TinyStories perplexity 4.75 (base LM 3.57; Module 2's replay-trained VLM 4.82).
+**Text.** TinyStories perplexity 4.75 (base LM 3.57; Module 2's text-replay run B 4.82, its
+released VLM 4.16).
 The LM still writes stories; the cost of a 3e-4 learning rate on the LM for 24,000 multimodal
 steps, with one step in five text-only, is 1.2 points of perplexity.
 
