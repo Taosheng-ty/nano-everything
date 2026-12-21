@@ -1,4 +1,4 @@
-# Audio tutorial: what the trained models produce
+# Module 11: what the trained models produce
 
 Every number, transcript and file here comes from the released checkpoints
 (`data/audio/ckpt/{codec,tts,slm}.pt`) and the commands in `modules/11_audio/README.md`; the
@@ -26,7 +26,7 @@ asks the decoder to reproduce the waveform's phase. The same codec is intelligib
 at 4 kbps, 0.065 at 2 kbps, 0.079 at 1 kbps, 0.152 with codebook 0 alone; mel distance 0.70 at
 4 kbps. It reconstructs better at every bitrate, and its codebook 0 carries 0.61 bits of
 information about the character being spoken against 1.53 bits for the distilled one
-(`modules/11_audio/README.md`, "What went wrong first"). The distilled codec is released because
+(`modules/11_audio/README.md`, §8 Experiments, paragraph (c)). The distilled codec is released because
 the language models need the semantic codebook more than they need 0.6 WER points.
 
 ### Transcripts (reference / judge on original / judge on 8-codebook reconstruction / 2 / 1)
@@ -77,7 +77,7 @@ prefix in 20k steps in any of three configurations (BPE prefix on the plain code
 character prefix on the plain codec: same; character prefix on the Mimi codec with and
 without a 4x loss weight on codebook 0, stopped at 10k steps: WER 1.39). In each case the
 held-out loss was unchanged when the prefix's tokens were shuffled, i.e. the model had
-learned an unconditional speech LM. The handout's LM section gives the diagnosis.
+learned an unconditional speech LM. §8 of the handout (paragraph (c)) gives the diagnosis.
 
 ### Transcripts (sentence / what the judge heard)
 
@@ -115,8 +115,8 @@ the delay-pattern staircase, over the mel of the audio decoded so far),
 
 ## 2b. Two fixes for the prefix TTS, measured (`--text-dropout`, `--guidance`, `--stage 1`)
 
-Time-boxed follow-up (two hours, each run alone on one H200) on the two remedies the handout's
-LM section argues for. Same 50 held-out sentences, temperature 0.8, top-k 50, seed 0; `g` is
+Time-boxed follow-up (two hours, each run alone on one H200) on the two remedies §8 of the
+handout argues for (paragraph (d)). Same 50 held-out sentences, temperature 0.8, top-k 50, seed 0; `g` is
 the classifier-free guidance scale (`u + g·(c − u)`, 1 = off). Release bar: WER ≤ 0.45.
 
 | system | g = 1 | g = 2 | g = 3 | g = 5 | stops by itself | mean length (real 6.5 s) |

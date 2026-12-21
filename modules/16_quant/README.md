@@ -207,9 +207,10 @@ and set the scale from the largest magnitude; **asymmetric** grids use the min�
 an integer zero point, so a one-sided group does not waste half its levels:
 
 $$
-\text{symmetric:}\quad s = \frac{\operatorname{amax}}{2^{b-1} - 1},\; z = 2^{b-1};
-\qquad
-\text{asymmetric:}\quad s = \frac{\max w - \min w}{2^{b} - 1},\; z = \operatorname{round}\!\left(-\frac{\min w}{s}\right),
+\begin{aligned}
+\text{symmetric:}\quad & s = \frac{\operatorname{amax}}{2^{b-1} - 1},\; z = 2^{b-1}; \\
+\text{asymmetric:}\quad & s = \frac{\max w - \min w}{2^{b} - 1},\; z = \operatorname{round}\!\left(-\frac{\min w}{s}\right),
+\end{aligned}
 \tag{2}
 $$
 
@@ -252,12 +253,13 @@ block; it is the storage format QLoRA fine-tunes on top of (§9).
 The bits a weight costs on disk follow from the group layout (Figure 1, right):
 
 $$
-\text{bits per weight} = b + \frac{\text{bits}(s) + \text{bits}(z)}{g}
-\;=\; 4 + \frac{32 + 8}{g}\ \text{(int4 here)},
-\qquad
-4 + \frac{8}{32} = 4.25\ \text{(MXFP4)},
+\begin{aligned}
+\text{bits per weight} &= b + \frac{\text{bits}(s) + \text{bits}(z)}{g}
+\;=\; 4 + \frac{32 + 8}{g}\ \text{(int4 here)}, \\
+&\phantom{=}\; 4 + \frac{8}{32} = 4.25\ \text{(MXFP4)},
 \qquad
 4 + \frac{8}{16} = 4.5\ \text{(NVFP4)} .
+\end{aligned}
 \tag{5}
 $$
 
@@ -378,8 +380,9 @@ count what is stored; `weight_bytes_per_token` is eq. 7's $B_{\text{tok}}$.
 > `F.linear(x, dequantize(W))` for int8, int4-g16, fp8 and nf4-g16;
 > `test_rtn_int16_model_is_near_exact_and_int4_shrinks_bytes` quantizes the tiny model to 16
 > bits (logits within 2e-3 of the original) and to `int4-g32` (block weights under 40% of
-> fp16, whole model under 55%); the round-trip test saves a GPTQ model and reloads it to
-> identical logits.
+> fp16, whole model under 55%); `test_rtn_quant_embedding_rows` checks the given int8 per-row
+> `QuantEmbedding` (half-step error, bytes); the round-trip test saves a GPTQ model and
+> reloads it to identical logits.
 >
 > (b) *Written: model size and decode bandwidth at Llama-3-8B shapes* (2 points). Llama 3 8B
 > [18] has $L = 32$ layers, $d_{\text{model}} = 4096$, $d_{\text{ff}} = 14336$ (SwiGLU: three
@@ -503,12 +506,13 @@ rounding error. Keeping those channels in fp16 works but is unfriendly to kernel
 is mathematically free. For any positive diagonal $S = \operatorname{diag}(s)$,
 
 $$
-W x = (W S)\,(S^{-1} x),
+\begin{aligned}
+W x &= (W S)\,(S^{-1} x),
 \qquad
-s_j = \frac{\big(\operatorname{mean}|x_j|\big)^{\alpha}}{\sqrt{\max_j s_j \cdot \min_j s_j}},
-\qquad
-\alpha^{\star} = \arg\min_{\alpha \in \{0, \frac{1}{20}, \dots, 1\}} \sum_{\text{Linears}}
+s_j = \frac{\big(\operatorname{mean}|x_j|\big)^{\alpha}}{\sqrt{\max_j s_j \cdot \min_j s_j}}, \\
+\alpha^{\star} &= \arg\min_{\alpha \in \{0, \frac{1}{20}, \dots, 1\}} \sum_{\text{Linears}}
 \big\| X W^{\top} - (X S^{-1})\, \operatorname{fq}(W S)^{\top} \big\|^{2} ,
+\end{aligned}
 \tag{11}
 $$
 
@@ -554,13 +558,13 @@ calibration sample.
 > trade-off is why $\alpha$ is searched rather than set to 1.
 
 **Notice.** Two things. First, AWQ beats RTN on both models but loses to GPTQ at every bit
-width here (`int4-g128`: +0.027 vs +0.017 on TinyStories; +0.027 vs +0.019 on OpenWebText).
+width here (`int4-g128`: +0.027 vs +0.017 on TinyStories; +0.026 vs +0.019 on OpenWebText).
 That is the expected order for a small model with mild outliers: AWQ's advantage in the paper
 comes from models whose activation outliers are extreme and from pairing the scaling with
 grid-searched *clipping* of the weight range, which this module leaves out (Appendix B). The
 two are also composable: scale with AWQ, then round with GPTQ. Second, look at the `α` values
-the search picked, printed by `quantize`: around 0.1–0.3 for the attention inputs and up to
-0.6 for `w2`, whose input (the SwiGLU product) has the heaviest tails. `α` is a measurement of
+the search picked, printed by `quantize`: 0.05–0.25 for the attention inputs and up to
+0.65 for `w2`, whose input (the SwiGLU product) has the heaviest tails. `α` is a measurement of
 how outlier-heavy a layer's input is, and the same number reappears in §6 as SmoothQuant's
 migration strength.
 
@@ -633,7 +637,7 @@ act_quant="per_tensor"` is the all-static-shaped variant that int8 cannot afford
 activations without smoothing: **+0.34** nats. Per-tensor `e4m3` weights *and* activations,
 without smoothing: **+0.0054**. Per-token `e4m3`: **+0.0045**, against +0.0017 for fp8
 weights alone, so quantizing every activation to 3 mantissa bits costs about 0.003 nats, a
-sixth of int4-g128 GPTQ's gap and a hundredth of what the same granularity costs int8. That
+sixth of int4-g128 GPTQ's gap and a sixtieth of what the same granularity costs int8. That
 is the entire reason the industry moved: SmoothQuant is a repair for a grid that cannot
 represent outliers, and a floating grid does not need the repair. The cost shows up in
 agreement rather than loss: a third of the greedy continuations stay identical to fp16 (0.34)
@@ -789,10 +793,11 @@ online and cheap. The standard choice is one scale per (token, head) over the $d
 in int8 or fp8,
 
 $$
-s_{t,h} = \frac{\max_{d} |k_{t,h,d}|}{q_{\max}},
-\qquad q_{\max} = 127\ (\text{int8}),\; 7\ (\text{int4}),\; 448\ (\text{fp8 e4m3}),
-\qquad
-\text{bytes / token} = 2 L H_{kv} \Big( d_h \tfrac{b}{8} + 4 \Big),
+\begin{aligned}
+s_{t,h} &= \frac{\max_{d} |k_{t,h,d}|}{q_{\max}},
+\qquad q_{\max} = 127\ (\text{int8}),\; 7\ (\text{int4}),\; 448\ (\text{fp8 e4m3}), \\
+\text{bytes / token} &= 2 L H_{kv} \Big( d_h \tfrac{b}{8} + 4 \Big),
+\end{aligned}
 \tag{15}
 $$
 
@@ -910,9 +915,9 @@ as a control, so "QAT helps" is measured against "more training helps":
 |---|---|---|---|
 | GPTQ int4-g128 (PTQ, no training) | 1.2921 | – | +0.0174 |
 | QAT int4-g128 from GPTQ, exported to packed int4 | 1.2928 | **1.2886** | +0.0139 |
-| QLoRA r=16 (618k fp32 adapter params) on the frozen GPTQ model | 1.2921 | **1.2862** | +0.0115 |
+| QLoRA r=16 (618k fp32 adapter params) on the frozen GPTQ model | 1.2921 | **1.2862** | +0.0116 |
 | fp32 control: same 400 steps, no quantization | 1.2747 | 1.2743 | −0.0004 |
-| fp32 control, then RTN int4-g128 | – | 1.3043 | +0.0296 |
+| fp32 control, then RTN int4-g128 | – | 1.3038 | +0.0291 |
 
 ![Figure 6](results/qat_tinystories.png)
 
@@ -920,7 +925,7 @@ as a control, so "QAT helps" is measured against "more training helps":
 falls from the GPTQ starting point while the fp32 control stays flat, so the gain is the
 quantizer being trained around, not extra data.*
 
-**Notice.** QAT closes 20% of the gap and QLoRA 34%, in a minute each, while the fp32 control
+**Notice.** QAT closes 20% of the gap and QLoRA 33%, in a minute each, while the fp32 control
 gains nothing (the base model is converged at this learning rate), so the gain is the
 quantizer being trained around, not extra data. The curve (Figure 6) is still falling at step
 400; LLM-QAT and the QLoRA paper train for orders of magnitude longer. Note that QAT starts
@@ -1012,9 +1017,10 @@ at 90–180 tok/s and the ordering is launch cost (a Linear here is a 512 × 512
 GEMV that cuBLAS finishes in 3 µs of device time, while the eager Triton path costs about 95 µs
 of host time per call), so the eager column of §11 says nothing about formats. Under the
 engine's CUDA graphs (Module 1, §10), which capture the quantized models unchanged, the device
-time shows through: fp16 1317 tok/s, int4 with the kernel 940, int8 (dequantize, then cuBLAS)
-796, W8A8 530, NF4 684. The kernel path is the fastest quantized format and still 30% behind
-fp16, for the reason above; the dequantize-then-matmul formats pay an extra kernel and an
+time shows through (§11's table, TinyStories): fp16 1297 tok/s, int4 with the kernel 820–950
+depending on group size and method, int8 (dequantize, then cuBLAS) 794, W8A8 532, NF4 680.
+The kernel path is the fastest quantized format and still 30–40% behind fp16, for the reason
+above; the dequantize-then-matmul formats pay an extra kernel and an
 extra pass over the weight per Linear. A 45 MB model is nowhere near bandwidth-bound; the
 bytes-per-token column of §11's table is what would set the rate at 7B scale.
 
@@ -1099,11 +1105,11 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
 
 - (a) *RTN vs GPTQ vs AWQ.* At int8 all three are lossless (+0.0001 to +0.0002) and the
   calibration run buys nothing. At int4 GPTQ is best on both models and at both group sizes,
-  cutting RTN's penalty by 30–60%; AWQ removes 10–35% of it. Group size is the other lever:
+  cutting RTN's penalty by 30–40%; AWQ removes 2–11% of it. Group size is the other lever:
   `g32` RTN (+0.019) already beats `g128` GPTQ's RTN baseline (+0.030) at a cost of one extra
   bit per weight; the two knobs trade bits for calibration compute. NF4 at `g64` lands between
   int4-g128 RTN and int4-g32 RTN, as its bit budget (4.6 bits) suggests. The QAT and QLoRA
-  rows then show what 400 steps of training buy on top of GPTQ: another 20–35% of the gap.
+  rows then show what 400 steps of training buy on top of GPTQ: another 20–33% of the gap.
 - (b) *W8A8.* Per-tensor int8 activations without smoothing are catastrophic (+0.34 nats on
   TinyStories, perplexity 3.58 → 5.03; +0.33 on OpenWebText, 53 → 74); SmoothQuant alone brings
   that to +0.029 / +0.037, per-token scaling brings it to +0.0015 / +0.0017, within noise of
@@ -1124,7 +1130,7 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
   differ is the greedy agreement: at int8 OWT keeps 59% of its continuations where
   TinyStories keeps 78%, because a 53-perplexity model has many more near-ties among its top
   tokens than a 3.6-perplexity one. AWQ also behaves differently: its `α` search picks
-  0.0–0.15 for OWT's attention inputs (that is, almost RTN), and on OWT AWQ at int4-g128 is
+  0.05–0.15 for OWT's attention inputs (that is, almost RTN), and on OWT AWQ at int4-g128 is
   no better than RTN on agreement. The literature's finding that larger models quantize *more*
   gracefully at the same bits is about parameter count; these two differ in vocabulary and
   data, not depth or width, so do not read the comparison as a scaling law.
@@ -1132,7 +1138,7 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
   continuation of one prompt in five; int4-g128 GPTQ at +0.017 rewrites seven in eight.
   Greedy decoding amplifies near-ties: a 0.001-nat shift of one logit flips a token and
   everything after it. The showcase (below) checks whether the *rewritten* stories are still
-  well-formed, and they are at roughly the fp16 model's own rate (69–81% against 72%; the
+  well-formed, and they are at roughly the fp16 model's own rate (66–81% against 72%; the
   text checks catch the base model's repetition loops, which are not a quantization effect).
   So "identical output" is the wrong bar for a quantized model and the right one for an engine
   (Module 1): the former changes the distribution by a measured, small amount; the latter must
@@ -1143,7 +1149,7 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
 - (e) *MXFP4 and NVFP4.* Plain rounding is unkind to MXFP4: +0.039 / +0.037, worse than
   int4-g128 RTN (+0.030 / +0.027) at almost the same bytes, because its power-of-two scale
   leaves up to a quarter of each block's range unused or saturated and e2m1 has only 15
-  values. GPTQ repairs a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
+  values. GPTQ repairs a quarter to a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
   it: the format assumes a quantization-aware or error-compensating pipeline, not RTN. NVFP4
   is the better format on every row: RTN +0.024 / +0.022 (NF4's level, better than int4-g128
   RTN), GPTQ **+0.016 / +0.017**, the best 4-bit-class result after `int4-g32` GPTQ (+0.011 /
@@ -1226,7 +1232,7 @@ reference on CPU at the cost of the memory saving, and `--kernel` on a GPU uses 
 
 ![six prompts: fp16 vs int8 vs int4-g128 GPTQ vs W8A8 SmoothQuant, differing tokens in red](results/showcase_gallery.gif)
 
-The gallery is picked by `modules/16_quant/make_showcase.py`, not by hand: 32 prompts × 5
+The gallery is picked by `modules/16_quant/make_showcase.py`, not by hand: 32 prompts × 6
 released models, greedy, 32 tokens; a continuation is *well-formed* when at least 95% of its
 words occur in the TinyStories validation text and no word 3-gram repeats, and the headline
 per model is the share of prompts whose 32 tokens are identical to fp16's. Three kept prompts
@@ -1282,7 +1288,7 @@ Where to read the real code, by section:
 | §4 AWQ | `llm-awq/awq/quantize/auto_scale.py` (`auto_scale_block`, `_search_module_scale`, `apply_scale`), `auto_clip.py` |
 | §5 FP8 W8A8 | `vllm/model_executor/layers/quantization/fp8.py` and `utils/w8a8_utils.py` (`apply_fp8_linear`, `per_token_group_quant_fp8`); PyTorch `torch._scaled_mm` |
 | §6 SmoothQuant | `smoothquant/smooth.py`, `fake_quant.py` (`W8A8Linear`, `quantize_activation_per_token_absmax`) |
-| §7 MXFP4 / NVFP4 | OCP Microscaling Formats Specification v1.0 (§5.3, "scaling"); `openai/gpt-oss` `gpt_oss/torch/weights.py` (MXFP4 unpacking); `torchao/prototype/mx_formats/mx_tensor.py` (`to_mx`), `nvfp4_tensor.py` |
+| §7 MXFP4 / NVFP4 | OCP Microscaling Formats Specification v1.0 (§5.3.3 FP4 and §5.4.1 E8M0 for the element and scale encodings; §6.3 for the scale rule of eq. 6: the largest power of two not above the block maximum, divided by the element type's largest power of two); `openai/gpt-oss` `gpt_oss/torch/weights.py` (MXFP4 unpacking); `torchao/prototype/mx_formats/mx_tensor.py` (`to_mx`), `nvfp4_tensor.py` |
 | §8 KV | Module 1 `engine_reference.KVPool._quantize`; vLLM `attention/layer.py` (`k_scale`, `v_scale`); KIVI `quant/new_pack.py` |
 | §9 QAT / QLoRA | `torchao/quantization/qat/`; `bitsandbytes/nn/modules.py` (`Linear4bit`), `peft/tuners/lora/bnb.py` |
 | §10 kernel | `vllm/model_executor/layers/quantization/utils/marlin_utils.py` and the Marlin CUDA source; `exllamav2/exllamav2_ext/cuda/q_gemm.cu`; Triton tutorial `03-matrix-multiplication.py` |
@@ -1540,7 +1546,7 @@ scale layout is worth 4% of bytes; the kernel's arithmetic is worth 160%.
 ## References
 
 1. E. Frantar, S. Ashkboos, T. Hoefler, D. Alistarh. *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers.* ICLR 2023. https://arxiv.org/abs/2210.17323
-2. E. Frantar, D. Alistarh. *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning.* NeurIPS 2022. https://arxiv.org/abs/2208.11580
+2. E. Frantar, S. P. Singh, D. Alistarh. *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning.* NeurIPS 2022. https://arxiv.org/abs/2208.11580
 3. B. Hassibi, D. G. Stork. *Second order derivatives for network pruning: Optimal Brain Surgeon.* NIPS 1992. https://proceedings.neurips.cc/paper/1992/hash/303ed4c69846ab36c2904d3ba8573050-Abstract.html
 4. J. Lin, J. Tang, H. Tang, S. Yang, W.-M. Chen, W.-C. Wang, G. Xiao, X. Dang, C. Gan, S. Han. *AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration.* arXiv:2306.00978, 2023 (MLSys 2024). https://arxiv.org/abs/2306.00978
 5. G. Xiao, J. Lin, M. Seznec, H. Wu, J. Demouth, S. Han. *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models.* ICML 2023. https://arxiv.org/abs/2211.10438
