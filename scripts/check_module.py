@@ -93,7 +93,9 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(pos == sorted(pos), "appendices in order A, B, C, D, References")
     refs = re.findall(r"^\d+\. .+", md[pos[-1]:] if pos[-1] >= 0 else "", flags=re.M)
     r.check(len(refs) >= 5, f"≥ 5 numbered references (found {len(refs)})")
-    cites = {int(c) for grp in re.findall(r"\[(\d+(?:, ?\d+)*)\]", md[: pos[-1] if pos[-1] >= 0 else len(md)]) for c in re.split(r", ?", grp)}
+    prose = re.sub(r"```.*?```", "", md[: pos[-1] if pos[-1] >= 0 else len(md)], flags=re.S)   # citations are counted in prose only,
+    prose = re.sub(r"`[^`\n]*`", "", prose)                                                       # not inside code spans or blocks
+    cites = {int(c) for grp in re.findall(r"\[(\d+(?:, ?\d+)*)\]", prose) for c in re.split(r", ?", grp)}
     r.check(bool(cites) and max(cites, default=0) <= len(refs), f"citations [n] all ≤ number of references ({len(cites)} distinct)")
     r.check("## Appendix C: scoring" in md and "Written" in md[md.find("## Appendix C: scoring"):md.find("## Appendix D")], "scoring table has a Written column")
     heads = {anchor(h) for h in re.findall(r"^#{1,6} (.+)$", md, flags=re.M)}
