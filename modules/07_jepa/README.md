@@ -83,7 +83,7 @@ three ideas that make it work, and that this module makes you implement and test
 
 *Figure 1. I-JEPA on this module's 8 × 8 patch grid. The target encoder (an EMA copy of the
 context encoder, under a stop-gradient) sees the whole image; the context encoder sees one
-sampled block minus the four target blocks (here 34 of 64 patches); the predictor receives the
+sampled block minus the four target blocks (here 29 of 64 patches); the predictor receives the
 context latents plus one mask token per target position, rotated by RoPE at the target's cell,
 and the smooth-L1 loss compares its output with the layer-normed target latents at the target
 positions only. Gradient flows through the context encoder and the predictor and nowhere else.*
@@ -309,7 +309,7 @@ removed from it; the context is resampled if fewer than `min_context` patches re
 tensors, one pair per batch. The procedure, the four targets, the aspect range 0.75 to 1.5 and
 the context scale are I-JEPA's (`src/masks/multiblock.py`); the target scale is not: I-JEPA draws
 each target at 0.15 to 0.2 of the image, which on an 8 × 8 grid would be 10 to 13 patches per block,
-and four of them would cover most of the frame, so `MaskSpec` uses 0.06 to 0.15 (2 × 2 to 3 × 3
+and four of them would cover most of the frame, so `MaskSpec` uses 0.06 to 0.15 (blocks of 2 × 2 to about 3 × 4
 patches). Same mechanism, smaller blocks for a smaller grid. `_sample_block` (provided) draws
 one rectangle.
 
@@ -326,8 +326,8 @@ one rectangle.
 
 **Notice.** The target scale is the one place in §2 where this module deliberately departs from
 the paper's numbers, and the reason is a general one: masking ratios do not transfer across
-resolutions. I-JEPA's 0.15 to 0.2 was tuned for a 14 × 14 grid of 196 patches, where a target is
-30 to 40 patches; the same fraction on 64 patches leaves too little context for four blocks.
+resolutions. I-JEPA's 0.15 to 0.2 was tuned on a 14 × 14 grid of 196 patches (the ViT-B/16 at 224 px of the
+paper's masking ablation), where a target is 30 to 40 patches; the same fraction on 64 patches leaves too little context for four blocks.
 When you move a self-supervised recipe to a new patch grid, re-derive the *number of patches*
 per block, not the fraction.
 
@@ -369,9 +369,9 @@ I-JEPA keeps both, as do V-JEPA and V-JEPA 2.
   `total - 1`. `ema_update(target, online, m)`: in-place $\bar\theta \leftarrow m \bar\theta + (1 - m) \theta$.
 - `IJEPA.loss(patches, ctx_idx, tgt_list, use_stopgrad=True)`: eq. 4. Targets from the target
   encoder under `torch.no_grad()`, per-token LayerNorm without affine (as in I-JEPA's
-  `train.py`), smooth-L1 on the target positions averaged over blocks. The regression loss is
-  the one knob here that is not a paper's: I-JEPA uses L2, V-JEPA switched to L1; smooth-L1 is a
-  compromise between the two and either paper loss works on BlockWorld. `IJEPA.ema_step(m)`
+  `train.py`), smooth-L1 on the target positions averaged over blocks. The I-JEPA paper writes
+  the regression loss as L2, but the released `src/train.py` trains with `F.smooth_l1_loss`, which
+  is what this module uses; V-JEPA switched to L1, and either loss works on BlockWorld. `IJEPA.ema_step(m)`
   calls `ema_update`. `use_stopgrad=False` is the §3 ablation (targets from the online encoder
   *with* gradients).
 
@@ -523,9 +523,11 @@ heads so that the head dimension 24 splits into three even chunks.
 **Notice.** Why insist on tubes? With per-frame masks a hidden patch at time $t$ is usually
 visible at $t \pm 1$, and on this environment the two frames are identical in 62 of 64 cells, so
 the predictor could solve the task by copying the neighbouring frame's latent without learning
-anything about motion. V-JEPA ablates the masking strategy and reports that masks which do not
-span the clip in time make the task too easy and hurt downstream accuracy, which is why their
-masks are spatial blocks extended over the full clip. This module does not ablate it (the video
+anything about motion. V-JEPA motivates its masks by exactly this leakage (the spatial and
+temporal redundancy of video makes a mask that does not span the clip an easy task) and its
+masking ablation shows the alternatives it tried, random tubes and causal multi-block masks,
+both hurting downstream accuracy, which is why their masks are spatial blocks extended over the
+full clip. This module does not ablate it (the video
 stage is a diagnostic, not the encoder the world model uses), so take the claim from the paper
 and the construction from the test, not from a number here.
 
@@ -533,7 +535,7 @@ and the construction from the test, not from a number here.
 
 ## §5 The action-conditioned world model
 
-**Background.** V-JEPA 2-AC (V-JEPA 2 paper, §5 [4]) and DINO-WM [5] freeze a pretrained encoder
+**Background.** V-JEPA 2-AC (V-JEPA 2 paper, §3 [4]) and DINO-WM [5] freeze a pretrained encoder
 and train a predictor of *latent* dynamics, then plan in latent space without ever decoding to
 pixels. What the real predictors look like:
 
@@ -543,7 +545,7 @@ pixels. What the real predictors look like:
   token of that frame and of earlier frames, never to later ones. The predictor outputs the next
   frame's latents at every position and is trained on frozen V-JEPA 2 features with an L1
   **teacher-forcing loss** (true history) plus an L1 **rollout loss** in which its own predictions
-  are fed back for a few steps. That rollout loss is what makes the predictor usable over a
+  are fed back for two steps. That rollout loss is what makes the predictor usable over a
   planning horizon.
 - **DINO-WM** runs a frame-causal ViT over a short history of frozen DINOv2 patch features; the
   action (and proprio) embedding is **concatenated to every patch feature** rather than given its
@@ -875,7 +877,8 @@ path and your class name forever.
 
 All stages use one recipe: BlockWorld with the goal marker drawn (`draw_goal=True`), 20,000
 random-policy trajectories, AdamW with peak learning rate 1e-3, cosine decay with 200 warmup
-steps, weight decay 0.01, batch 128 (64 clips for video), fp32, one H200 shared with two other
+steps, weight decay 0.05 for the pretraining and video stages and 0.01 for the dynamics stages,
+batch 128 (64 clips for video), fp32, one H200 shared with two other
 jobs (peak memory under 6 GB). The encoder is $D = 128$, 4 layers, 4 heads over 8 × 8 patches of
 64 × 64 frames (64 tokens); the predictor $d_\text{pred} = 64$, 2 layers; the action-conditioned
 dynamics 3 layers.
@@ -919,7 +922,7 @@ to 14 of 128.*
 
 | | step 0 | step 5999 |
 |---|---|---|
-| I-JEPA stage loss (smooth-L1; the paper uses L2) | 0.563 | 0.017 |
+| I-JEPA stage loss (smooth-L1, as in I-JEPA's code; the paper writes L2) | 0.563 | 0.017 |
 | per-dim variance of latents | 0.028 | 0.324 |
 | RankMe effective rank (of 128) | 2.87 | 14.30 |
 | pixel-AE MSE | 1.19 | < 1e-7 |
@@ -1179,10 +1182,11 @@ and the executed plan in green. The selection criterion and the rejected trials 
 
 Systems named: **I-JEPA** (Assran et al., CVPR 2023 [2]; code `facebookresearch/ijepa`),
 **V-JEPA** (Bardes et al., 2024 [3]; code `facebookresearch/jepa`), **V-JEPA 2 / V-JEPA 2-AC**
-(Assran et al., 2025 [4]; code `facebookresearch/vjepa2`; the action-conditioned model is §5 of
+(Assran et al., 2025 [4]; code `facebookresearch/vjepa2`; the action-conditioned model is §3 of
 the paper), **DINO-WM** (Zhou et al., 2024 [5]). Verdicts: SAME = the mechanism, only smaller;
-SIMPLIFIED = same mechanism with a real-system detail dropped (named); DIVERGENT = a different
-mechanism from the named system; OMITTED = no counterpart here.
+SIMPLIFIED = the real system's mechanism with a detail changed or dropped, named in the cell
+(including the two places where the main path uses a different construction from the named
+system, §5's single-step predictor and its loss); OMITTED = no counterpart here.
 
 | Component | Here (`jepa/reference.py`) | Real system | Verdict |
 |---|---|---|---|
@@ -1190,18 +1194,18 @@ mechanism from the named system; OMITTED = no counterpart here.
 | Patchify and positions (§1, §2a) | 8 px patches = one grid cell; `MultiAxisRoPE`, 2D `(row, col)` for images, 3D `(t, row, col)` for video | I-JEPA / V-JEPA: 16 px patches (V-JEPA 2 × 16 × 16 tubelets), fixed sin-cos absolute positions; V-JEPA 2: 3D RoPE | SAME as V-JEPA 2 (RoPE); I-JEPA and V-JEPA use absolute sin-cos |
 | Masking (§2b) | 4 target blocks, scale 0.06 to 0.15, aspect 0.75 to 1.5; one context block, scale 0.85 to 1.0, minus the targets (`sample_masks`) | I-JEPA `src/masks/multiblock.py`: 4 targets at scale 0.15 to 0.2, same aspect range, same context rule | SIMPLIFIED (smaller target scale for an 8 × 8 grid; procedure identical) |
 | Encoder (§2a) | `ViTEncoder`: pre-norm blocks from `modules.py` (RMSNorm, SwiGLU, bidirectional attention), $D$ 128, 4 layers | ViT-B/L/H (I-JEPA), ViT-L/H (V-JEPA), ViT-g (V-JEPA 2) with LayerNorm + GELU MLP blocks; context encoder sees only visible patches, as here | SAME up to block flavour and scale |
-| EMA target encoder and target normalisation (§2c) | `ema_momentum`: linear 0.996 to 1.0 over training; targets `F.layer_norm`-ed per token under `no_grad` | I-JEPA: EMA 0.996 to 1.0 linear, `F.layer_norm` on targets (`train.py`); V-JEPA, V-JEPA 2 same recipe | SAME |
-| Predictor (§2c) | `Predictor`: narrow ($d_\text{pred}$ 64 vs encoder 128), learned mask token per target position, RoPE at the target's position, keep the target slice | I-JEPA `VisionTransformerPredictor`: width 384 regardless of encoder size, mask tokens + target position embeddings, 6 to 12 layers | SAME |
-| Objective (§2c) | smooth-L1 between predicted and layer-normed target latents, averaged over target blocks | I-JEPA: L2; V-JEPA and V-JEPA 2: L1 | SIMPLIFIED (a compromise loss; either paper loss works here) |
+| EMA target encoder and target normalisation (§2c) | `ema_momentum`: linear 0.996 to 1.0 over training; targets `F.layer_norm`-ed per token under `no_grad` | I-JEPA: EMA 0.996 to 1.0 linear, `F.layer_norm` on targets (`train.py`); V-JEPA the same schedule from 0.998, V-JEPA 2 the same recipe | SAME |
+| Predictor (§2c) | `Predictor`: narrow ($d_\text{pred}$ 64 vs encoder 128), learned mask token per target position, RoPE at the target's position, keep the target slice | I-JEPA `VisionTransformerPredictor`: width 384 regardless of encoder size, mask tokens + target position embeddings, 6 to 16 layers depending on the encoder | SAME |
+| Objective (§2c) | smooth-L1 between predicted and layer-normed target latents, averaged over target blocks | I-JEPA: L2 in the paper, `F.smooth_l1_loss` in the released `src/train.py`; V-JEPA and V-JEPA 2: L1 | SAME as I-JEPA's code (V-JEPA's L1 also works here) |
 | Collapse diagnostics (§3) | `per_dim_variance`, `effective_rank` (RankMe), the no-stop-gradient ablation | RankMe [9] and variance are the analysis tools of the JEPA papers; VICReg's variance term [8]; BYOL / SimSiam for the stop-gradient story [6, 7] | SAME (diagnostics, not a training term) |
 | V-JEPA tubelets and tube masks (§4) | `tubelets` 2 × 8 × 8, `sample_tube_masks` extend a spatial block through all time steps, 3D RoPE | V-JEPA `src/masks/multiblock3d.py`: 2 × 16 × 16 tubelets, spatial blocks extended over the full clip, short-range and long-range masks | SIMPLIFIED (one mask scale, 4-frame clips) |
-| Action-conditioned predictor (§5) | `ActionPredictor`: one frame + one action token, bidirectional, residual from $z_t$; no history | V-JEPA 2-AC (paper §5): 300M-parameter transformer over a frame sequence, one action token and one proprio token per frame, block-causal attention; DINO-WM: frame-causal ViT over a history, action + proprio embedding concatenated to every patch feature | DIVERGENT (single-step conditioning); the faithful layout is §5b |
+| Action-conditioned predictor (§5) | `ActionPredictor`: one frame + one action token, bidirectional, residual from $z_t$; no history | V-JEPA 2-AC (paper §3): 300M-parameter transformer over a frame sequence, one action token and one proprio token per frame, block-causal attention; DINO-WM: frame-causal ViT over a history, action + proprio embedding concatenated to every patch feature | SIMPLIFIED (a different construction: one frame and one action instead of a frame sequence with block-causal attention; the faithful layout is §5b) |
 | Block-causal predictor with rollout loss (§5b, optional) | `BlockCausalPredictor`: per-frame action tokens, `block_causal_mask`, 3D RoPE, teacher-forced + 4-step rollout loss; no proprio token | V-JEPA 2-AC exactly this layout plus a proprioception token, L1 teacher-forcing + L1 rollout loss on frozen V-JEPA 2 features | SAME layout; proprio OMITTED (BlockWorld has no proprioceptive state) |
-| Dynamics loss (§5) | `normalized_delta_loss`: MSE divided by the batch's mean squared latent change | V-JEPA 2-AC: plain L1; DINO-WM: plain MSE | DIVERGENT and repo-specific (needed because ~2 % of tokens move per step; §5 Notice) |
-| Planning (§6) | `cem_plan`: CEM over categorical action sequences, cost = L2 to the goal latent (or min along the trajectory), open-loop execution | V-JEPA 2-AC: CEM over continuous end-effector deltas, L1 to the goal embedding, receding-horizon replanning; DINO-WM: CEM / MPPI with MSE to the goal feature | SIMPLIFIED (discrete actions, L2 instead of L1, no replanning; the receding-horizon loop is Module 8) |
+| Dynamics loss (§5) | `normalized_delta_loss`: MSE divided by the batch's mean squared latent change | V-JEPA 2-AC: plain L1; DINO-WM: plain MSE | SIMPLIFIED (a repo-specific normaliser replaces the papers' plain regression loss, needed because ~2 % of tokens move per step; §5 Notice) |
+| Planning (§6) | `cem_plan`: CEM over categorical action sequences, cost = L2 to the goal latent (or min along the trajectory), open-loop execution | V-JEPA 2-AC: CEM over continuous end-effector deltas, L1 to the goal embedding, receding-horizon replanning; DINO-WM: CEM with MSE to the goal feature inside an MPC loop | SIMPLIFIED (discrete actions, L2 instead of L1, no replanning; the receding-horizon loop is Module 8) |
 | Temporal-distance cost (§6) | `TemporalDistance` classifier over frame gaps as an alternative planning cost | not in any of the named systems (Dynamical Distance Learning [13]; contrastive RL [14]) | n/a (an added experiment) |
 | Evaluation (§6, §8) | per-token linear position probe; decoded rollout accuracy vs horizon against teacher forcing and a pixel model; planning success against BFS | I-JEPA / V-JEPA: linear and attentive probes on ImageNet / Kinetics; V-JEPA 2-AC: real-robot reach / grasp / pick-and-place success; DINO-WM: planning success in simulation | SIMPLIFIED (exact oracles replace benchmarks) |
-| Recipe (§8) | AdamW, lr 1e-3 cosine, wd 0.01, 6k steps, batch 128, one GPU, ~25 min | AdamW with cosine, wd 0.04 to 0.4, hundreds of thousands of steps, hundreds of GPUs | SAME up to scale |
+| Recipe (§8) | AdamW, lr 1e-3 cosine, wd 0.05 (pretraining) / 0.01 (dynamics), 6k steps, batch 128, one GPU, ~25 min | AdamW with cosine, wd 0.04 to 0.4, hundreds of thousands of steps, hundreds of GPUs | SAME up to scale |
 
 Where to read the real code, by section:
 
@@ -1210,10 +1214,10 @@ Where to read the real code, by section:
 | §2a encoder and positions | `facebookresearch/ijepa` `src/models/vision_transformer.py` (`VisionTransformer.forward` with `masks`, `apply_masks`); `facebookresearch/vjepa2` `src/models/utils/modules.py` (3D RoPE) |
 | §2b masks | `facebookresearch/ijepa` `src/masks/multiblock.py` (`MaskCollator._sample_block_size`, `_sample_block_mask`) |
 | §2c predictor, EMA, loss | `facebookresearch/ijepa` `src/models/vision_transformer.py` (`VisionTransformerPredictor`), `src/train.py` (`forward_target` with `F.layer_norm`, the momentum scheduler, `loss_fn`) |
-| §3 diagnostics | Garrido et al. 2023 [9] §3 (RankMe); Bardes et al. 2022 [8] §3 (variance term) |
+| §3 diagnostics | Garrido et al. 2023 [9] §3.1 (RankMe); Bardes et al. 2022 [8] §4.1 (variance term) |
 | §4 V-JEPA | `facebookresearch/jepa` `src/masks/multiblock3d.py`, `src/models/vision_transformer.py` (tubelet embedding) |
-| §5 / §5b world model | V-JEPA 2 paper §5 (action-conditioned predictor, block-causal attention, teacher-forcing + rollout loss); `facebookresearch/vjepa2` `src/models/ac_predictor.py`; DINO-WM [5] §3 and `gaoyuezhou/dino_wm` `models/visual_world_model.py` |
-| §6 planning | V-JEPA 2 paper §5.3 (CEM over end-effector deltas, L1 goal cost); DINO-WM §4 (CEM / MPPI); de Boer et al. 2005 [11] §2 (the CEM refit) |
+| §5 / §5b world model | V-JEPA 2 paper §3.1 (action-conditioned predictor, block-causal attention, teacher-forcing + rollout loss); `facebookresearch/vjepa2` `src/models/ac_predictor.py`; DINO-WM [5] §3.1 and `gaoyuezhou/dino_wm` `models/visual_world_model.py` |
+| §6 planning | V-JEPA 2 paper §3.2 (CEM over end-effector deltas, L1 goal cost); DINO-WM §3.2 (CEM inside an MPC loop); de Boer et al. 2005 [11] §2.2 (the CE method for combinatorial optimization) |
 
 ## Appendix B: extensions
 
@@ -1235,8 +1239,8 @@ Where to read the real code, by section:
   whether rollouts stop drifting near walls.
 - **Receding-horizon replanning** with the §5b predictor: V-JEPA 2-AC re-plans after every
   executed action; the demo here plans once and executes open-loop.
-- **The paper's losses on this data**: swap smooth-L1 for L2 (I-JEPA) and L1 (V-JEPA) in eq. 4 and
-  confirm the claim in Appendix A that either works; then try eq. 9 with an L1 numerator.
+- **The papers' losses on this data**: swap smooth-L1 for the L2 the I-JEPA paper writes and the L1
+  of V-JEPA in eq. 4 and confirm that either works; then try eq. 9 with an L1 numerator.
 
 ## Appendix C: scoring
 
