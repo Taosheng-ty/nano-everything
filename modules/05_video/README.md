@@ -175,7 +175,7 @@ $t$-major, then rows, then columns,
 $$
 N_v = T \cdot \frac{H}{p} \cdot \frac{W}{p}, \qquad
 n(t, h, w) = t \cdot \frac{H}{p}\frac{W}{p} + h \cdot \frac{W}{p} + w,
-\tag{1}
+\qquad (1)
 $$
 
 with each token holding the $C p^2$ values of its patch. This is exactly what CogVideoX
@@ -189,7 +189,7 @@ coordinate,
 $$
 \theta_i(t, h, w) = \text{pos}_{a(i)} \cdot \Theta^{-2i/d_h}, \qquad
 \big(R(\text{pos}_q)\, q\big) \cdot \big(R(\text{pos}_k)\, k\big) \text{ depends only on } \text{pos}_q - \text{pos}_k,
-\tag{2}
+\qquad (2)
 $$
 
 so attention scores are translation-invariant along every axis separately. *Which
@@ -214,7 +214,7 @@ frequencies* each axis gets is where the designs differ, and it matters:
 
 $$
 a(i) = \arg\max_{a \in \{t, h, w\}} \frac{s_a - u_a(i)}{s_a}, \qquad u_a(i) = \#\{\, j < i : a(j) = a \,\},
-\tag{3}
+\qquad (3)
 $$
 
    ties to the lower axis index, so $(2, 3, 3)$ gives $t, h, w, h, w, t, h, w$ and every axis
@@ -308,7 +308,7 @@ velocity component flips,
 
 $$
 y \leftarrow -y \;\; (y < 0), \qquad y \leftarrow 2\, y_{\max} - y \;\; (y > y_{\max}), \qquad y_{\max} = S - s_\text{digit},
-\tag{4}
+\qquad (4)
 $$
 
 and the same for $x$. The caption is produced from the same parameters: *"a 3 moves up and
@@ -361,7 +361,7 @@ through sinusoidal features in the DiT convention,
 $$
 e(t) = \big[\, \cos(1000\, t\, f_i) \;\big|\; \sin(1000\, t\, f_i) \,\big]_{i < 128}, \qquad f_i = 10000^{-i / 128},
 \qquad c = W_2\, \text{silu}(W_1\, e(t)),
-\tag{5}
+\qquad (5)
 $$
 
 and each block computes
@@ -372,7 +372,7 @@ $$
 x &\leftarrow x + g_a \odot \text{Attn}\big(\text{RMSNorm}(x)(1 + \gamma_a) + \beta_a\big), \\
 x &\leftarrow x + g_f \odot \text{SwiGLU}\big(\text{RMSNorm}(x)(1 + \gamma_f) + \beta_f\big).
 \end{aligned}
-\tag{6}
+\qquad (6)
 $$
 
 Attention is bidirectional over the whole `[text ; video]` sequence, so text conditions the
@@ -393,7 +393,7 @@ are bounded,
 
 $$
 \frac{|q \cdot k|}{\sqrt{d_h}} \;\le\; \frac{\|q\|\,\|k\|}{\sqrt{d_h}} \;=\; \sqrt{d_h}\; g_q\, g_k,
-\tag{7}
+\qquad (7)
 $$
 
 with $g_q, g_k$ the learned RMSNorm gains (written as scalars; with per-dimension gains read
@@ -405,7 +405,7 @@ attention ($QK^\top$ and $PV$) cost, per block,
 $$
 \text{MACs}_\text{attn} = 2 N^2 d, \qquad \text{MACs}_\text{proj} = 4 N d^2, \qquad
 \text{MACs}_\text{ffn} = k\, N d\, d_\text{ff} \;\; (k = 2 \text{ for GELU}, 3 \text{ for SwiGLU}),
-\tag{8}
+\qquad (8)
 $$
 
 and only the first term is quadratic in $N$. At our 1048 tokens it is a minority of the
@@ -487,13 +487,13 @@ noise and trains the network to predict the constant velocity along it,
 
 $$
 x_t = (1 - t)\, x_0 + t\, \varepsilon, \qquad \frac{d x_t}{d t} = \varepsilon - x_0 = \frac{x_t - x_0}{t},
-\tag{9}
+\qquad (9)
 $$
 
 $$
 \mathcal{L} = \mathbb{E}_{t, x_0, \varepsilon}\; \frac{1}{|\mathcal{G}|} \sum_{\tau \in \mathcal{G}}
 \big\| \hat v_\theta(x_t, t, \text{text})_\tau - (\varepsilon - x_0)_\tau \big\|^2_\text{mean over pixels},
-\tag{10}
+\qquad (10)
 $$
 
 where $\mathcal{G}$ is the set of *generated* frames (clean conditioning frames enter $x_t$ as
@@ -506,7 +506,7 @@ $$
 \text{Heun:}\quad \tilde x_{k+1} &= x_k - \Delta t_k\, \hat v(x_k, t_k), \qquad
 x_{k+1} = x_k - \frac{\Delta t_k}{2}\Big(\hat v(x_k, t_k) + \hat v(\tilde x_{k+1}, t_{k+1})\Big),
 \end{aligned}
-\tag{11}
+\qquad (11)
 $$
 
 with the clean frames re-imposed on $x_k$ and on $\tilde x_{k+1}$ before every model call.
@@ -517,8 +517,8 @@ parameterisation, but the straight path makes few-step sampling work and the mat
 three lines. SD3 [9] samples $t$ from a logit-normal,
 
 $$
-t = \sigma(z), \;\; z \sim \mathcal{N}(0, 1), \qquad p(t) = \frac{\varphi(\operatorname{logit} t)}{t (1 - t)},
-\tag{12}
+t = \sigma(z), \;\; z \sim \mathcal{N}(0, 1), \qquad p(t) = \frac{\varphi(\mathrm{logit} t)}{t (1 - t)},
+\qquad (12)
 $$
 
 so training concentrates on the middle noise levels where the problem is hardest. Fidelity:
@@ -561,7 +561,7 @@ bit-for-bit at the end.
 > fails; it also counts model calls (Heun with 3 steps makes 5). A straight-line oracle cannot
 > tell Heun from Euler (both are exact), so `test_heun_beats_euler_on_curved_velocity` uses
 > $v = 2 t c$: with 4 steps Euler's error is $0.25 |c|$, Heun's $0.0625 |c|$. The logit-normal
-> test pins $\operatorname{std}(t)$ to 0.19–0.23 (uniform would be 0.29).
+> test pins $\mathrm{std}(t)$ to 0.19–0.23 (uniform would be 0.29).
 >
 > (b) *Written: the flow-matching target* (2 points). Starting from eq. 9, (i) show that the
 > velocity along the path is constant in $t$ and equals $(x_t - x_0)/t$, and conclude that an
@@ -569,8 +569,8 @@ bit-for-bit at the end.
 > (so the oracle test is exact for any number of steps); (ii) show that the minimiser of eq. 10
 > over all functions is $v^*(x_t, t) = \big(x_t - \mathbb{E}[x_0 \mid x_t]\big) / t$, i.e. the
 > velocity network is a denoiser in disguise; (iii) for one-dimensional Gaussian data $x_0 \sim
-> \mathcal{N}(0, \sigma^2)$ compute $\operatorname{Var}[x_0 \mid x_t]$ and hence the irreducible
-> loss $\operatorname{Var}[\varepsilon - x_0 \mid x_t]$ as a function of $t$; give its values at
+> \mathcal{N}(0, \sigma^2)$ compute $\mathrm{Var}[x_0 \mid x_t]$ and hence the irreducible
+> loss $\mathrm{Var}[\varepsilon - x_0 \mid x_t]$ as a function of $t$; give its values at
 > $t \to 0$ and $t \to 1$. **Deliverable:** a derivation of at most ten lines plus the two
 > limiting values.
 >
@@ -600,7 +600,7 @@ mode, which is what classifier-free guidance [10] needs:
 $$
 \hat v_g = \hat v_u + g\, (\hat v_c - \hat v_u), \qquad
 \hat v_u = \hat v_\theta(x_t, t, \varnothing), \;\; \hat v_c = \hat v_\theta(x_t, t, \text{text}),
-\tag{13}
+\qquad (13)
 $$
 
 where $\varnothing$ masks every text token. With $g = 1$ this is exactly the conditional model;
@@ -654,13 +654,13 @@ deterministic, so reconstruction metrics against the exact future are meaningful
 
 $$
 \text{PSNR}(a, b) = 10 \log_{10} \frac{1}{\text{MSE}(a, b)} \;\; \text{dB}, \qquad a, b \in [0, 1],
-\tag{14}
+\qquad (14)
 $$
 
 $$
 \text{SSIM}(a, b) = \Big\langle \frac{(2 \mu_a \mu_b + c_1)(2 \sigma_{ab} + c_2)}{(\mu_a^2 + \mu_b^2 + c_1)(\sigma_a^2 + \sigma_b^2 + c_2)} \Big\rangle_{\text{windows}},
 \qquad c_1 = 0.01^2,\; c_2 = 0.03^2,
-\tag{15}
+\qquad (15)
 $$
 
 with means and (biased) variances over a uniform $7 \times 7$ window [18]. The intensity
@@ -669,8 +669,8 @@ centroid of a single-digit clip,
 $$
 \bar y_\tau = \frac{\sum_{y, x} y\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
 \bar x_\tau = \frac{\sum_{y, x} x\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
-\text{dir} = \operatorname{sign}_{\pm 0.5}\big(\bar{c}_{n_c - 1 + 3} - \bar{c}_{n_c - 1}\big),
-\tag{16}
+\text{dir} = \mathrm{sign}_{\pm 0.5}\big(\bar{c}_{n_c - 1 + 3} - \bar{c}_{n_c - 1}\big),
+\qquad (16)
 $$
 
 between the last given frame $n_c - 1$ and the third generated frame after it (frames 0 and 3
@@ -1170,10 +1170,10 @@ $v^*(x_t, t) = \mathbb{E}[\varepsilon - x_0 \mid x_t] = \mathbb{E}[(x_t - x_0)/t
 predicting the posterior mean of the clean video and rescaling by $1/t$.
 
 (iii) For $x_0 \sim \mathcal{N}(0, \sigma^2)$ and $x_t = (1 - t) x_0 + t \varepsilon$ the pair is
-jointly Gaussian; the posterior variance is $\operatorname{Var}[x_0 \mid x_t] = \sigma^2 -
+jointly Gaussian; the posterior variance is $\mathrm{Var}[x_0 \mid x_t] = \sigma^2 -
 \frac{(1 - t)^2 \sigma^4}{(1 - t)^2 \sigma^2 + t^2} = \frac{\sigma^2 t^2}{(1 - t)^2 \sigma^2 +
-t^2}$. Since $\varepsilon - x_0 = (x_t - x_0)/t$, $\operatorname{Var}[\varepsilon - x_0 \mid x_t]
-= \operatorname{Var}[x_0 \mid x_t] / t^2 = \frac{\sigma^2}{(1 - t)^2 \sigma^2 + t^2}$. At $t \to
+t^2}$. Since $\varepsilon - x_0 = (x_t - x_0)/t$, $\mathrm{Var}[\varepsilon - x_0 \mid x_t]
+= \mathrm{Var}[x_0 \mid x_t] / t^2 = \frac{\sigma^2}{(1 - t)^2 \sigma^2 + t^2}$. At $t \to
 0$ this is $1$ (the noise variance per pixel: $x_t$ pins $x_0$ down but says nothing about
 which $\varepsilon$ was added); at $t \to 1$ it is $\sigma^2$ (the data variance: pure noise
 says nothing about $x_0$). For Gaussian data the floor never vanishes. For data on a finite
@@ -1185,10 +1185,10 @@ flattening.
 
 <details><summary>Problem (flow_matching) part (c): the logit-normal density</summary>
 
-$t = \sigma(z)$ is monotone with inverse $z = \operatorname{logit} t$ and $dz/dt = 1 / (t(1 -
-t))$, so $p(t) = \varphi(\operatorname{logit} t) \cdot \frac{1}{t (1 - t)}$ with $\varphi$ the
-standard normal density. At $t = 0.5$: $\operatorname{logit} = 0$, $\varphi(0) = 0.3989$,
-$p = 0.3989 / 0.25 = 1.60$. At $t = 0.1$: $\operatorname{logit} = \ln(1/9) = -2.197$,
+$t = \sigma(z)$ is monotone with inverse $z = \mathrm{logit} t$ and $dz/dt = 1 / (t(1 -
+t))$, so $p(t) = \varphi(\mathrm{logit} t) \cdot \frac{1}{t (1 - t)}$ with $\varphi$ the
+standard normal density. At $t = 0.5$: $\mathrm{logit} = 0$, $\varphi(0) = 0.3989$,
+$p = 0.3989 / 0.25 = 1.60$. At $t = 0.1$: $\mathrm{logit} = \ln(1/9) = -2.197$,
 $\varphi(-2.197) = 0.3989\, e^{-2.414} = 0.0357$, $p = 0.0357 / 0.09 = 0.40$. Ratio $p(0.5) /
 p(0.1) = 4.0$: the middle of the schedule is trained four times as often as $t = 0.1$ (and,
 by symmetry, as $t = 0.9$). The standard deviation is 0.21 against the uniform's $1 / \sqrt{12}
@@ -1226,7 +1226,7 @@ $\text{MSE} = 10^{-\text{PSNR}/10}$, RMS $= \sqrt{\text{MSE}}$, grey levels $= 2
 
 The 20 dB between the model and the baseline is a 100× ratio in MSE, a 10× ratio in RMS
 error. Because $-10 \log_{10}$ is convex in the MSE, Jensen's inequality gives
-$\operatorname{mean}_\text{clips}(\text{PSNR}) \ge \text{PSNR}(\operatorname{mean}_\text{clips}
+$\mathrm{mean}_\text{clips}(\text{PSNR}) \ge \text{PSNR}(\mathrm{mean}_\text{clips}
 \text{MSE})$: the table's mean of per-clip PSNRs is *above* the PSNR of the pooled error,
 and a few bad clips (the two-digit ones at 19 dB) pull the pooled number down much more than
 they pull the mean dB down.

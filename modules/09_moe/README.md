@@ -136,7 +136,7 @@ are in Appendix D, so check yourself only after writing.
 sequences of length $L$), $d = d_\text{model}$, $E$ experts, $k$ experts per token,
 $d_e$ the hidden width of one expert (`d_ff_expert`), $d_\text{ff}$ the dense FFN's hidden
 width, $x_t \in \mathbb{R}^{d}$ the input to the layer at token $t$, $W \in \mathbb{R}^{E \times d}$
-the router, $\ell_t = W x_t$ the router logits, $p_t = \operatorname{softmax}(\ell_t)$ the router
+the router, $\ell_t = W x_t$ the router logits, $p_t = \mathrm{softmax}(\ell_t)$ the router
 probabilities, $S_t$ the set of selected experts, $w_{t,e}$ the gate weight, $F_e$ the
 $e$-th expert (a SwiGLU), $n_e$ the number of assignments to expert $e$ in the batch,
 $f_e = n_e / (T k)$ its load fraction, $P_e = \frac{1}{T}\sum_t p_{t,e}$ its mean probability,
@@ -174,16 +174,16 @@ softmax-over-all probabilities to sum to 1; Switch keeps the raw probability so 
 carries the router's confidence. The router is one bias-free linear map,
 
 $$
-\ell_t = W x_t \in \mathbb{R}^{E}, \qquad p_{t} = \operatorname{softmax}(\ell_t),
-\tag{1}
+\ell_t = W x_t \in \mathbb{R}^{E}, \qquad p_{t} = \mathrm{softmax}(\ell_t),
+\qquad (1)
 $$
 
 and selection and gating are
 
 $$
-S_t = \operatorname{top\text{-}k}_e\big(\ell_{t,e} + b_e\big), \qquad
+S_t = \mathrm{top\text{-}k}_e\big(\ell_{t,e} + b_e\big), \qquad
 w_{t,e} = \frac{p_{t,e}}{\sum_{e' \in S_t} p_{t,e'}} \;\; (\text{renormalised}) \quad\text{or}\quad w_{t,e} = p_{t,e} \;\; (\text{raw}),
-\tag{2}
+\qquad (2)
 $$
 
 where $b = 0$ until §4. The layer output is the gated sum of the selected experts plus, in
@@ -191,8 +191,8 @@ the DeepSeek design of §4, the ungated sum of $n_s$ shared experts:
 
 $$
 y_t = \sum_{e \in S_t} w_{t,e}\, F_e(x_t) \;+\; \sum_{s = 1}^{n_s} F^{\text{sh}}_s(x_t),
-\qquad F_e(x) = W_{2,e}\big(\operatorname{silu}(W_{1,e} x) \odot W_{3,e} x\big).
-\tag{3}
+\qquad F_e(x) = W_{2,e}\big(\mathrm{silu}(W_{1,e} x) \odot W_{3,e} x\big).
+\qquad (3)
 $$
 
 Only $k$ of the $E$ experts touch a given token, which is where the parameter and FLOP
@@ -202,7 +202,7 @@ $$
 N_\text{total} = E \cdot 3 d d_e + n_s \cdot 3 d d_s + E d, \qquad
 N_\text{active} = k \cdot 3 d d_e + n_s \cdot 3 d d_s + E d, \qquad
 \text{FLOPs/token} \approx 2 N_\text{active}.
-\tag{4}
+\qquad (4)
 $$
 
 DeepSeek-V3 [8] replaces the softmax with an independent sigmoid per expert (§4); this
@@ -282,7 +282,7 @@ expected size of expert $e$'s problem is the batch's only free variable,
 $$
 \mathbb{E}[n_e] = \frac{T k}{E} \quad \text{under balance}, \qquad
 \text{so one decode step of } B \text{ sequences gives each expert } \frac{B k}{E} \text{ rows},
-\tag{5}
+\qquad (5)
 $$
 
 which is the quantity that decides whether an expert's matmul is compute-bound or a weight
@@ -337,7 +337,7 @@ GShard and Switch [3, 2] impose an *expert capacity*: at most
 
 $$
 C = \Big\lceil c_f \cdot \frac{T k}{E} \Big\rceil
-\tag{6}
+\qquad (6)
 $$
 
 assignments per expert per batch, the rest dropped (the token keeps only its residual path
@@ -349,7 +349,7 @@ $$
 \mathcal{L}_\text{aux} = E \sum_{e = 1}^{E} f_e\, P_e, \qquad
 f_e = \frac{1}{T k} \sum_t \sum_{j = 1}^{k} [\,S_{t,j} = e\,], \qquad
 P_e = \frac{1}{T} \sum_t p_{t,e},
-\tag{7}
+\qquad (7)
 $$
 
 where $f_e$ is the hard fraction of assignments and $P_e$ the mean router probability. It is
@@ -359,7 +359,7 @@ off busy experts: differentiating through the softmax,
 $$
 \frac{\partial \mathcal{L}_\text{aux}}{\partial \ell_{t,e}}
 = \frac{E}{T}\, p_{t,e} \Big( f_e - \sum_{e'} f_{e'}\, p_{t,e'} \Big),
-\tag{8}
+\qquad (8)
 $$
 
 so an expert whose load $f_e$ is above the token's own load-weighted average has its logit
@@ -368,7 +368,7 @@ token already gives it. ST-MoE [4] adds a *z-loss*,
 
 $$
 \mathcal{L}_z = \frac{1}{T} \sum_t \Big( \log \sum_e e^{\ell_{t,e}} \Big)^2,
-\tag{9}
+\qquad (9)
 $$
 
 to keep the logits small for numerical stability in low precision (off by default here).
@@ -448,8 +448,8 @@ per-expert bias added to the routing scores *for selection only* (the $b_e$ of e
 nudged after every step,
 
 $$
-b_e \leftarrow b_e - \gamma\, \operatorname{sign}\big(n_e - \bar{n}\big), \qquad \bar{n} = \frac{1}{E} \sum_{e'} n_{e'},
-\tag{10}
+b_e \leftarrow b_e - \gamma\, \mathrm{sign}\big(n_e - \bar{n}\big), \qquad \bar{n} = \frac{1}{E} \sum_{e'} n_{e'},
+\qquad (10)
 $$
 
 with $\gamma = 0.001$ for the first 14.3T tokens of V3's pretraining and 0 for the last 500B
@@ -524,7 +524,7 @@ to 1:
 
 $$
 y_t = \sum_{e \in S_t} w_{t,e}\, F(x_t) = F(x_t) \sum_{e \in S_t} w_{t,e} = F(x_t),
-\tag{11}
+\qquad (11)
 $$
 
 so you start from the dense loss and the experts diverge from there. The Sparse Upcycling
@@ -579,7 +579,7 @@ the dense model* for the same steps, which is the only fair baseline.
 ## §6 (optional) Expert parallelism
 
 **Background.** With 256 experts nobody holds them all on one GPU. Expert parallelism places
-$E / \text{world\_size}$ experts per rank and moves *tokens* to experts with an all-to-all:
+$E / \text{world\textunderscore size}$ experts per rank and moves *tokens* to experts with an all-to-all:
 exchange counts, send rows, bring outputs back. Megatron, DeepSpeed-MoE [17] and DeepSeek's
 DeepEP [15] all run this pattern; DeepSeek-V3 spends a large share of its engineering on
 overlapping these all-to-alls with compute. The bytes a token moves per MoE layer are set by
@@ -587,7 +587,7 @@ its fan-out and the activation widths,
 
 $$
 \text{bytes/token/layer} = k\, d\, (\beta_\text{dispatch} + \beta_\text{combine}),
-\tag{12}
+\qquad (12)
 $$
 
 where $\beta$ is the bytes per element of the activation sent each way (V3 dispatches in FP8,
@@ -633,7 +633,7 @@ Module 1 (`modules/01_engine/README.md`): two fixed-size all-reduces. EP is chea
 when balanced and far worse when unbalanced, which is the systems reason load balancing
 matters even when the loss does not care.
 
-The aux loss bounds the per-expert load, not the per-token fan-out: with $E / \text{world\_size}$
+The aux loss bounds the per-expert load, not the per-token fan-out: with $E / \text{world\textunderscore size}$
 experts per rank, a token's $k$ experts can sit on $k$ different ranks, and nothing in §3 or
 §4 stops that. DeepSeek constrains it in the router itself: V2's *device-limited routing*
 first picks the top $M = 3$ devices by affinity and selects experts only inside them; V3's
@@ -1025,8 +1025,8 @@ survive.
 <details><summary>Problem (deepseek) part (b): why the bias leaves the LM gradient alone</summary>
 
 With bias, the layer computes $y_t = \sum_{e \in S_t(b)} w_{t,e} F_e(x_t)$ with
-$S_t(b) = \operatorname{top\text{-}k}_e(\ell_{t,e} + b_e)$ and
-$w_{t,e} = p_{t,e} / \sum_{e' \in S_t(b)} p_{t,e'}$, $p_t = \operatorname{softmax}(W x_t)$. The
+$S_t(b) = \mathrm{top\text{-}k}_e(\ell_{t,e} + b_e)$ and
+$w_{t,e} = p_{t,e} / \sum_{e' \in S_t(b)} p_{t,e'}$, $p_t = \mathrm{softmax}(W x_t)$. The
 bias enters only through the index set $S_t(b)$: the gate weights are built from the
 bias-free $p_t$, and the experts see only $x_t$. For any $\theta$ (including $W$),
 $\partial \mathcal{L}_\text{LM} / \partial \theta = \sum_t (\partial \mathcal{L}_\text{LM} /

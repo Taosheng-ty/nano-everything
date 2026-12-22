@@ -132,7 +132,7 @@ $K$ prompt templates. $I \in \mathbb{R}^{B \times D}$ holds the unit image embed
 row, and $T \in \mathbb{R}^{B \times D}$ the unit text embeddings, with row $i$ of each the same
 pair; $c_{ij} = I_i \cdot T_j$ is a cosine. $s = e^{\sigma}$ is the logit scale (inverse
 temperature; `logit_scale` in the code is $\sigma$), $b$ the SigLIP bias, and
-$L_{ij} = s\, c_{ij}$ (plus $b$ for SigLIP) the logit. $\operatorname{softmax}$ without a
+$L_{ij} = s\, c_{ij}$ (plus $b$ for SigLIP) the logit. $\mathrm{softmax}$ without a
 subscript acts along the last axis; $p_{ij}$ denotes the row-softmax probabilities of $L$ and
 $q_{ij}$ the column-softmax probabilities. Ranks are 0-based (rank 0 = a hit at R@1).
 
@@ -171,7 +171,7 @@ $$
 I_i = \frac{W_I\, f(x_i)}{\lVert W_I\, f(x_i) \rVert_2}, \qquad
 T_j = \frac{W_T\, g(t_j)}{\lVert W_T\, g(t_j) \rVert_2}, \qquad
 L_{ij} = s\, I_i \cdot T_j .
-\tag{1}
+\qquad (1)
 $$
 
 That independence is the whole systems story: image embeddings can be computed once and
@@ -185,10 +185,10 @@ one learned query vector $p$ cross-attends over all $N_p$ patch tokens $X \in \m
 \times d}$, then a residual MLP,
 
 $$
-y = \operatorname{softmax}\!\Big(\frac{(W_q p)(W_k X)^{\!\top}}{\sqrt{d_h}}\Big)(W_v X)\, W_o^{\!\top},
+y = \mathrm{softmax}\!\Big(\frac{(W_q p)(W_k X)^{\!\top}}{\sqrt{d_h}}\Big)(W_v X)\, W_o^{\!\top},
 \qquad
-\operatorname{MAP}(X) = y + \operatorname{SwiGLU}(\operatorname{RMSNorm}(y)),
-\tag{2}
+\mathrm{MAP}(X) = y + \mathrm{SwiGLU}(\mathrm{RMSNorm}(y)),
+\qquad (2)
 $$
 
 with the heads split and merged as in any attention layer. Because the only query is the
@@ -200,7 +200,7 @@ ablation). The text tower is the base `TransformerLM` with its `lm_head` swapped
 
 $$
 g(t) = h_{t^\ast}, \qquad t^\ast = \min\{\, t : \text{id}_t = \texttt{EOT} \,\},
-\tag{3}
+\qquad (3)
 $$
 
 the *first* EOT, because captions are padded with EOT itself. Under causal attention the EOT
@@ -271,7 +271,7 @@ $$
 \mathcal{L}_\text{CLIP} = \frac{1}{2B} \sum_{i=1}^{B}
 \Big[ -\log \frac{e^{L_{ii}}}{\sum_j e^{L_{ij}}} \;-\; \log \frac{e^{L_{ii}}}{\sum_j e^{L_{ji}}} \Big]
 = \frac{1}{2B} \sum_i \big[ -\log p_{ii} - \log q_{ii} \big].
-\tag{4}
+\qquad (4)
 $$
 
 Each image therefore gets $B - 1$ negatives for free, and they are *in-batch*: no memory bank
@@ -280,7 +280,7 @@ of every number you will see. At $s = 0$ every row is uniform, so
 
 $$
 \mathcal{L}_\text{CLIP}\big|_{s = 0} = \log B,
-\tag{5}
+\qquad (5)
 $$
 
 which is where every CLIP run starts (6.24 nats at $B = 512$; the first logged loss of the
@@ -298,7 +298,7 @@ $$
 = \mathbb{E}_{p_i}[c_{i\cdot}] - c_{ii},
 \qquad
 \frac{\partial \mathcal{L}_\text{CLIP}}{\partial \sigma} = s\, \frac{\partial \mathcal{L}_\text{CLIP}}{\partial s},
-\tag{6}
+\qquad (6)
 $$
 
 and the same for the column term with $q_{ij}$. The scale grows exactly when the positive's
@@ -357,7 +357,7 @@ $$
 \mathcal{L}_\text{SigLIP} = -\frac{1}{B} \sum_{i=1}^{B} \sum_{j=1}^{B}
 \log \sigma\!\big( z_{ij}\,(s\, c_{ij} + b) \big),
 \qquad \sigma(u) = \frac{1}{1 + e^{-u}} .
-\tag{7}
+\qquad (7)
 $$
 
 Two things change. First, there is no normaliser that couples a row's entries: the loss of
@@ -372,7 +372,7 @@ $$
 \mathcal{L}_\text{SigLIP} = -\frac{1}{B} \sum_{d=0}^{D_\text{dev}-1}\; \sum_{k=0}^{D_\text{dev}-1}\;
 \sum_{i \in \text{chunk } d}\; \sum_{j \in \text{chunk } (d + k) \bmod D_\text{dev}}
 \log \sigma\big( z_{ij}\,(s\, c_{ij} + b) \big),
-\tag{8}
+\qquad (8)
 $$
 
 so only a $b \times b$ block is ever live per device, no all-gather of the embeddings happens,
@@ -400,7 +400,7 @@ $$
 \text{negative: } -\log \sigma(-(0 + b)) = \log(1 + e^{b}) \approx 4.5 \times 10^{-5},
 \qquad
 \text{positive: } -\log \sigma(0 + b) = \log(1 + e^{-b}) \approx 10 ,
-\tag{9}
+\qquad (9)
 $$
 
 so the loss at step 0 is the positives' term plus a little from the negatives, instead of
@@ -469,7 +469,7 @@ r^{\,t2i}_j = \big|\{\, i : I_i \cdot T_j > I_{a(j)} \cdot T_j \,\}\big|,
 r^{\,i2t}_i = \min_{j : a(j) = i}\; \big|\{\, j' : I_i \cdot T_{j'} > I_i \cdot T_j \,\}\big|,
 \qquad
 \text{R@}K = \Pr[\, r < K \,].
-\tag{10}
+\qquad (10)
 $$
 
 ![Figure 3](samples/fig_retrieval_protocol.png)
@@ -488,8 +488,8 @@ $$
 w_c = \frac{\bar w_c}{\lVert \bar w_c \rVert_2}, \quad
 \bar w_c = \frac{1}{K} \sum_{k=1}^{K} T\big(\text{template}_k(\text{name}_c)\big),
 \qquad
-\Pr[\,c \mid x\,] = \operatorname{softmax}_c\big( s\, I(x) \cdot w_c \big).
-\tag{11}
+\Pr[\,c \mid x\,] = \mathrm{softmax}_c\big( s\, I(x) \cdot w_c \big).
+\qquad (11)
 $$
 
 No labels are used. We evaluate on CIFAR-10 [19] (10 classes, 10,000 test images at 32 px,
@@ -502,8 +502,8 @@ self-supervised representations) and a linear probe fitted on the
 50,000 CIFAR-10 training images' frozen embeddings. The kNN vote for class $c$ is
 
 $$
-v_c(x) = \sum_{n \in \operatorname{top}_k(x)} \mathbf{1}[\,y_n = c\,]\; e^{\, I(x) \cdot I(x_n) / \tau}, \qquad \tau = 0.07,
-\tag{12}
+v_c(x) = \sum_{n \in \mathrm{top}_k(x)} \mathbf{1}[\,y_n = c\,]\; e^{\, I(x) \cdot I(x_n) / \tau}, \qquad \tau = 0.07,
+\qquad (12)
 $$
 
 and the probe is multinomial logistic regression on $I(x)$. These tell you how much of the
@@ -570,7 +570,7 @@ steps is
 $$
 \text{steps} = E \cdot \Big\lfloor \frac{N_\text{train}}{B} \Big\rfloor = 32 \cdot \Big\lfloor \frac{118{,}287}{B} \Big\rfloor:
 \qquad 29{,}568 \text{ at } B = 128, \quad 7{,}392 \text{ at } 512, \quad 1{,}824 \text{ at } 2048 ,
-\tag{13}
+\qquad (13)
 $$
 
 i.e. 3,784,704 pairs at batch 128 and 512 and 3,735,552 (1.3% fewer) at batch 2048.
@@ -978,7 +978,7 @@ $$
 = \sum_j p_{ij} c_{ij} - c_{ii} = \mathbb{E}_{p_i}[c_{i\cdot}] - c_{ii}.
 $$
 
-The column term is identical with $q_{ij} = \operatorname{softmax}_i(L_{ij})$ in place of $p$:
+The column term is identical with $q_{ij} = \mathrm{softmax}_i(L_{ij})$ in place of $p$:
 $\partial \ell'_i / \partial s = \sum_j q_{ji} c_{ji} - c_{ii}$. Averaging,
 $\partial \mathcal{L} / \partial s = \frac{1}{2B} \sum_i \big[ \mathbb{E}_{p_i}[c] + \mathbb{E}_{q_i}[c] - 2 c_{ii} \big]$,
 and since the parameter is $\sigma = \log s$, $\partial \mathcal{L} / \partial \sigma =

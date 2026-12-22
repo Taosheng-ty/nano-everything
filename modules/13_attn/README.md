@@ -155,9 +155,9 @@ against it.
 **Background.** The base model's causal attention computes, per head $h$ and query position $t$,
 
 $$
-o_{t,h} = \sum_{j \le t} \operatorname{softmax}_j\!\left(\frac{q_{t,h} \cdot k_{j,h}}{\sqrt{d_h}}\right) v_{j,h},
+o_{t,h} = \sum_{j \le t} \mathrm{softmax}_j\!\left(\frac{q_{t,h} \cdot k_{j,h}}{\sqrt{d_h}}\right) v_{j,h},
 \qquad q_{t,h} = W_{q,h} x_t,\; k_{j,h} = W_{k,h} x_j,\; v_{j,h} = W_{v,h} x_j,
-\tag{1}
+\qquad (1)
 $$
 
 and at inference every $k_{j,h}, v_{j,h}$ of the prefix is cached, $2 H d_h$ numbers per token
@@ -168,7 +168,7 @@ query heads,
 $$
 k_{j,h} = k_{j,\lfloor h / r \rfloor}, \qquad v_{j,h} = v_{j,\lfloor h / r \rfloor},
 \qquad \text{cache per token per layer} = 2 H_{kv} d_h .
-\tag{2}
+\qquad (2)
 $$
 
 Llama 3 (8 KV heads for 32–128 query heads) [16], Mistral [5], Qwen2/3, Gemma 2/3 [6, 7] and
@@ -180,7 +180,7 @@ checkpoint can be *converted* by mean-pooling the K/V projection heads of each g
 
 $$
 W_{k,g}^{\text{GQA}} = \frac{1}{r} \sum_{i = 0}^{r-1} W_{k,\, g r + i}, \qquad g = 0, \dots, H_{kv} - 1,
-\tag{3}
+\qquad (3)
 $$
 
 and the same for $W_v$, then "uptrained" for a few percent of the original compute.
@@ -240,9 +240,9 @@ shared head directly, which is where GQA's memory saving becomes a bandwidth sav
 dimension $d_c$ (512 in V2/V3, against $H d_h = 16{,}384$ for MHA) and up-projects per head:
 
 $$
-c_j = \operatorname{RMSNorm}(W_{dkv} x_j) \in \mathbb{R}^{d_c}, \qquad
+c_j = \mathrm{RMSNorm}(W_{dkv} x_j) \in \mathbb{R}^{d_c}, \qquad
 k^{\text{nope}}_{j,h} = W_{uk,h} c_j, \qquad v_{j,h} = W_{uv,h} c_j .
-\tag{4}
+\qquad (4)
 $$
 
 Only $c_j$ is cached. The catch is RoPE [23]: it multiplies $k$ by a position-dependent rotation
@@ -253,12 +253,12 @@ dimension $d_r$ (64 in V2/V3) that is cached alongside $c_j$, and a per-head rot
 $$
 k^{\text{rope}}_j = R_j W_{kr} x_j \in \mathbb{R}^{d_r}, \qquad
 q_{t,h} = \big[\, q^{\text{nope}}_{t,h} \,;\, R_t\, q^{\text{rope}}_{t,h} \,\big] = \big[\, W_{q,h} x_t \,\big]_{\text{split}},
-\tag{5}
+\qquad (5)
 $$
 
 $$
 s_{t,j,h} = \frac{ q^{\text{nope}}_{t,h} \cdot W_{uk,h} c_j \;+\; (R_t q^{\text{rope}}_{t,h}) \cdot k^{\text{rope}}_j }{\sqrt{d_h + d_r}} .
-\tag{6}
+\qquad (6)
 $$
 
 DeepSeek-V3, V3.1, V3.2 and Kimi K2 (1T parameters, 2025) [4, 17] all keep this layer unchanged.
@@ -270,7 +270,7 @@ $$
 q^{\text{nope}}_{t,h} \cdot W_{uk,h} c_j = \big(W_{uk,h}^{\!\top} q^{\text{nope}}_{t,h}\big) \cdot c_j
 \qquad\text{and}\qquad
 \sum_j p_{t,j,h}\, W_{uv,h} c_j = W_{uv,h} \Big(\sum_j p_{t,j,h}\, c_j\Big),
-\tag{7}
+\qquad (7)
 $$
 
 so the query is mapped into latent space once per step and dotted with the cached latents,
@@ -334,7 +334,7 @@ $t$ sees keys $j$ with
 
 $$
 0 \le t - j < W, \qquad \text{i.e. } j \in \{\, t - W + 1, \dots, t \,\}.
-\tag{8}
+\qquad (8)
 $$
 
 Information still propagates: after $L$ layers a token has seen up to $L (W - 1) + 1$
@@ -390,7 +390,7 @@ an old key leaves the old value in the sum. DeltaNet [11] writes the *error* ins
 
 $$
 S_t = \big(I - \beta_t k_t k_t^{\!\top}\big) S_{t-1} + \beta_t k_t v_t^{\!\top},
-\tag{9}
+\qquad (9)
 $$
 
 which for $\beta_t = 1$ and unit-norm $k_t$ erases whatever was stored under $k_t$ and inserts
@@ -403,7 +403,7 @@ $$
 u_t = \beta_t\big(v_t - \alpha_t S_{t-1}^{\!\top} k_t\big), \qquad
 S_t = \alpha_t S_{t-1} + k_t u_t^{\!\top}, \qquad
 o_t = S_t^{\!\top} q_t .
-\tag{10}
+\qquad (10)
 $$
 
 It is the linear layer Qwen3-Next (2025, 3 Gated DeltaNet layers per attention layer, 80B
@@ -414,7 +414,7 @@ choices and differ only in the write rule. With $g_t = \sum_{i \le t} \log \alph
 
 $$
 o_t = e^{g_t}\, S_0^{\!\top} q_t + \sum_{j \le t} e^{\,g_t - g_j}\, (q_t \cdot k_j)\, u_j ,
-\tag{11}
+\qquad (11)
 $$
 
 and the errors inside a chunk solve a unit lower-triangular linear system (the "WY
@@ -422,14 +422,14 @@ representation" of a product of Householder-like factors [19]), because $u_t$ de
 state after the earlier tokens of the same chunk:
 
 $$
-(I + A)\, u = \beta \odot V - \operatorname{diag}(\beta e^{g})\, K S_0, \qquad
+(I + A)\, u = \beta \odot V - \mathrm{diag}(\beta e^{g})\, K S_0, \qquad
 A_{tj} = \beta_t\, e^{\,g_t - g_j}\, (k_t \cdot k_j) \;\; (j < t), \; A_{tj} = 0 \;\; (j \ge t),
-\tag{12}
+\qquad (12)
 $$
 
 where $u$, $V$ and $K$ stack the chunk's $u_t$, $v_t$ and $k_t$ as rows ($C \times d$). The right-hand
 side depends on $S_0$, so the solve is split into two state-free solves: $U = (I + A)^{-1} (\beta \odot V)$
-and $W = (I + A)^{-1} \operatorname{diag}(\beta e^{g}) K$ (what `fla` calls the pseudo-values and
+and $W = (I + A)^{-1} \mathrm{diag}(\beta e^{g}) K$ (what `fla` calls the pseudo-values and
 pseudo-keys), and $u = U - W S_0$ once $S_0$ is known. So the chunked algorithm is: build $A$,
 solve for $U$ and $W$ once per chunk, then sweep the chunks carrying the state,
 
@@ -438,7 +438,7 @@ $$
 u &= U - W S_0, &\qquad O &= (e^{g} \odot Q)\, S_0 + (M \odot Q K^{\!\top})\, u, \\
 S_C &= e^{g_C} S_0 + K^{\!\top}\big(e^{\,g_C - g} \odot u\big), &\qquad M_{tj} &= e^{\,g_t - g_j}\,[j \le t] .
 \end{aligned}
-\tag{13}
+\qquad (13)
 $$
 
 ![Figure 2](results/fig_chunked_delta.png)
@@ -452,8 +452,8 @@ The rest of the block is Qwen3-Next's: one projection to $[q, k, v, z]$ and one 
 short causal depthwise conv on $[q, k, v]$, L2-normalised $q$ and $k$ (so $k k^{\!\top}$ is a
 projector and $I - \beta k k^{\!\top}$ cannot blow up), keys grouped like GQA ($H_k$ key heads
 repeated to $H_v$ value heads), $\beta = \sigma(b)$,
-$\log \alpha = -\exp(A_{\log}) \cdot \operatorname{softplus}(a + \text{dt\_bias})$, a per-head
-RMSNorm gated by $\operatorname{silu}(z)$, and an output projection. Inference keeps
+$\log \alpha = -\exp(A_{\log}) \cdot \mathrm{softplus}(a + \text{dt\textunderscore bias})$, a per-head
+RMSNorm gated by $\mathrm{silu}(z)$, and an output projection. Inference keeps
 $S \in \mathbb{R}^{H_v \times d \times d}$ and the last three conv inputs: a fixed state, no
 cache growth at all.
 
@@ -523,7 +523,7 @@ then a few attention layers' KV plus a fixed recurrent state,
 $$
 \text{numbers}(T) = \underbrace{n_{\text{attn}} \cdot 2 H_{kv} d_h T}_{\text{grows with } T}
 \;+\; \underbrace{n_{\text{lin}} \cdot \big(H_v d^2 + (d_{\text{conv}} - 1)(2 H_k d + H_v d)\big)}_{\text{constant}} .
-\tag{14}
+\qquad (14)
 $$
 
 per sequence, times the bytes per number (4 in fp32, 2 in bf16); `cache_bytes` is this formula.

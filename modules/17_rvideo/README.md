@@ -182,9 +182,9 @@ and resized to **64×64** with an antialiased bilinear filter, and cut into **33
 picks, for target frame $k$ at rate $f_\text{dst}$, the source frame nearest in time,
 
 $$
-i_k = \operatorname{round}\!\left(k \cdot \frac{f_\text{src}}{f_\text{dst}}\right),
+i_k = \mathrm{round}\!\left(k \cdot \frac{f_\text{src}}{f_\text{dst}}\right),
 \qquad k = 0, \dots, \left\lfloor \frac{(n_\text{src} - 1)\, f_\text{dst}}{f_\text{src}} \right\rfloor ,
-\tag{1}
+\qquad (1)
 $$
 
 so a 100-frame 25 fps video yields 32 frames at 8 fps. 33 is not an accident: a 4× causal temporal
@@ -253,7 +253,7 @@ which you build here at 4× spatial / 4× temporal compression.
 
    $$
    y_t = b + \sum_{i=0}^{k_t - 1} W_i * x_{t-i}, \qquad x_{t'} = 0 \text{ for } t' < 0 ,
-   \tag{2}
+   \qquad (2)
    $$
 
    where $*$ is the spatial convolution with symmetric padding. Why causal? So the encoder can
@@ -269,7 +269,7 @@ which you build here at 4× spatial / 4× temporal compression.
 
    $$
    \hat x_{c,t,h,w} = \gamma_c \, \frac{x_{c,t,h,w}}{\sqrt{\tfrac{1}{C} \sum_{c'} x_{c',t,h,w}^2 + \varepsilon}} .
-   \tag{3}
+   \qquad (3)
    $$
 
    (CogVideoX's and HunyuanVideo's VAE configs keep `norm_num_groups = 32`; their causality
@@ -283,8 +283,9 @@ which you build here at 4× spatial / 4× temporal compression.
    $$
    y_0 = x_0, \qquad y_{1+j} = \sum_{i=0}^{2} W_i\, x_{2j+i}, \quad j = 0, \dots, k-1 ;
    \qquad T_\ell = 1 + \frac{T - 1}{4}, \quad
-   j(t) = \begin{cases} 0 & t = 0 \\ 1 + \lfloor (t-1)/4 \rfloor & t \ge 1 \end{cases}
-   \tag{4}
+   j(t) = \begin{cases} 0 & t = 0 \\
+1 + \lfloor (t-1)/4 \rfloor & t \ge 1 \end{cases}
+   \qquad (4)
    $$
 
    Two of them give the 4× factor and the $T_\ell$ latent frames; $j(t)$ is `latent_frame_of`, the
@@ -293,8 +294,8 @@ which you build here at 4× spatial / 4× temporal compression.
    pixel-rate frames,
 
    $$
-   y_0 = x_0, \qquad \big[\, y_{2j-1} \,;\, y_{2j} \,\big] = \operatorname{split}_C\!\big(\operatorname{CausalConv}(x)_j\big), \quad j \ge 1 .
-   \tag{5}
+   y_0 = x_0, \qquad \big[\, y_{2j-1} \,;\, y_{2j} \,\big] = \mathrm{split}_C\!\big(\mathrm{CausalConv}(x)_j\big), \quad j \ge 1 .
+   \qquad (5)
    $$
 
    CogVideoX does the same with the first frame split off before an average pool.
@@ -306,7 +307,7 @@ which you build here at 4× spatial / 4× temporal compression.
    $$
    \rho = \frac{3 \cdot T \cdot S^2}{z \cdot T_\ell \cdot s^2}
    = \frac{3 \cdot 33 \cdot 64^2}{8 \cdot 9 \cdot 16^2} = \frac{405{,}504}{18{,}432} = 22.0 ,
-   \tag{6}
+   \qquad (6)
    $$
 
    less than the naive $4 \cdot 4 \cdot 4 \cdot 3 / 8 = 24$ because the first frame is kept alone
@@ -319,7 +320,7 @@ with the reparameterisation trick [2],
 
 $$
 (\mu, \log\sigma^2) = E(x), \qquad z = \mu + \sigma \odot \epsilon, \quad \epsilon \sim \mathcal N(0, I) ,
-\tag{7}
+\qquad (7)
 $$
 
 so the gradient of the decoder's loss reaches $\mu$ and $\sigma$ through $z$.
@@ -394,14 +395,14 @@ reconstructions are soft. What it trains is
 $$
 \mathcal L_\text{VAE} = \big\| \hat x - x \big\|_1 + \lambda_\text{gdl}\, \text{GDL}(\hat x, x) + \beta\, \text{KL}\big(q(z \mid x) \,\big\|\, \mathcal N(0, I)\big),
 \qquad \lambda_\text{gdl} = 1, \;\; \beta = 10^{-4},
-\tag{8}
+\qquad (8)
 $$
 
 all three as means over elements. The KL term has the closed form (part (b) asks you to derive it)
 
 $$
 \text{KL}\big(\mathcal N(\mu, \sigma^2) \,\big\|\, \mathcal N(0, 1)\big) = \tfrac{1}{2}\big(\mu^2 + \sigma^2 - 1 - \log \sigma^2\big),
-\tag{9}
+\qquad (9)
 $$
 
 averaged over every latent element. $\beta = 10^{-4}$ on per-element means is the same order as
@@ -410,8 +411,8 @@ bottleneck; the latent scale is then fixed afterwards by normalisation (§4), ex
 do. In place of LPIPS and the GAN: the **gradient-difference loss** [10],
 
 $$
-\text{GDL}(\hat x, x) = \frac{1}{3} \sum_{a \in \{w, h, t\}} \operatorname{mean}\Big( \big|\, |\nabla_a \hat x| - |\nabla_a x| \,\big| \Big),
-\tag{10}
+\text{GDL}(\hat x, x) = \frac{1}{3} \sum_{a \in \{w, h, t\}} \mathrm{mean}\Big( \big|\, |\nabla_a \hat x| - |\nabla_a x| \,\big| \Big),
+\qquad (10)
 $$
 
 the finite differences along width, height and time, which penalises blurred edges and smeared
@@ -470,7 +471,7 @@ Two things do change, and both are about the *space* the flow runs in:
 
    $$
    z_0 = \frac{z - \mu_c}{\sigma_c}, \qquad \mu_c, \sigma_c \text{ computed once over the training latents, one pair per channel } c,
-   \tag{11}
+   \qquad (11)
    $$
 
    `LatentStats`, Wan's `latents_mean` / `latents_std` (SD's single `scaling_factor = 0.18215`, and
@@ -486,7 +487,7 @@ Two things do change, and both are about the *space* the flow runs in:
    x_t = (1 - t)\, z_0 + t\, \epsilon, \qquad
    \mathcal L_\text{flow} = \mathbb E_{t \sim \text{logit-normal},\, \epsilon}
    \Big[ \big\| v_\theta(x_t, t, \text{text}, m) - (\epsilon - z_0) \big\|^2 \Big]_{\text{frames with } m = 0},
-   \tag{12}
+   \qquad (12)
    $$
 
    where $m$ is the clean mask: clean latent frames enter as $z_0$ and are excluded from the mean.
@@ -495,7 +496,7 @@ Two things do change, and both are about the *space* the flow runs in:
    $$
    x_{t_{i+1}} = x_{t_i} - (t_i - t_{i+1})\, v_\theta(x_{t_i}, t_i), \qquad
    x_{t_{i+1}}[m] \leftarrow z_0[m],
-   \tag{13}
+   \qquad (13)
    $$
 
    with Heun's midpoint correction optional and CFG through `predict_velocity`.
@@ -611,8 +612,8 @@ distances in its feature space are not comparable to anyone else's numbers. Both
 
 $$
 d_F^2\big(\mathcal N(\mu_1, \Sigma_1), \mathcal N(\mu_2, \Sigma_2)\big)
-= \|\mu_1 - \mu_2\|^2 + \operatorname{tr}\!\Big(\Sigma_1 + \Sigma_2 - 2 \big(\Sigma_1^{1/2} \Sigma_2 \Sigma_1^{1/2}\big)^{1/2}\Big),
-\tag{14}
+= \|\mu_1 - \mu_2\|^2 + \mathrm{tr}\!\Big(\Sigma_1 + \Sigma_2 - 2 \big(\Sigma_1^{1/2} \Sigma_2 \Sigma_1^{1/2}\big)^{1/2}\Big),
+\qquad (14)
 $$
 
 computed in float64 with the trace of the matrix square root taken as the sum of square-rooted
@@ -624,7 +625,7 @@ statistic is
 
 $$
 \text{motion}(x) = \frac{255}{(T-1)\, 3 S^2} \sum_{t=1}^{T-1} \big\| x_t - x_{t-1} \big\|_1 ,
-\tag{15}
+\qquad (15)
 $$
 
 the mean absolute frame-to-frame difference in 8-bit grey levels; a frozen clip scores 0, a clip
@@ -640,11 +641,11 @@ alternating black and white scores 255.
 > RVIDEO_IMPL=skeleton python -m pytest modules/17_rvideo/test_rvideo.py -k "frechet or motion"
 > ```
 > `test_frechet_distance_matches_the_closed_form` compares against the closed form for diagonal
-> Gaussians ($9 + 1 = 10$ for $\mathcal N(0, I)$ vs $\mathcal N((3, 0), \operatorname{diag}(1, 4))$) on
+> Gaussians ($9 + 1 = 10$ for $\mathcal N(0, I)$ vs $\mathcal N((3, 0), \mathrm{diag}(1, 4))$) on
 > 20,000 samples; `test_motion_magnitude_and_baselines` pins 0 and 255.
 >
 > (b) *Written: the Fréchet distance of diagonal Gaussians and the real-vs-real floor* (2 points).
-> Show that for diagonal covariances $\Sigma_i = \operatorname{diag}(\sigma_{i1}^2, \dots, \sigma_{iD}^2)$
+> Show that for diagonal covariances $\Sigma_i = \mathrm{diag}(\sigma_{i1}^2, \dots, \sigma_{iD}^2)$
 > eq. 14 reduces to $\|\mu_1 - \mu_2\|^2 + \sum_k (\sigma_{1k} - \sigma_{2k})^2$ and evaluate it on the
 > test's case. Then explain why the §7 table's "real test clips, other half" row, 512 real clips
 > against 512 *other* real clips from the same distribution, scores 5.6 rather than 0: give the
@@ -1162,18 +1163,18 @@ standard error of $0.0073$.
 <details><summary>Problem (evaluation) part (b): the Fréchet distance of diagonal Gaussians and the real-vs-real floor</summary>
 
 If $\Sigma_1$ and $\Sigma_2$ are diagonal they commute, so $\Sigma_1^{1/2} \Sigma_2 \Sigma_1^{1/2} =
-\Sigma_1 \Sigma_2 = \operatorname{diag}(\sigma_{1k}^2 \sigma_{2k}^2)$ and its square root is
-$\operatorname{diag}(\sigma_{1k} \sigma_{2k})$. Eq. 14 becomes
+\Sigma_1 \Sigma_2 = \mathrm{diag}(\sigma_{1k}^2 \sigma_{2k}^2)$ and its square root is
+$\mathrm{diag}(\sigma_{1k} \sigma_{2k})$. Eq. 14 becomes
 
 $$
 \|\mu_1 - \mu_2\|^2 + \sum_k \big(\sigma_{1k}^2 + \sigma_{2k}^2 - 2 \sigma_{1k} \sigma_{2k}\big)
 = \|\mu_1 - \mu_2\|^2 + \sum_k (\sigma_{1k} - \sigma_{2k})^2 .
 $$
 
-For $\mathcal N(0, I)$ against $\mathcal N((3, 0), \operatorname{diag}(1, 4))$: $3^2 + 0^2 + (1 - 1)^2 +
+For $\mathcal N(0, I)$ against $\mathcal N((3, 0), \mathrm{diag}(1, 4))$: $3^2 + 0^2 + (1 - 1)^2 +
 (1 - 2)^2 = 9 + 1 = 10$. For two independent samples of size $n$ from one distribution with
 covariance $\Sigma$, $\hat\mu_1 - \hat\mu_2$ has mean 0 and covariance $2\Sigma / n$, so
-$\mathbb E \|\hat\mu_1 - \hat\mu_2\|^2 = 2 \operatorname{tr}(\Sigma) / n$; the covariance term adds a
+$\mathbb E \|\hat\mu_1 - \hat\mu_2\|^2 = 2 \mathrm{tr}(\Sigma) / n$; the covariance term adds a
 further positive bias of the same $1 / n$ order (the sample covariances differ by $O(1/\sqrt n)$ per
 entry over $D^2 = 384^2$ entries). The floor therefore falls like $1 / n$ and is not noise that
 averages out but a bias: FD values at different $n$ are not comparable, which is why the table

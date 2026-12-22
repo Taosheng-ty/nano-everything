@@ -218,7 +218,7 @@ merge factor $m$, a frame of side $S$ gives
 
 $$
 n = \left(\frac{S}{p\, m}\right)^2 = \left(\frac{112}{14 \cdot 2}\right)^2 = 16
-\tag{1}
+\qquad (1)
 $$
 
 image tokens, one per 2×2 block of grid cells. OpenVLA feeds one 224×224 image at patch 14
@@ -231,7 +231,7 @@ padded with `stay` past the goal (the expert parks, as ACT's "hold" does [7]):
 $$
 y_t = \big(a_t, a_{t+1}, \dots, a_{t+K-1}\big), \qquad a_j = \texttt{stay} \;\; \text{for } j \ge d_{\text{BFS}},
 \qquad t = 0, \dots, d_{\text{BFS}} .
-\tag{2}
+\qquad (2)
 $$
 
 Frames are not stored: a training set of 400k episodes is 240 MB of cell positions, colour
@@ -306,9 +306,9 @@ after the three vision tokens, so the embedding table and the LM head grow by si
 *an action is a vocabulary item the LM head scores*, is RT-2's. The sequence is
 
 $$
-\underbrace{\texttt{<|vision\_start|>}\; \texttt{<|image\_pad|>}^{\times n}\; \texttt{<|vision\_end|>}}_{\text{one block per frame}}
+\underbrace{\texttt{<|vision\textunderscore start|>}\; \texttt{<|image\textunderscore pad|>}^{\times n}\; \texttt{<|vision\textunderscore end|>}}_{\text{one block per frame}}
 \;\; w_1 \dots w_L \;\; \texttt{<|action|>} \;\; a_1 \dots a_K ,
-\tag{3}
+\qquad (3)
 $$
 
 of length $T = (n + 2)\cdot\text{history} + L + 1 + K$, right-padded with `eos` to the longest
@@ -317,7 +317,7 @@ cross-entropy on the $K$ action slots only,
 
 $$
 \mathcal L_{\text{tok}} = -\frac{1}{B K} \sum_{b} \sum_{j=1}^{K} \log p_\theta\!\left(a_j^{(b)} \,\middle|\, \text{image}, w_{1:L}, \texttt{<|action|>}, a_{<j}\right),
-\tag{4}
+\qquad (4)
 $$
 
 where the logit for $a_1$ is read at the `<|action|>` position and the logit for $a_{j+1}$ at the
@@ -420,7 +420,7 @@ $$
 \text{budget} = \max\!\big(4,\; \lceil 2\, d_{\text{BFS}} \rceil\big), \qquad
 \text{success} \iff \text{on the instructed square within the budget}, \qquad
 \text{strict} \iff \text{success and steps} \le d_{\text{BFS}} + 2 ,
-\tag{5}
+\qquad (5)
 $$
 
 and an episode that ends on the *other* square is a `wrong_goal`.
@@ -496,7 +496,7 @@ $x_0 \in \{-1, +1\}^{K \times A}$ and $\varepsilon \sim \mathcal N(0, I)$,
 $$
 x_t = t\,\varepsilon + (1 - t)\, x_0, \qquad
 \mathcal L_{\text{flow}} = \mathbb E_{x_0, \varepsilon, t}\, \big\| v_\theta(x_t, t \mid \text{image}, w_{1:L}) - (\varepsilon - x_0) \big\|^2 ,
-\tag{6}
+\qquad (6)
 $$
 
 so the target velocity is the constant $\varepsilon - x_0$ along the straight path from data
@@ -505,7 +505,7 @@ so the target velocity is the constant $\varepsilon - x_0$ along the straight pa
 $$
 t = 0.999\, u^{2/3} + 0.001, \quad u \sim \mathcal U(0, 1), \qquad \text{i.e. } t \sim \text{Beta}(1.5, 1)
 \text{ with density } p(t) = 1.5\sqrt{t} \text{ and mean } 0.6 ,
-\tag{7}
+\qquad (7)
 $$
 
 more mass at the noise end, where the velocity is hardest to learn. Module 8 built the same
@@ -515,19 +515,20 @@ the $K$ action tokens $x \in \mathbb R^{K \times d_e}$ and this LM layer's rotat
 values $K_{\text{pre}}, V_{\text{pre}} \in \mathbb R^{T \times d_h}$ per head, is
 
 $$
-o = \operatorname{softmax}\!\left(\frac{q\, [K_{\text{pre}};\, k]^{\!\top}}{\sqrt{d_h}} + M\right) [V_{\text{pre}};\, v],
-\qquad M_{\cdot, j} = \begin{cases} 0 & j \text{ is a real prefix token or an action token} \\ -\infty & j \text{ is padding,} \end{cases}
-\tag{8}
+o = \mathrm{softmax}\!\left(\frac{q\, [K_{\text{pre}};\, k]^{\!\top}}{\sqrt{d_h}} + M\right) [V_{\text{pre}};\, v],
+\qquad M_{\cdot, j} = \begin{cases} 0 & j \text{ is a real prefix token or an action token} \\
+-\infty & j \text{ is padding,} \end{cases}
+\qquad (8)
 $$
 
-with $q, k, v$ the expert's own projections of $\operatorname{RMSNorm}(x)$ into the LM's
+with $q, k, v$ the expert's own projections of $\mathrm{RMSNorm}(x)$ into the LM's
 $H \times d_h$ attention width, RoPE on $q$ and $k$ at positions that *continue* the text
 counter, no causal mask among the $K$ action tokens, a residual, and a SwiGLU residual.
 Sampling integrates the learned velocity backwards in time with $S$ Euler steps,
 
 $$
 x^{(0)} \sim \mathcal N(0, I), \qquad x^{(i+1)} = x^{(i)} - \frac{1}{S}\, v_\theta\!\left(x^{(i)}, t_i\right), \quad t_i = 1 - \frac{i}{S}, \qquad S = 10 ,
-\tag{9}
+\qquad (9)
 $$
 
 and the chunk is the argmax of $x^{(S)}$ along the action axis at execution. One detail: the

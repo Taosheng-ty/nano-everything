@@ -191,18 +191,18 @@ uses 336), so a receipt and a panorama get the same number of tokens and the sam
 Qwen2-VL's *naive dynamic resolution* [1] keeps the aspect ratio and lets the token count
 vary: the image is resized so height and width are multiples of $f = p m$ (28 px for 14-px
 patches and a 2×2 merge) and the pixel count lies in a configurable range. Writing
-$\operatorname{rnd}_f(x) = f \cdot \operatorname{round}(x / f)$,
+$\mathrm{rnd}_f(x) = f \cdot \mathrm{round}(x / f)$,
 
 $$
 \begin{aligned}
-\bar H &= \max\big(f, \operatorname{rnd}_f(H)\big), \qquad
-\bar W = \max\big(f, \operatorname{rnd}_f(W)\big), \\
+\bar H &= \max\big(f, \mathrm{rnd}_f(H)\big), \qquad
+\bar W = \max\big(f, \mathrm{rnd}_f(W)\big), \\
 \text{if } \bar H \bar W > P_{\max}:\quad
 \beta &= \sqrt{\tfrac{H W}{P_{\max}}}, \qquad
 \bar H = \max\big(f, f \big\lfloor \tfrac{H}{\beta f} \big\rfloor\big), \qquad
 \bar W = \max\big(f, f \big\lfloor \tfrac{W}{\beta f} \big\rfloor\big) ,
 \end{aligned}
-\tag{1}
+\qquad (1)
 $$
 
 with the mirror case (scale up by $\beta = \sqrt{P_{\min} / HW}$ and round with $\lceil \cdot \rceil$)
@@ -213,7 +213,7 @@ costs
 $$
 N = g_h g_w = \frac{\bar H}{p} \cdot \frac{\bar W}{p} \ \text{patches}, \qquad
 n = m_h m_w = \frac{\bar H}{p m} \cdot \frac{\bar W}{p m} = \frac{N}{m^2} \ \text{LM tokens}.
-\tag{2}
+\qquad (2)
 $$
 
 A 224×224 image becomes a 16×16 patch grid and, after merging, 64 LM tokens; a 448×448 image
@@ -223,7 +223,7 @@ layer,
 $$
 \text{KV bytes per token} = 2 \, L \, H_{kv} \, d_h \, b, \qquad
 \text{KV bytes per image} = n \cdot 2 \, L \, H_{kv} \, d_h \, b ,
-\tag{3}
+\qquad (3)
 $$
 
 which is the number the §1 written problem asks for at Qwen2.5-VL's shapes.
@@ -285,11 +285,14 @@ interleaved pairs of channels: pair $k$ of a head, $(x_{2k}, x_{2k+1})$, at posi
 rotated by the angle $\omega_k p$,
 
 $$
-\begin{pmatrix} x'_{2k} \\ x'_{2k+1} \end{pmatrix}
-= R(\omega_k p) \begin{pmatrix} x_{2k} \\ x_{2k+1} \end{pmatrix}, \qquad
-R(\alpha) = \begin{pmatrix} \cos\alpha & -\sin\alpha \\ \sin\alpha & \cos\alpha \end{pmatrix},
+\begin{pmatrix} x'_{2k} \\
+x'_{2k+1} \end{pmatrix}
+= R(\omega_k p) \begin{pmatrix} x_{2k} \\
+x_{2k+1} \end{pmatrix}, \qquad
+R(\alpha) = \begin{pmatrix} \cos\alpha & -\sin\alpha \\
+\sin\alpha & \cos\alpha \end{pmatrix},
 \qquad \omega_k = \theta^{-2k / d_{\text{rot}}},
-\tag{4}
+\qquad (4)
 $$
 
 where $d_{\text{rot}}$ is the number of channels the frequency ladder spans ($d_h / 2$ here,
@@ -300,7 +303,7 @@ $$
 \big\langle R(\omega p_q)\, q,\; R(\omega p_k)\, k \big\rangle
 = q^{\!\top} R(\omega p_q)^{\!\top} R(\omega p_k)\, k
 = q^{\!\top} R\big(\omega (p_k - p_q)\big)\, k ,
-\tag{5}
+\qquad (5)
 $$
 
 and the attention score, a sum of such terms over pairs, depends on $p_k - p_q$ only. For a
@@ -314,7 +317,7 @@ $$
 \omega_{k - d_h/4} \, c, & d_h / 4 \le k < d_h / 2 ,
 \end{cases}
 \qquad \omega_k = \theta^{-2k / (d_h / 2)} ,
-\tag{6}
+\qquad (6)
 $$
 
 so the only thing that survives in a score is $(\Delta r, \Delta c)$. Figure 2 draws the pair
@@ -407,9 +410,9 @@ the ViT feature of patch $i$ and $\mathcal{C}_j$ the $m^2$ raster indices of mer
 (row-major inside the cell),
 
 $$
-e_j = W_2 \, \operatorname{SiLU}\!\Big( W_1 \big[\operatorname{RMSNorm}(x_i)\big]_{i \in \mathcal{C}_j} \Big) \in \mathbb{R}^{d},
+e_j = W_2 \, \mathrm{SiLU}\!\Big( W_1 \big[\mathrm{RMSNorm}(x_i)\big]_{i \in \mathcal{C}_j} \Big) \in \mathbb{R}^{d},
 \qquad W_1 \in \mathbb{R}^{m^2 d_v \times m^2 d_v}, \; W_2 \in \mathbb{R}^{d \times m^2 d_v} .
-\tag{7}
+\qquad (7)
 $$
 
 The compression is $m^2 = 4\times$ in tokens, and it is learned, not pooled. Because the LM's
@@ -471,8 +474,8 @@ ignore index, over the prefix) and $z_t$ the logits at position $t$,
 
 $$
 \mathcal{L} = -\frac{1}{|\{t : y_{t+1} \ne -100\}|}
-\sum_{t :\, y_{t+1} \ne -100} \log \operatorname{softmax}(z_t)_{\,y_{t+1}} ,
-\tag{8}
+\sum_{t :\, y_{t+1} \ne -100} \log \mathrm{softmax}(z_t)_{\,y_{t+1}} ,
+\qquad (8)
 $$
 
 the ordinary next-token loss with the shift done in the loss, not in the data.
@@ -521,7 +524,7 @@ $$
 (t_i, h_i, w_i) &= \big(c,\; c + \lfloor i / m_w \rfloor,\; c + (i \bmod m_w)\big), \qquad i = 0, \dots, m_h m_w - 1, \\
 \text{then } c &\leftarrow c + \max(m_h, m_w) ,
 \end{aligned}
-\tag{9}
+\qquad (9)
 $$
 
 i.e. text after the image resumes from the maximum id used so far plus one, so a 64-token
@@ -536,7 +539,7 @@ $$
 \mathrm{cos}[h]_{\,j}, & s_t \le j < s_t + s_h \\
 \mathrm{cos}[w]_{\,j}, & s_t + s_h \le j < s_t + s_h + s_w = d_h / 2 ,
 \end{cases}
-\tag{10}
+\qquad (10)
 $$
 
 and the same for $\sin$. When $t = h = w$ every column comes from the same row, so for text
@@ -617,7 +620,7 @@ $e^{(k)}$ the output of merger $k$ on ViT block $v_k$'s features,
 $$
 x^{(i)}_{\text{in to block } i+1} \;=\; x^{(i)} + \mathbb{1}[\,\cdot \in M\,] \cdot e^{(k)}
 \qquad \text{for every } k \text{ with } \ell_k = i ,
-\tag{11}
+\qquad (11)
 $$
 
 so low-level visual detail reaches the LM without having to survive the whole ViT.
@@ -730,8 +733,9 @@ hypothesis,
 
 $$
 \text{BLEU-}n = \text{BP} \cdot \exp\Big( \frac{1}{n} \sum_{k=1}^{n} \log p_k \Big), \qquad
-\text{BP} = \begin{cases} 1, & c > r \\ e^{\,1 - r / c}, & c \le r . \end{cases}
-\tag{12}
+\text{BP} = \begin{cases} 1, & c > r \\
+e^{\,1 - r / c}, & c \le r . \end{cases}
+\qquad (12)
 $$
 
 `corpus_bleu(hypotheses, references)` in the reference implements it; the §7 test pins the
@@ -1061,8 +1065,8 @@ matching Appendix D within rounding (or a correct alternative derivation).
 
 <details><summary>Problem (preprocess) part (b): vision-token accounting at Qwen2.5-VL-7B shapes</summary>
 
-(i) Eq. 1 with $f = 28$: $\operatorname{rnd}_{28}(1080) = 28 \cdot 39 = 1092$,
-$\operatorname{rnd}_{28}(1920) = 28 \cdot 69 = 1932$; $1092 \cdot 1932 = 2{,}109{,}744 <
+(i) Eq. 1 with $f = 28$: $\mathrm{rnd}_{28}(1080) = 28 \cdot 39 = 1092$,
+$\mathrm{rnd}_{28}(1920) = 28 \cdot 69 = 1932$; $1092 \cdot 1932 = 2{,}109{,}744 <
 12{,}845{,}056$, so no rescale. Patch grid $78 \times 138$, $N = 10{,}764$ patches; merged
 grid $39 \times 69$, $n = 2{,}691$ LM tokens (eq. 2).
 
@@ -1170,7 +1174,7 @@ reads column $j$ from row $t$, $h$ or $w$ according to the section $j$ falls in.
 w = p$, every column is read from the same row $p$: $\mathrm{cos}^{\text{M}}_j = C[p, j]$ for
 all $j$, i.e. the output *is* row $p$ of the 1-D table, and the three concatenated slices
 reproduce it bit for bit (no arithmetic is done, only indexing and `cat`), which is why the
-test can use `torch.equal`. Text-only input gives $t = h = w = \operatorname{arange}(T)$ (eq. 9
+test can use `torch.equal`. Text-only input gives $t = h = w = \mathrm{arange}(T)$ (eq. 9
 with no image), so the rotary tables fed to every layer equal `RotaryPositionalEmbedding`'s
 at positions $0 \dots T-1$, and `rotate_interleaved` with those tables is the same function
 as the LM's RoPE (`test_rotate_interleaved_matches_modules_rope`). The remaining condition

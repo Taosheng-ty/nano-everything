@@ -90,6 +90,9 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
         return f"]({p})"
 
     body = re.sub(r"\]\(([^)\s]+\.(?:gif|png|jpg|jpeg|svg))\)", fix_img, body, flags=re.I)
+    # GitHub cannot render \tag (Chrome collapses MathML mlabeledtr) so handouts number
+    # equations with "\qquad (n)"; the PDF gets a real right-aligned \tag back
+    body = re.sub(r"\\qquad \((\d+)\)[ \t]*$", r"\\tag{\1}", body, flags=re.M)
     body = greek_to_math(body)
     body = unescape_table_pipes(body)
     return body, meta

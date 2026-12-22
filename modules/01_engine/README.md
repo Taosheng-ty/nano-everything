@@ -200,7 +200,7 @@ The one quantity the whole module keeps returning to is the cache a token costs:
 
 $$
 b_\text{tok} = 2\, L\, H_{kv}\, d_h\, s \quad\text{bytes per token},
-\tag{1}
+\qquad (1)
 $$
 
 the factor 2 for K and V. For Llama-3-8B in bf16 that is $2 \cdot 32 \cdot 8 \cdot 128 \cdot 2 =
@@ -222,7 +222,7 @@ graphs later. Over a $T$-token generation the copies add up to
 $$
 \sum_{t=1}^{T} t\, b_\text{tok} = \frac{T (T + 1)}{2}\, b_\text{tok}
 \quad\text{bytes moved, quadratic in } T,
-\tag{2}
+\qquad (2)
 $$
 
 against the $T\, b_\text{tok}$ the cache actually holds. Every engine instead allocates once
@@ -274,7 +274,7 @@ $$
 \text{slot}(p) = \text{table}\big[\lfloor p / P \rfloor\big] \cdot P + (p \bmod P),
 \qquad
 \text{blocks}(T) = \lceil T / P \rceil ,
-\tag{3}
+\qquad (3)
 $$
 
 so blocks are allocated on demand, waste is under one block per sequence (Figure 1), and
@@ -284,7 +284,7 @@ and a profiled peak activation footprint $A$,
 
 $$
 n_\text{pages} = \left\lfloor \frac{u\, M - W - A}{P\, b_\text{tok}} \right\rfloor ,
-\tag{4}
+\qquad (4)
 $$
 
 which is exactly what vLLM computes at start-up (`determine_available_memory`,
@@ -369,7 +369,7 @@ $0, \dots, c + n - 1$, so the mask is the rectangle
 
 $$
 \text{mask}_{ij} = [\, j \le c + i \,], \qquad 0 \le i < n,\; 0 \le j < c + n ,
-\tag{5}
+\qquad (5)
 $$
 
 the familiar square `tril` being the special case $c = 0$.
@@ -426,7 +426,7 @@ order over the running list and then the waiting queue, sequence $i$ gets
 
 $$
 n_i = \min\Big( T_i - c_i,\; \beta - \sum_{j < i} n_j \Big),
-\tag{6}
+\qquad (6)
 $$
 
 and a prompt longer than the remaining budget is simply computed across several steps: that is
@@ -450,7 +450,7 @@ t_\text{step}(N) \approx \max\!\left( \frac{W + N\, T\, b_\text{tok}}{\mathcal{B
 \frac{N\, F_\text{tok}}{\Phi} \right) + t_0,
 \qquad
 \text{throughput} = \frac{N}{t_\text{step}(N)} ,
-\tag{7}
+\qquad (7)
 $$
 
 with $t_0$ the launch and Python overhead. Until the cache term or the compute term takes
@@ -459,7 +459,7 @@ batch: every empty slot in the batch is a free token not generated.
 
 **Spec.** `Scheduler.schedule()` builds a `ScheduledBatch`:
 
-1. Running sequences first, in order. $n = \min(\text{num\_tokens} - \text{num\_computed}, \text{budget})$.
+1. Running sequences first, in order. $n = \min(\text{num\textunderscore tokens} - \text{num\textunderscore computed}, \text{budget})$.
    Ensure the block table covers the new positions with `append_slots` (preemption when it
    cannot is §5; for now assume it can). Record `(seq, n)`, deduct budget.
 2. Admit waiting sequences FIFO while `len(running) < max_num_seqs` and budget remains:
@@ -579,7 +579,7 @@ can be looked up by **content**. vLLM keys each full block $b$ by a **chained ha
 
 $$
 h_b = \mathcal{H}\big( h_{b-1},\; x_{bP : (b+1)P},\; \text{salt} \big), \qquad h_{-1} = \varnothing ,
-\tag{8}
+\qquad (8)
 $$
 
 and chaining is essential: the same 16 tokens after a different prefix have different K/V.
@@ -595,7 +595,7 @@ turn one's answer. Because only full blocks are keyed, a shared prefix of $S$ to
 $$
 \text{reused}(S) = \Big\lfloor \frac{S}{P} \Big\rfloor P
 \quad\text{tokens of prefill, minus one block when the whole prompt hits,}
-\tag{9}
+\qquad (9)
 $$
 
 the granularity cost you pay for a hash table instead of a trie (§8).
@@ -670,7 +670,7 @@ probability $\alpha$, a verify step yields
 $$
 \mathbb{E}[\tau] = \sum_{j=0}^{k} \alpha^{j} = \frac{1 - \alpha^{k+1}}{1 - \alpha}
 \quad\text{tokens (Leviathan et al. [4], eq. 1)},
-\tag{10}
+\qquad (10)
 $$
 
 between 1 (nothing accepted, the bonus token alone) and $k + 1$. The cheapest draft of all
@@ -696,7 +696,7 @@ schedule a draft prefix (`test_speculative_draft_budget_rule`: at `max_tokens_pe
 with 3-token proposals every proposal is dropped and the output is still exact).
 
 In `postprocess`, when `num_draft_tokens > 0`: row $j$ of the logits predicts the token
-at $\text{base} + j$ where $\text{base} = \text{num\_tokens} - k$ is the first draft. Accept while
+at $\text{base} + j$ where $\text{base} = \text{num\textunderscore tokens} - k$ is the first draft. Accept while
 `argmax(row_j) == draft_j`. Truncate `token_ids` to $\text{base} + \text{accepted}$, set
 `num_computed_tokens = base + accepted`, `seq.num_accepted_drafts += accepted` (graded),
 `trim` the block table, then append the bonus token `argmax(row_accepted)` and only then
@@ -788,10 +788,10 @@ $$
 m' = \max\big(m, \max_j s_j\big), \qquad
 \ell' = \ell\, e^{m - m'} + \sum_j e^{s_j - m'}, \qquad
 a' = a\, e^{m - m'} + \sum_j e^{s_j - m'}\, v_j ,
-\tag{11}
+\qquad (11)
 $$
 
-and the output is $a / \ell$ after the last block: exactly $\operatorname{softmax}(s)\, V$,
+and the output is $a / \ell$ after the last block: exactly $\mathrm{softmax}(s)\, V$,
 computed in one pass without ever holding all of $s$.
 
 Why "memory-bound" is not a slogan but a number: one decode step does about $2 N_p$ FLOPs
@@ -804,7 +804,7 @@ I(N) = \frac{N\, F_\text{tok}}{W + N\, T\, b_\text{tok}}
 \;\xrightarrow{N \to \infty}\; \frac{F_\text{tok}}{T\, b_\text{tok}},
 \qquad
 \text{ridge} = \frac{\Phi}{\mathcal{B}} ,
-\tag{12}
+\qquad (12)
 $$
 
 where $I(N)$ is the arithmetic intensity of a batch-$N$ step in FLOP per byte and the
@@ -919,10 +919,10 @@ multiply. What you implement is **per-token, per-head dynamic** scaling,
 
 $$
 \sigma_{t,h} = \frac{\max_j |x_{t,h,j}|}{448}, \qquad
-\hat{x}_{t,h} = \operatorname{fp8}\!\big(x_{t,h} / \sigma_{t,h}\big)\, \sigma_{t,h},
+\hat{x}_{t,h} = \mathrm{fp8}\!\big(x_{t,h} / \sigma_{t,h}\big)\, \sigma_{t,h},
 \qquad
 b_\text{tok}^{\,\text{fp8}} = 2 L H_{kv} d_h \cdot 1 + 2 L H_{kv} \cdot 4 ,
-\tag{13}
+\qquad (13)
 $$
 
 a fresh scale at write time, the online scheme LMDeploy [34] uses for its quantised KV
@@ -986,7 +986,7 @@ latency of one small all-reduce,
 $$
 t_\text{comm} = 2\, L\, t_\text{ar} \quad\text{per decode step}, \qquad
 t_\text{mem} \approx \frac{W / \text{tp}}{\mathcal{B}} \quad\text{per rank at } N = 1 ,
-\tag{14}
+\qquad (14)
 $$
 
 so TP divides the weight-read time by $\text{tp}$ and adds a fixed communication term that
@@ -1081,7 +1081,7 @@ RL rollouts, which are samples. Speculative *sampling* [4, 5] keeps the output d
 identical to sampling from the target one token at a time, for *any* draft distribution.
 At draft position $j$ with draft token $x$, target distribution $p$ and draft distribution
 $q$: accept $x$ with probability $\min(1, p(x) / q(x))$; on rejection, sample from the
-residual $\operatorname{norm}\big((p - q)^+\big)$ and stop. If all $k$ drafts are accepted,
+residual $\mathrm{norm}\big((p - q)^+\big)$ and stop. If all $k$ drafts are accepted,
 sample a bonus token from $p_k$. The identity that makes this legitimate is
 
 $$
@@ -1089,7 +1089,7 @@ $$
 = q(x) \min\!\Big(1, \frac{p(x)}{q(x)}\Big)
 + \Big( 1 - \sum_y \min\big(p(y), q(y)\big) \Big)\, \frac{(p(x) - q(x))^+}{\sum_y (p(y) - q(y))^+}
 = p(x) ,
-\tag{15}
+\qquad (15)
 $$
 
 and the written part asks you to prove it. The per-position acceptance probability is the
@@ -1097,7 +1097,7 @@ overlap of the two distributions,
 
 $$
 \alpha = \sum_x \min\big(p(x), q(x)\big) = 1 - \tfrac{1}{2} \| p - q \|_1 ,
-\tag{16}
+\qquad (16)
 $$
 
 which is the $\alpha$ of eq. 10. A deterministic draft like n-gram is the special case

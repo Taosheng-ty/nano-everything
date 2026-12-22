@@ -149,7 +149,7 @@ are in Appendix D, so check yourself only after writing.
 $T$ codec frames ($T = N / 320$); $f = 50$ Hz the frame rate; $D = 128$ the latent width;
 $K = 8$ codebooks of $V = 1024$ entries each, $C_k \in \mathbb{R}^{V \times D}$ the $k$-th
 codebook; $z_t \in \mathbb{R}^D$ the encoder's latent at frame $t$, $r_k$ the residual entering
-quantizer $k$, $q_k = C_k[c_k]$ the chosen entry, $\hat z = \sum_k q_k$; $\operatorname{sg}$
+quantizer $k$, $q_k = C_k[c_k]$ the chosen entry, $\hat z = \sum_k q_k$; $\mathrm{sg}$
 the stop-gradient. In the language models $S$ is the number of decoder steps, $s$ a step,
 $a_{k,s}$ the audio token of codebook $k$ at step $s$ and $t_s$ the text token; the audio
 vocabulary is $V + 2$ (`AUDIO_PAD`, `AUDIO_EOS`), the text vocabulary is the 10k BPE plus
@@ -207,7 +207,7 @@ on the left by
 $$
 p = d\,(k - 1) - (s - 1), \qquad N_\text{out} = \frac{N_\text{in}}{s}, \qquad
 \text{output } t \text{ depends on inputs } \le t\,s + s - 1 .
-\tag{1}
+\qquad (1)
 $$
 
 The transposed convolution of the decoder (kernel $2s$, stride $s$) produces $N_\text{in} s + s$
@@ -217,7 +217,7 @@ in input samples is
 
 $$
 \text{RF} = 1 + \sum_{\text{layers } i} (k_i - 1)\, d_i \prod_{j < i} s_j ,
-\tag{2}
+\qquad (2)
 $$
 
 the product being the cumulative stride before layer $i$. The algorithmic latency of a causal
@@ -276,7 +276,7 @@ and so on; the reconstruction is the sum of the chosen entries,
 $$
 r_0 = z_t, \qquad c_k = \arg\min_{c} \lVert r_k - C_k[c] \rVert^2, \qquad q_k = C_k[c_k], \qquad
 r_{k+1} = r_k - q_k, \qquad \hat z_t = \sum_{k=0}^{K-1} q_k = z_t - r_K .
-\tag{3}
+\qquad (3)
 $$
 
 The last equality is the *residual identity*: the quantisation error after $K$ stages is
@@ -295,7 +295,7 @@ N_i \leftarrow \gamma N_i + (1 - \gamma)\, n_i, \qquad
 M_i \leftarrow \gamma M_i + (1 - \gamma)\, m_i, \qquad
 C[i] = \frac{M_i}{\tilde N_i}, \quad
 \tilde N_i = \frac{N_i + \epsilon}{\sum_j N_j + V \epsilon} \sum_j N_j .
-\tag{4}
+\qquad (4)
 $$
 
 The encoder is trained through the straight-through estimator [12] (the decoder sees the
@@ -304,9 +304,9 @@ each residual toward the entry it chose (EnCodec's per-layer form, eq. 3 of [2];
 over the $B T D$ elements, as `F.mse_loss` takes it):
 
 $$
-\hat z^{\text{st}} = z + \operatorname{sg}\!\big(\hat z - z\big), \qquad
-\mathcal{L}_w = \frac{1}{K} \sum_{k=0}^{K-1} \operatorname{mean}\big( r_k - \operatorname{sg}(q_k) \big)^2 ,
-\tag{5}
+\hat z^{\text{st}} = z + \mathrm{sg}\!\big(\hat z - z\big), \qquad
+\mathcal{L}_w = \frac{1}{K} \sum_{k=0}^{K-1} \mathrm{mean}\big( r_k - \mathrm{sg}(q_k) \big)^2 ,
+\qquad (5)
 $$
 
 Two tricks keep this alive. **Dead-code reset** (EnCodec): any entry whose running cluster size
@@ -317,7 +317,7 @@ and one model serves every bit rate,
 
 $$
 R(n_q) = f \cdot n_q \cdot \log_2 V \quad \text{bits/s} .
-\tag{6}
+\qquad (6)
 $$
 
 Mimi adds one more idea: the first codebook should be *semantic*. Its **split RVQ** quantises
@@ -385,9 +385,9 @@ window $2^s$ (hop $2^s / 4$, $\min(64, 2^s / 4)$ bins), $\Delta_s = L_s(x) - L_s
 
 $$
 \mathcal{L}_f = \frac{1}{|\mathcal{S}|} \sum_{s \in \mathcal{S}}
-\Big( \operatorname{mean} \lvert \Delta_s \rvert + \sqrt{\operatorname{mean} \Delta_s^2} \Big),
+\Big( \mathrm{mean} \lvert \Delta_s \rvert + \sqrt{\mathrm{mean} \Delta_s^2} \Big),
 \qquad \mathcal{S} = \{7, \dots, 11\} ,
-\tag{7}
+\qquad (7)
 $$
 
 an L1 and an L2 term at each of five scales (8 to 128 ms at 16 kHz; EnCodec uses $2^5$ to
@@ -397,7 +397,7 @@ loss adds a small time-domain L1 and the commitment loss,
 $$
 \mathcal{L} = \lambda_t \, \lVert x - \hat x \rVert_1 + \lambda_f \, \mathcal{L}_f + \lambda_w \, \mathcal{L}_w,
 \qquad (\lambda_t, \lambda_f, \lambda_w) = (0.1, 1, 1) .
-\tag{8}
+\qquad (8)
 $$
 
 Real codecs add a multi-scale STFT *discriminator* with an adversarial and a feature-matching
@@ -413,7 +413,7 @@ time-averaged to the teacher's frame rate. With $r = T / T'$ codec frames per te
 $$
 \mathcal{L}_d = \frac{1}{T'} \sum_{u=1}^{T'} \Big( 1 - \cos\big( P\, \bar q_u,\ e_u \big) \Big),
 \qquad \bar q_u = \frac{1}{r} \sum_{i=0}^{r-1} q^{\text{sem}}_{r u + i} .
-\tag{9}
+\qquad (9)
 $$
 
 Our teacher is Module 6's CTC encoder (25 Hz, 384-d, so $r = 2$): a supervised model that knows
@@ -468,9 +468,10 @@ conditioned on the big *temporal* Transformer's state. MusicGen [5] found a simp
 option that we use: the **delay pattern**. Shift codebook $k$ right by $k$ steps,
 
 $$
-D[k, s] = \begin{cases} C[k, s - k] & 0 \le s - k < T \\ \texttt{PAD} & \text{otherwise} \end{cases},
+D[k, s] = \begin{cases} C[k, s - k] & 0 \le s - k < T \\
+\texttt{PAD} & \text{otherwise} \end{cases},
 \qquad s = 0, \dots, T + K - 2 ,
-\tag{10}
+\qquad (10)
 $$
 
 so the decoder sequence has $T + K - 1$ steps instead of $K T$. At step $s$ the model emits
@@ -529,7 +530,7 @@ embeddings (one table per codebook), and its output is a text head plus $K$ audi
 $$
 x_s = E_\text{text}[t_s] + \sum_{k=0}^{K-1} E_k[a_{k,s}], \qquad
 p(t_{s+1}, a_{\cdot, s+1} \mid x_{\le s}) = p(t_{s+1} \mid h_s) \prod_{k=0}^{K-1} p(a_{k, s+1} \mid h_s) ,
-\tag{11}
+\qquad (11)
 $$
 
 with $h_s$ the final hidden state. Nothing else about the Transformer changes: the blocks are
@@ -541,7 +542,7 @@ positions a mask selects, and over the $K$ codebooks for audio,
 $$
 \mathcal{L}_\text{text} = \frac{\sum_s m^\text{t}_s\, \ell(t_{s+1} \mid h_s)}{\sum_s m^\text{t}_s}, \qquad
 \mathcal{L}_\text{audio} = \frac{\sum_s \sum_k m^\text{a}_s\, w_k\, \ell(a_{k, s+1} \mid h_s)}{\sum_s \sum_k m^\text{a}_s\, w_k} ,
-\tag{12}
+\qquad (12)
 $$
 
 where $\ell$ is the cross-entropy and $w_k$ optional per-codebook weights with mean 1 (MusicGen
@@ -602,8 +603,8 @@ a 2-second offset for its streaming TTS and ASR variants). Delayed column $s$ of
 therefore sits at decoder step
 
 $$
-\sigma(s) = 1 + \texttt{text\_lead} + s, \qquad S = 1 + \max\big(T,\ \texttt{text\_lead} + T + K - 1\big),
-\tag{13}
+\sigma(s) = 1 + \texttt{text\textunderscore lead} + s, \qquad S = 1 + \max\big(T,\ \texttt{text\textunderscore lead} + T + K - 1\big),
+\qquad (13)
 $$
 
 the leading step being `BOS`. Loss on both streams. The model thereby decides *what word comes
@@ -627,11 +628,11 @@ extended label sequence $l' = (\varnothing, l_1, \varnothing, l_2, \dots, l_S, \
 
 $$
 \alpha_t(s) = \log p_t(l'_s) + \max\big( \alpha_{t-1}(s),\ \alpha_{t-1}(s-1),\ [\,l'_s \ne \varnothing,\ l'_s \ne l'_{s-2}\,]\ \alpha_{t-1}(s-2) \big),
-\tag{14}
+\qquad (14)
 $$
 
 with back-pointers, ending in state $2S$ or $2S - 1$; the forward algorithm has
-$\operatorname{logsumexp}$ where eq. 14 has $\max$.
+$\mathrm{logsumexp}$ where eq. 14 has $\max$.
 
 **Spec.** `ctc_forced_align(log_probs (T, C), targets (S,)) → path (T,)` is eq. 14 and must match
 `torchaudio.functional.forced_align`; `word_start_frames(path, space_id)`;
@@ -682,7 +683,7 @@ sharpens the dependence on the text at sampling time:
 
 $$
 \ell_\text{guided} = \ell_u + g\,(\ell_c - \ell_u) ,
-\tag{15}
+\qquad (15)
 $$
 
 where $\ell_c$ are the audio logits given the text prefix, $\ell_u$ those given the null
@@ -1225,11 +1226,11 @@ plants a codebook containing the zero vector and asserts $e_2 < e_1$). Without a
 stage can increase it, which is why EMA codebooks fitted to the residuals they receive
 matter: their entries are means of residuals and sit where the residuals are.
 
-(ii) In $\hat z^{\text{st}} = z + \operatorname{sg}(\hat z - z)$ the second term has no gradient,
+(ii) In $\hat z^{\text{st}} = z + \mathrm{sg}(\hat z - z)$ the second term has no gradient,
 so $\partial \hat z^{\text{st}} / \partial z = I$: the decoder's gradient passes to the
 encoder unchanged (`test_rvq_residual_arithmetic` asserts `z.grad == ones` after
 `q_st.sum().backward()`). For the commitment loss write $\mathcal{L}_w = \frac{1}{K} \sum_k
-\frac{1}{n} \lVert r_k - \operatorname{sg}(q_k) \rVert^2$ with $n$ the number of elements. The
+\frac{1}{n} \lVert r_k - \mathrm{sg}(q_k) \rVert^2$ with $n$ the number of elements. The
 codes are computed from a detached copy of $z$ and $q_k$ is a table lookup, so $\partial q_j /
 \partial z = 0$ for every $j$ and $\partial r_k / \partial z = I$ (because $r_k = z - \sum_{j<k}
 q_j$). Hence
@@ -1241,7 +1242,7 @@ $$
 
 the latent is pulled by the *sum of all later residuals*, i.e. toward the point the cascade
 would have coded exactly. The commitment *value* (not its gradient) is what the same test
-checks against a hand sum of $\operatorname{MSE}(r_0, q_0)$ and $\operatorname{MSE}(r_1, q_1)$.
+checks against a hand sum of $\mathrm{MSE}(r_0, q_0)$ and $\mathrm{MSE}(r_1, q_1)$.
 
 </details>
 

@@ -167,8 +167,8 @@ $K$ input columns (PyTorch's `(out_features, in_features)`); $w$ is one weight, 
 integer code, $s > 0$ a scale, $z$ a zero point, $b$ the bit width, $g$ the group size (number
 of consecutive input columns sharing one $(s, z)$), $G = \lceil K / g \rceil$ the number of
 groups per row. $X \in \mathbb{R}^{n \times K}$ holds $n$ calibration input rows; a Linear
-computes $X W^{\top}$. $\hat W$ is a dequantized weight, $\operatorname{amax}$ the largest
-absolute value of a group, $\operatorname{sg}(\cdot)$ the stop-gradient. For the KV cache $L$
+computes $X W^{\top}$. $\hat W$ is a dequantized weight, $\mathrm{amax}$ the largest
+absolute value of a group, $\mathrm{sg}(\cdot)$ the stop-gradient. For the KV cache $L$
 is the number of layers, $H_{kv}$ the number of KV heads and $d_h$ the head width.
 
 **Byte accounting used throughout.** The TinyStories model has 22.7M parameters: 12.5M in the
@@ -190,10 +190,10 @@ counts for them (eq. 5 and Problem (formats) part (b)).
 into a real number. Quantization and dequantization are
 
 $$
-u = \operatorname{clamp}\!\left(\operatorname{round}\!\left(\frac{w}{s}\right) + z,\; 0,\; 2^{b} - 1\right),
+u = \mathrm{clamp}\!\left(\mathrm{round}\!\left(\frac{w}{s}\right) + z,\; 0,\; 2^{b} - 1\right),
 \qquad
 \hat w = (u - z)\, s ,
-\tag{1}
+\qquad (1)
 $$
 
 and the rounding error $|\hat w - w| \le s / 2$ for every weight inside the range. The **scale**
@@ -208,10 +208,10 @@ an integer zero point, so a one-sided group does not waste half its levels:
 
 $$
 \begin{aligned}
-\text{symmetric:}\quad & s = \frac{\operatorname{amax}}{2^{b-1} - 1},\; z = 2^{b-1}; \\
-\text{asymmetric:}\quad & s = \frac{\max w - \min w}{2^{b} - 1},\; z = \operatorname{round}\!\left(-\frac{\min w}{s}\right),
+\text{symmetric:}\quad & s = \frac{\mathrm{amax}}{2^{b-1} - 1},\; z = 2^{b-1}; \\
+\text{asymmetric:}\quad & s = \frac{\max w - \min w}{2^{b} - 1},\; z = \mathrm{round}\!\left(-\frac{\min w}{s}\right),
 \end{aligned}
-\tag{2}
+\qquad (2)
 $$
 
 with the asymmetric range widened to contain 0 so that a zero weight is always representable.
@@ -221,8 +221,8 @@ mean squared error per weight is
 
 $$
 \mathbb{E}\big[(\hat w - w)^2\big] = \frac{s^{2}}{12},
-\qquad\text{so for symmetric int4}\quad \frac{s^{2}}{12} = \frac{\operatorname{amax}^{2}}{12 \cdot 7^{2}} = \frac{\operatorname{amax}^{2}}{588},
-\tag{3}
+\qquad\text{so for symmetric int4}\quad \frac{s^{2}}{12} = \frac{\mathrm{amax}^{2}}{12 \cdot 7^{2}} = \frac{\mathrm{amax}^{2}}{588},
+\qquad (3)
 $$
 
 which is why a single large weight in a group hurts all of its neighbours (Problem (awq) part
@@ -232,10 +232,10 @@ Three floating-point grids matter too. **fp8** [8] (`e4m3` with 3 mantissa bits,
 `e5m2` with 2 and a wider range) has a *relative* error that is the same at every magnitude,
 
 $$
-s = \frac{\operatorname{amax}}{448},
+s = \frac{\mathrm{amax}}{448},
 \qquad
 \frac{|\hat w - w|}{|w|} \le 2^{-(m+1)} = 2^{-4}\ \text{for e4m3 (normal range)},
-\tag{4}
+\qquad (4)
 $$
 
 so it needs only a coarse per-tensor or per-channel scale and no zero point; it is the format
@@ -260,7 +260,7 @@ $$
 \qquad
 4 + \frac{8}{16} = 4.5\ \text{(NVFP4)} .
 \end{aligned}
-\tag{5}
+\qquad (5)
 $$
 
 The block-float scales are defined by their specs. MXFP4's is the largest power of two that
@@ -268,15 +268,15 @@ keeps the block inside the e2m1 range; NVFP4's is a real number rounded to e4m3 
 per-tensor fp32 scale chosen so the largest block scale lands exactly on e4m3's maximum:
 
 $$
-s_{\text{MX}} = 2^{\lfloor \log_2 \operatorname{amax} \rfloor - 2},
+s_{\text{MX}} = 2^{\lfloor \log_2 \mathrm{amax} \rfloor - 2},
 \qquad
-s_{t} = \frac{\operatorname{amax}_{W}}{448 \cdot 6},
+s_{t} = \frac{\mathrm{amax}_{W}}{448 \cdot 6},
 \qquad
-s_{\text{NV}} = \operatorname{e4m3}\!\left(\frac{\operatorname{amax}}{6\, s_{t}}\right) s_{t} .
-\tag{6}
+s_{\text{NV}} = \mathrm{e4m3}\!\left(\frac{\mathrm{amax}}{6\, s_{t}}\right) s_{t} .
+\qquad (6)
 $$
 
-Because $s_{\text{MX}}$ is a power of two, $\operatorname{amax} / s_{\text{MX}} \in [4, 8)$ and
+Because $s_{\text{MX}}$ is a power of two, $\mathrm{amax} / s_{\text{MX}} \in [4, 8)$ and
 the top of that range saturates at 6 (Figure 2, Problem (mx)).
 
 ![Figure 2](results/fig_block_floats.png)
@@ -316,7 +316,7 @@ Scales must stay strictly positive.
 > NF4 beats symmetric int4 on Gaussian weights; `test_formats_e2m1_block_scaled_mxfp4_and_nvfp4`
 > checks that a block whose maximum is $6 \cdot 2^{k}$ reproduces the e2m1 grid exactly at MXFP4
 > scale $2^{k}$, that the seven midpoints round to even and 7.9 saturates to 6, that every MX scale is a power of two
-> with $\operatorname{amax} / s \in [4, 8)$, that every NVFP4 block scale is an e4m3 value times
+> with $\mathrm{amax} / s \in [4, 8)$, that every NVFP4 block scale is an e4m3 value times
 > the tensor scale, and that NVFP4's error is below MXFP4's on Gaussian weights.
 >
 > (b) *Written: bits per weight, as stored* (2 points). Using eq. 5, give the bits per weight of
@@ -356,7 +356,7 @@ $$
 \text{tokens / s} \;\le\; \frac{\beta}{B_{\text{tok}}},
 \qquad
 B_{\text{tok}} = \sum_{\text{Linears}} \frac{\text{bits per weight} \cdot N K}{8} \;+\; \text{one embedding row},
-\tag{7}
+\qquad (7)
 $$
 
 and halving the bits per weight doubles the ceiling. The KV cache adds its own term at long
@@ -417,19 +417,19 @@ $$
 E(\hat W) = \big\| X W^{\top} - X \hat W^{\top} \big\|_{F}^{2},
 \qquad
 H = \frac{\partial^{2} E}{\partial w\, \partial w^{\top}} = \frac{2}{n} X^{\top} X .
-\tag{8}
+\qquad (8)
 $$
 
 Optimal Brain Surgeon [3] and its quantization form OBQ [2] quantize one weight at a time and
 update all remaining weights of the row to cancel the error through $H^{-1}$. Pushing weight
-$q$ of a row onto the grid, $w_q \to \operatorname{q}(w_q)$, with the remaining weights free,
+$q$ of a row onto the grid, $w_q \to \mathrm{q}(w_q)$, with the remaining weights free,
 the optimal perturbation $\delta$ of the row and the error it leaves are
 
 $$
-\delta = -\,\frac{w_q - \operatorname{q}(w_q)}{[H^{-1}]_{qq}}\; H^{-1}_{:,\,q},
+\delta = -\,\frac{w_q - \mathrm{q}(w_q)}{[H^{-1}]_{qq}}\; H^{-1}_{:,\,q},
 \qquad
-\Delta E = \frac{\big(w_q - \operatorname{q}(w_q)\big)^{2}}{2\,[H^{-1}]_{qq}}
-\tag{9}
+\Delta E = \frac{\big(w_q - \mathrm{q}(w_q)\big)^{2}}{2\,[H^{-1}]_{qq}}
+\qquad (9)
 $$
 
 (Problem (gptq) part (b) derives it). GPTQ [1] made that run on billion-parameter matrices
@@ -440,18 +440,18 @@ Cholesky factor $U$ of $H^{-1}$, which is numerically stable where the explicit 
 not. With $U$ in hand the update for column $i$ reads
 
 $$
-\text{err} = \frac{w_i - \operatorname{q}(w_i)}{U_{ii}},
+\text{err} = \frac{w_i - \mathrm{q}(w_i)}{U_{ii}},
 \qquad
 W_{:,\, i:} \;\leftarrow\; W_{:,\, i:} - \text{err} \otimes U_{i,\, i:} ,
-\tag{10}
+\qquad (10)
 $$
 
 which is eq. 9 restricted to the not-yet-quantized columns, for every row at once. A damping
-term $\lambda = 0.01 \cdot \operatorname{mean}(\operatorname{diag} H)$ on the diagonal handles
+term $\lambda = 0.01 \cdot \mathrm{mean}(\mathrm{diag} H)$ on the diagonal handles
 near-singular Hessians; dead inputs (never active) get $H_{ii} = 1$ and $W_{:,i} = 0$.
 
 **Spec.** `Calibrator._hook` accumulates, per hooked Linear, the running
-$H = \tfrac{2}{n}\sum x x^{\top}$ of its inputs (plus $\max|x|$ and $\operatorname{mean}|x|$
+$H = \tfrac{2}{n}\sum x x^{\top}$ of its inputs (plus $\max|x|$ and $\mathrm{mean}|x|$
 per channel and a random sample of input rows for §4 and §6). `gptq_quantize(W, H, fmt,
 blocksize=128, percdamp=0.01)` implements Algorithm 1 as spelled out in its docstring,
 computing each scale group's parameters from the *error-compensated* columns when the column
@@ -478,7 +478,7 @@ is eq. 8's $E$ averaged over rows.
 > (b) *Written: the OBS update, and why the column order is free* (2 points). A row
 > $w \in \mathbb{R}^{K}$ has output error $E(\delta) = \tfrac12 \delta^{\top} H \delta$ for a
 > perturbation $\delta$. Weight $q$ must move onto the grid: $e_q^{\top} \delta =
-> \operatorname{q}(w_q) - w_q$. (i) Derive eq. 9 with a Lagrange multiplier (at most ten
+> \mathrm{q}(w_q) - w_q$. (i) Derive eq. 9 with a Lagrange multiplier (at most ten
 > lines). (ii) OBQ picks, in every row, the $q$ with the smallest $\Delta E$ next. In two or
 > three sentences, say why that order differs from row to row, why GPTQ therefore fixes one
 > column order for all rows, and what the resulting cost is per matrix (in big-O of $K$ and
@@ -503,17 +503,17 @@ are rounded (eq. 3). That is §4's job.
 (about 1%) carry most of a layer's output error, and that which channels these are is decided
 by the **activations**, not the weights: a channel whose inputs are large magnifies its weights'
 rounding error. Keeping those channels in fp16 works but is unfriendly to kernels. AWQ's trick
-is mathematically free. For any positive diagonal $S = \operatorname{diag}(s)$,
+is mathematically free. For any positive diagonal $S = \mathrm{diag}(s)$,
 
 $$
 \begin{aligned}
 W x &= (W S)\,(S^{-1} x),
 \qquad
-s_j = \frac{\big(\operatorname{mean}|x_j|\big)^{\alpha}}{\sqrt{\max_j s_j \cdot \min_j s_j}}, \\
+s_j = \frac{\big(\mathrm{mean}|x_j|\big)^{\alpha}}{\sqrt{\max_j s_j \cdot \min_j s_j}}, \\
 \alpha^{\star} &= \arg\min_{\alpha \in \{0, \frac{1}{20}, \dots, 1\}} \sum_{\text{Linears}}
-\big\| X W^{\top} - (X S^{-1})\, \operatorname{fq}(W S)^{\top} \big\|^{2} ,
+\big\| X W^{\top} - (X S^{-1})\, \mathrm{fq}(W S)^{\top} \big\|^{2} ,
 \end{aligned}
-\tag{11}
+\qquad (11)
 $$
 
 so scaling input column $j$ of $W$ by $s_j > 1$ and the corresponding input by $1 / s_j$ leaves
@@ -552,7 +552,7 @@ calibration sample.
 > layer's output error as a function of $\mathbb{E}[x_j^{2}]$ and $s$, and conclude which column
 > dominates. (ii) Scale column $j$ by $s_j > 1$ and its input by $1/s_j$. Assuming the group's
 > amax does not change, by what factor does column $j$'s contribution fall? (iii) If instead the
-> scaled column becomes the new group maximum, $\operatorname{amax}' = s_j\, |w_j|$, by what
+> scaled column becomes the new group maximum, $\mathrm{amax}' = s_j\, |w_j|$, by what
 > factor does the error of *every other* column in the group grow? **Deliverable:** a
 > derivation of at most eight lines ending in the two factors, and one sentence on why that
 > trade-off is why $\alpha$ is searched rather than set to 1.
@@ -584,8 +584,8 @@ per token (or per tensor) computed on the fly,
 $$
 s_x = \frac{\max_k |x_k|}{448},
 \qquad
-y = \big(\operatorname{e4m3}(x / s_x)\big)\,\big(\operatorname{e4m3}(W / s_w)\big)^{\top} \cdot s_x\, s_w^{\top},
-\tag{12}
+y = \big(\mathrm{e4m3}(x / s_x)\big)\,\big(\mathrm{e4m3}(W / s_w)\big)^{\top} \cdot s_x\, s_w^{\top},
+\qquad (12)
 $$
 
 one GEMM takes both scale vectors. This is what vLLM does with `--quantization fp8` on
@@ -667,7 +667,7 @@ activation channel $j$ by $s_j$ and multiply the weight column by $s_j$, with
 $$
 s_j = \frac{\big(\max |X_{:,j}|\big)^{\alpha}}{\big(\max_i |W_{ij}|\big)^{1-\alpha}},
 \qquad \alpha = 0.5 ,
-\tag{13}
+\qquad (13)
 $$
 
 splitting the difficulty evenly. The outliers migrate from the activations, where they are
@@ -679,7 +679,7 @@ s_x = \frac{\max_k |x_k|}{127},\qquad
 s_w = \frac{\max_k |W_{n k}|}{127},\qquad
 y = \big(x_q\, W_q^{\top}\big) \cdot s_x\, s_w^{\top},
 \quad x_q, W_q \in \{-128, \dots, 127\} .
-\tag{14}
+\qquad (14)
 $$
 
 **Spec.** `smooth_scale(act_absmax, weights, alpha)` is eq. 13 with the weight maximum taken
@@ -741,7 +741,7 @@ against int4's 16, but spaced like a Gaussian's quantiles (dense near zero, spar
 tails), the same argument as NF4 made in hardware. The scale is the difference between the two
 (eq. 6, Figure 2). MXFP4 (OCP Microscaling spec [9]) shares one **e8m0** scale, a pure power
 of two, per block of 32: free to apply (an exponent add) but it cannot place the block's
-maximum at 6; $\operatorname{amax} / s$ lands anywhere in $[4, 8)$, so a block whose maximum
+maximum at 6; $\mathrm{amax} / s$ lands anywhere in $[4, 8)$, so a block whose maximum
 falls in $(6, 8) \cdot s$ saturates its top values and a block at $4 \cdot s$ uses only two
 thirds of the grid. NVFP4 [11] shares one **e4m3** scale per block of 16 under a per-tensor
 fp32 scale: the block maximum maps to 6 exactly (up to e4m3's 3 bits), and the half-size block
@@ -761,11 +761,11 @@ derivation.
 > **Problem (mx): Block-scaled floats, measured and derived (0 + 1 points)**
 >
 > (a) *Written: what a power-of-two scale costs* (1 point). (i) From eq. 6, show that
-> $\operatorname{amax} / s_{\text{MX}} \in [4, 8)$ for every block. (ii) A block has
-> $\operatorname{amax} = 7 \cdot 2^{k}$. Give $s_{\text{MX}}$, the value the block maximum is
-> stored as, and its error as a fraction of $\operatorname{amax}$; then give the same for
+> $\mathrm{amax} / s_{\text{MX}} \in [4, 8)$ for every block. (ii) A block has
+> $\mathrm{amax} = 7 \cdot 2^{k}$. Give $s_{\text{MX}}$, the value the block maximum is
+> stored as, and its error as a fraction of $\mathrm{amax}$; then give the same for
 > NVFP4, assuming the e4m3 rounding of the block scale is the only error (eq. 4). (iii) If the
-> fractional part of $\log_2 \operatorname{amax}$ is uniformly distributed over blocks, what
+> fractional part of $\log_2 \mathrm{amax}$ is uniformly distributed over blocks, what
 > fraction of MXFP4 blocks have their maximum clipped? **Deliverable:** a derivation of at most
 > eight lines and the three numbers. The code part of this section is graded by `-k mxfp4`
 > inside Problem (formats); the measurement is paragraph (e) of Problem (experiments).
@@ -799,7 +799,7 @@ s_{t,h} &= \frac{\max_{d} |k_{t,h,d}|}{q_{\max}},
 \qquad q_{\max} = 127\ (\text{int8}),\; 7\ (\text{int4}),\; 448\ (\text{fp8 e4m3}), \\
 \text{bytes / token} &= 2 L H_{kv} \Big( d_h \tfrac{b}{8} + 4 \Big),
 \end{aligned}
-\tag{15}
+\qquad (15)
 $$
 
 where the $+4$ is the fp32 scale per (token, head). vLLM's `--kv-cache-dtype fp8` uses a
@@ -861,10 +861,10 @@ pass pretends the rounding was the identity, the **straight-through estimator** 
 et al. [14] for int8 CNNs; LLM-QAT [15] for LLMs),
 
 $$
-\tilde w = w + \operatorname{sg}\big(\operatorname{fq}(w) - w\big),
+\tilde w = w + \mathrm{sg}\big(\mathrm{fq}(w) - w\big),
 \qquad
 \frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial \tilde w},
-\tag{16}
+\qquad (16)
 $$
 
 which in code is one line: `w + (fake_quant(w) − w).detach()`. The scale is recomputed from
@@ -880,7 +880,7 @@ inference,
 $$
 y = \hat W x + \frac{\alpha}{r}\, B\, (A x),
 \qquad A \in \mathbb{R}^{r \times K},\; B \in \mathbb{R}^{N \times r},\; B_0 = 0 .
-\tag{17}
+\qquad (17)
 $$
 
 **Spec.** `FakeQuantLinear.quantized_weight` is eq. 16; `export_fake_quant` turns the
@@ -955,7 +955,7 @@ factors out of the sum,
 
 $$
 y_n = \sum_{\mathcal{G}} s_{n,\mathcal{G}} \Big( \sum_{k \in \mathcal{G}} u_{n k}\, x_k \;-\; z_{n,\mathcal{G}} \sum_{k \in \mathcal{G}} x_k \Big),
-\tag{18}
+\qquad (18)
 $$
 
 so it costs one multiply per row and group, not one per weight. That is the structure of
@@ -1151,8 +1151,8 @@ RTN is the worst 4-bit row and NVFP4 GPTQ the best at under 4.5 bits per weight.
   closer copy of the fp16 one.
 - (e) *MXFP4 and NVFP4.* Plain rounding is unkind to MXFP4: +0.039 / +0.037, worse than
   int4-g128 RTN (+0.030 / +0.027) at almost the same bytes, because its power-of-two scale
-  leaves up to a third of each block's range unused (at $\operatorname{amax} / s = 4$) or
-  saturates its top quarter (as $\operatorname{amax} / s \to 8$), and e2m1 has only 15 values. GPTQ repairs a quarter to a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
+  leaves up to a third of each block's range unused (at $\mathrm{amax} / s = 4$) or
+  saturates its top quarter (as $\mathrm{amax} / s \to 8$), and e2m1 has only 15 values. GPTQ repairs a quarter to a third of that (+0.025 / +0.028), which is how gpt-oss can ship in
   it: the format assumes a quantization-aware or error-compensating pipeline, not RTN. NVFP4
   is the better format on every row: RTN +0.024 / +0.022 (NF4's level, better than int4-g128
   RTN), GPTQ **+0.016 / +0.017**, the best 4-bit-class result after `int4-g32` GPTQ (+0.011 /
@@ -1420,20 +1420,20 @@ bandwidth is worth.
 
 <details><summary>Problem (gptq) part (b): the OBS update, and why the column order is free</summary>
 
-(i) Minimise $\tfrac12 \delta^{\top} H \delta$ subject to $e_q^{\top} \delta = \operatorname{q}(w_q) - w_q$.
-Lagrangian $\mathcal{L} = \tfrac12 \delta^{\top} H \delta + \lambda\,(e_q^{\top} \delta - \operatorname{q}(w_q) + w_q)$.
+(i) Minimise $\tfrac12 \delta^{\top} H \delta$ subject to $e_q^{\top} \delta = \mathrm{q}(w_q) - w_q$.
+Lagrangian $\mathcal{L} = \tfrac12 \delta^{\top} H \delta + \lambda\,(e_q^{\top} \delta - \mathrm{q}(w_q) + w_q)$.
 Stationarity: $H \delta + \lambda e_q = 0 \Rightarrow \delta = -\lambda H^{-1} e_q = -\lambda H^{-1}_{:,q}$.
-Constraint: $e_q^{\top} \delta = -\lambda [H^{-1}]_{qq} = \operatorname{q}(w_q) - w_q \Rightarrow
-\lambda = (w_q - \operatorname{q}(w_q)) / [H^{-1}]_{qq}$.
-Hence $\delta = -\dfrac{w_q - \operatorname{q}(w_q)}{[H^{-1}]_{qq}}\, H^{-1}_{:,q}$ and
+Constraint: $e_q^{\top} \delta = -\lambda [H^{-1}]_{qq} = \mathrm{q}(w_q) - w_q \Rightarrow
+\lambda = (w_q - \mathrm{q}(w_q)) / [H^{-1}]_{qq}$.
+Hence $\delta = -\dfrac{w_q - \mathrm{q}(w_q)}{[H^{-1}]_{qq}}\, H^{-1}_{:,q}$ and
 $\Delta E = \tfrac12 \delta^{\top} H \delta = \tfrac12 \lambda^{2}\, e_q^{\top} H^{-1} H H^{-1} e_q
-= \tfrac12 \lambda^{2} [H^{-1}]_{qq} = \dfrac{(w_q - \operatorname{q}(w_q))^{2}}{2\,[H^{-1}]_{qq}}$, eq. 9.
+= \tfrac12 \lambda^{2} [H^{-1}]_{qq} = \dfrac{(w_q - \mathrm{q}(w_q))^{2}}{2\,[H^{-1}]_{qq}}$, eq. 9.
 After fixing $w_q$ the inverse Hessian of the remaining weights is
 $H^{-1} - H^{-1}_{:,q} H^{-1}_{q,:} / [H^{-1}]_{qq}$ (one step of Gaussian elimination); applying
 these steps in column order $0, 1, \dots$ produces exactly the rows of the upper Cholesky
 factor $U$ of $H^{-1}$, with $H^{-1}_{q, q:} / [H^{-1}]_{qq} = U_{q, q:} / U_{qq}$, which is eq. 10.
 
-(ii) $\Delta E$ depends on $(w_q - \operatorname{q}(w_q))^{2}$, which is different in every row, so
+(ii) $\Delta E$ depends on $(w_q - \mathrm{q}(w_q))^{2}$, which is different in every row, so
 OBQ's greedy order is different in every row and each row needs its own sequence of $K$
 inverse-Hessian updates: $O(K^{3})$ per row, $O(N K^{3})$ per matrix. GPTQ uses the same order
 for all rows, so one sequence of inverses (one Cholesky, $O(K^{3})$) serves all $N$ rows and the
@@ -1460,10 +1460,10 @@ it through $x_j / s_j$: contribution $\mathbb{E}[x_j^{2}]\, s^{2} / (12\, s_j^{2
 $s_j^{2}$ smaller.
 
 (iii) If $s_j |w_j|$ becomes the new amax, the group scale becomes $s' = s_j |w_j| / 7$ and every
-other column's error grows from $s^{2}/12$ to $s'^{2}/12$, a factor $(s'/s)^{2} = (s_j |w_j| / \operatorname{amax})^{2}$.
+other column's error grows from $s^{2}/12$ to $s'^{2}/12$, a factor $(s'/s)^{2} = (s_j |w_j| / \mathrm{amax})^{2}$.
 The first factor rewards large $s_j$, the second punishes it as soon as the salient column
 takes over the group's range; $\alpha$ in eq. 11 interpolates between $s = 1$ and
-$s = \operatorname{mean}|x|$, and the grid search finds where the two effects balance on the
+$s = \mathrm{mean}|x|$, and the grid search finds where the two effects balance on the
 calibration inputs, which is why it is searched and not set to 1.
 
 </details>
@@ -1489,19 +1489,19 @@ makes per-tensor fp8 activations viable and per-tensor int8 ($127$) not.
 
 <details><summary>Problem (mx) part (a): what a power-of-two scale costs</summary>
 
-(i) $\log_2(\operatorname{amax} / s_{\text{MX}}) = \log_2 \operatorname{amax} - \lfloor \log_2 \operatorname{amax} \rfloor + 2 \in [2, 3)$,
-so $\operatorname{amax} / s_{\text{MX}} \in [4, 8)$.
+(i) $\log_2(\mathrm{amax} / s_{\text{MX}}) = \log_2 \mathrm{amax} - \lfloor \log_2 \mathrm{amax} \rfloor + 2 \in [2, 3)$,
+so $\mathrm{amax} / s_{\text{MX}} \in [4, 8)$.
 
-(ii) $\operatorname{amax} = 7 \cdot 2^{k}$: $\lfloor \log_2 7 \rfloor = 2$, so $s_{\text{MX}} = 2^{k}$ and
-$\operatorname{amax} / s = 7$, above e2m1's largest magnitude 6; the maximum is stored as
+(ii) $\mathrm{amax} = 7 \cdot 2^{k}$: $\lfloor \log_2 7 \rfloor = 2$, so $s_{\text{MX}} = 2^{k}$ and
+$\mathrm{amax} / s = 7$, above e2m1's largest magnitude 6; the maximum is stored as
 $6 \cdot 2^{k}$, an error of $2^{k} = 1/7 = 14\%$ of amax (every element in $(5, 7] \cdot 2^{k}$
-collapses onto 6). NVFP4: $s_{\text{NV}} = \operatorname{e4m3}(7 \cdot 2^{k} / (6 s_t))\, s_t$, so
-$\operatorname{amax} / s_{\text{NV}} = 6$ up to the e4m3 rounding of the scale, a relative error
+collapses onto 6). NVFP4: $s_{\text{NV}} = \mathrm{e4m3}(7 \cdot 2^{k} / (6 s_t))\, s_t$, so
+$\mathrm{amax} / s_{\text{NV}} = 6$ up to the e4m3 rounding of the scale, a relative error
 of at most $2^{-4} = 6.25\%$ and typically half that, applied to the whole block's grid rather
 than clipping its top.
 
-(iii) The maximum is clipped when $\operatorname{amax} / s \in (6, 8)$, i.e. when the fractional
-part of $\log_2 \operatorname{amax}$ lies in $(\log_2 6 - 2, 1) = (0.585, 1)$: a fraction
+(iii) The maximum is clipped when $\mathrm{amax} / s \in (6, 8)$, i.e. when the fractional
+part of $\log_2 \mathrm{amax}$ lies in $(\log_2 6 - 2, 1) = (0.585, 1)$: a fraction
 $1 - 0.585 = 0.415$, so about 41% of blocks clip their maximum under a uniform mantissa
 assumption, and the rest use between $4/6$ and all of the grid's range. That is the structural
 reason MXFP4 RTN is the worst 4-bit row of §11 and why gpt-oss relies on a quantization-aware

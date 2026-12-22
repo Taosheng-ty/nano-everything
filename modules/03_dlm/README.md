@@ -170,7 +170,7 @@ token with probability $t$, and once masked it stays masked,
 $$
 q(x_t^i \mid x_0^i) = (1 - t)\, \delta_{x_0^i} + t\, \delta_{m}, \qquad
 q(x_t \mid x_0) = \prod_{i=1}^{T} q(x_t^i \mid x_0^i), \qquad t \in (0, 1] .
-\tag{1}
+\qquad (1)
 $$
 
 At $t = 0$ the sequence is clean; at $t = 1$ it is all masks (Figure 1, top left). MDLM [2],
@@ -180,7 +180,7 @@ sampler: one uniform $u$ and
 
 $$
 t_b = \big(u + b / B\big) \bmod 1, \qquad b = 0, \dots, B - 1,
-\tag{2}
+\qquad (2)
 $$
 
 whose sorted values are spaced exactly $1/B$ apart, so every batch covers the whole range
@@ -228,7 +228,7 @@ the noise level that hid the others:
 $$
 q(x_0^i \mid x_t) = p_{\text{data}}\big(x_0^i \,\big|\, \{x_0^j : j \notin \mathcal{M}(x_t)\}\big)
 \qquad \text{for } i \in \mathcal{M}(x_t),
-\tag{3}
+\qquad (3)
 $$
 
 so the optimal denoiser is the conditional distribution of clean data given the visible
@@ -296,7 +296,7 @@ $$
 -\log p_\theta(x_0) \;\le\; \mathcal{L}(x_0) \;=\;
 \mathbb{E}_{t \sim U(0,1)}\, \mathbb{E}_{x_t \sim q(\cdot \mid x_0, t)}
 \Big[\, \frac{1}{t} \sum_{i \in \mathcal{M}(x_t)} -\log p_\theta(x_0^i \mid x_t) \,\Big] .
-\tag{4}
+\qquad (4)
 $$
 
 Dividing by the sequence length $T$ gives nats per token, and $\exp$ of that is a perplexity
@@ -318,7 +318,7 @@ mass and differ only in what they reveal, so the KL per masked position is
 $$
 \mathrm{KL}\big(q(x_s^i \mid x_t, x_0)\,\big\|\, p_\theta(x_s^i \mid x_t)\big)
 = \frac{t - s}{t}\, \big(-\log p_\theta(x_0^i \mid x_t)\big), \qquad i \in \mathcal{M}(x_t) .
-\tag{5}
+\qquad (5)
 $$
 
 Summing eq. 5 over the $N$ steps with $t - s = 1/N$ is a Riemann sum of $\int_0^1 (1/t)\,
@@ -335,7 +335,7 @@ $$
 \mathcal{L}(x_0) = \sum_{k = 1}^{n} \;\sum_{|S| = k}\; w_k \sum_{i \in S} \mathrm{CE}_i(x_0 \text{ with } S \text{ masked}),
 \qquad
 w_k = \int_0^1 t^{k - 1} (1 - t)^{n - k}\, dt = \frac{(k-1)!\,(n-k)!}{n!} = \frac{1}{k \binom{n}{k}} .
-\tag{6}
+\qquad (6)
 $$
 
 Every subset size $k$ gets total weight $1/k$ shared equally among its $\binom{n}{k}$
@@ -424,7 +424,7 @@ $n$ masked positions in a block and `steps` steps, step $s$ reveals
 $$
 k_s = \Big\lfloor \frac{n}{\texttt{steps}} \Big\rfloor + \mathbb{1}\big[\, s < n \bmod \texttt{steps} \,\big],
 \qquad \sum_{s} k_s = n,
-\tag{7}
+\qquad (7)
 $$
 
 the remainder going to the earliest steps (LLaDA's `get_num_transfer_tokens`).
@@ -435,7 +435,7 @@ extrapolate the logits,
 $$
 \ell = (1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}, \qquad
 \ell_{\text{uncond}} = f_\theta\big(x \text{ with the prompt positions set to } m\big) .
-\tag{8}
+\qquad (8)
 $$
 
 What this costs is the subject of the written part. One denoiser forward over $S$ tokens of
@@ -444,7 +444,7 @@ costs
 
 $$
 F(S) = 2 N S + 4 L S^2 d \quad \text{FLOPs},
-\tag{9}
+\qquad (9)
 $$
 
 two FLOPs per parameter per token plus the attention scores and values ($2 S^2 d$ each per
@@ -456,7 +456,7 @@ $$
 \text{FLOPs per generated token:}\qquad
 \text{diffusion} = \frac{\texttt{steps} \cdot F(S)}{G}, \qquad
 \text{AR} = 2 N + 4 L \bar{S} d \;\; (\bar{S} \text{ the mean cache length}) .
-\tag{10}
+\qquad (10)
 $$
 
 ![Figure 3](samples/fig_sampling_cost.png)
@@ -562,7 +562,7 @@ chosen uniformly, and weights by $n / l$:
 $$
 \hat{\mathcal{L}}_{\text{fixed}}(x_0) = \frac{n}{l} \sum_{i \in S_l} \mathrm{CE}_i(x_0 \text{ with } S_l \text{ masked}),
 \qquad l \sim U\{1, \dots, n\}, \quad S_l \sim U\{S : |S| = l\} .
-\tag{11}
+\qquad (11)
 $$
 
 Its expectation is eq. 6 (Problem (conditioning) part (c)), but the number of masked tokens
@@ -571,10 +571,10 @@ single round, where the Bernoulli estimator needs thousands.
 
 **Spec.** `infill(model, x_with_holes, steps)` is `denoise` on a `(B, T)` sequence with
 `mask_id` wherever text is missing. `estimate_nll_bound(model, x0, num_mc, prompt_len,
-scheme)`: the per-token bound on $-\log p(x_0[\texttt{prompt\_len}:] \mid
-x_0[:\texttt{prompt\_len}])$, returned as `(B,)`. `scheme="bernoulli"` is the §3 estimator
+scheme)`: the per-token bound on $-\log p(x_0[\texttt{prompt\textunderscore len}:] \mid
+x_0[:\texttt{prompt\textunderscore len}])$, returned as `(B,)`. `scheme="bernoulli"` is the §3 estimator
 with `keep = positions < prompt_len`; `scheme="fixed_count"` is eq. 11. Both average over
-`num_mc` rounds and divide by $n = T - \texttt{prompt\_len}$; the §6 table reports
+`num_mc` rounds and divide by $n = T - \texttt{prompt\textunderscore len}$; the §6 table reports
 `fixed_count`. `cfg_scale` in `denoise` is eq. 8: run the model on `x` and on `x` with the
 `cfg_keep` positions masked, combine the logits.
 

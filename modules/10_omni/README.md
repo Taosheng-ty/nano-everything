@@ -199,7 +199,7 @@ $$
 T_m = 1 + \left\lfloor \frac{N}{160} \right\rfloor, \qquad
 T' = \left\lceil \frac{\lceil T_m / 2 \rceil}{2} \right\rceil, \qquad
 \text{rate} = \frac{100}{4} = 25 \text{ tokens per second},
-\tag{1}
+\qquad (1)
 $$
 
 so 1 s of audio is 101 frames and 26 tokens, 10 s is 1,001 frames and 251 tokens (`audio_token_count`).
@@ -208,9 +208,9 @@ is two stride-2 `Conv2d` over the time × mel plane with SiLU, channels × remai
 flattened into a `Linear`,
 
 $$
-Z = W_p \, \operatorname{flatten}_{C, F'}\!\Big( \operatorname{SiLU}\big( \operatorname{Conv}_2 ( \operatorname{SiLU} ( \operatorname{Conv}_1 X ) ) \big) \Big)
+Z = W_p \, \mathrm{flatten}_{C, F'}\!\Big( \mathrm{SiLU}\big( \mathrm{Conv}_2 ( \mathrm{SiLU} ( \mathrm{Conv}_1 X ) ) \big) \Big)
 \in \mathbb{R}^{T' \times d_a}, \qquad X \in \mathbb{R}^{1 \times T_m \times F},
-\tag{2}
+\qquad (2)
 $$
 
 which gives the same $4\times$ reduction as Whisper's two `Conv1d` plus Qwen2-Audio's pool.
@@ -222,9 +222,10 @@ pre-norm blocks (RMSNorm, RoPE, SwiGLU) with a key-padding mask and no causal ma
 frame $i$ of a row with $\ell'$ valid output frames,
 
 $$
-A_{ij} = \operatorname{softmax}_j \!\left( \frac{q_i \cdot k_j}{\sqrt{d_h}} + m_j \right), \qquad
-m_j = \begin{cases} 0 & j < \ell' \\ -\infty & j \ge \ell' , \end{cases}
-\tag{3}
+A_{ij} = \mathrm{softmax}_j \!\left( \frac{q_i \cdot k_j}{\sqrt{d_h}} + m_j \right), \qquad
+m_j = \begin{cases} 0 & j < \ell' \\
+-\infty & j \ge \ell' , \end{cases}
+\qquad (3)
 $$
 
 followed by a final RMSNorm and a `Linear` into the LM width, the `ln_post → proj` tail of
@@ -314,11 +315,11 @@ $v_{b,s}$ its $s$-th merged image token, the input to the first block at positio
 $$
 e_{b,t} =
 \begin{cases}
-a_{b,\, r_b(t)} & y_{b,t} = \texttt{<|audio\_pad|>} \\
-v_{b,\, s_b(t)} & y_{b,t} = \texttt{<|image\_pad|>} \\
+a_{b,\, r_b(t)} & y_{b,t} = \texttt{<|audio\textunderscore pad|>} \\
+v_{b,\, s_b(t)} & y_{b,t} = \texttt{<|image\textunderscore pad|>} \\
 E[y_{b,t}] & \text{otherwise},
 \end{cases}
-\tag{4}
+\qquad (4)
 $$
 
 where $r_b(t)$ and $s_b(t)$ are the rank of position $t$ among row $b$'s pads of that kind, so
@@ -327,8 +328,8 @@ target and the final eos only:
 
 $$
 \mathcal{L} = -\frac{1}{\lvert \mathcal{T} \rvert} \sum_{(b,t) \in \mathcal{T}} \log p_\theta\big(y_{b,t+1} \mid e_{b, \le t}\big),
-\qquad \mathcal{T} = \{(b, t) : \text{label}_{b,t+1} \neq \texttt{IGNORE\_INDEX}\}.
-\tag{5}
+\qquad \mathcal{T} = \{(b, t) : \text{label}_{b,t+1} \neq \texttt{IGNORE\textunderscore INDEX}\}.
+\qquad (5)
 $$
 
 The one new difficulty is that audio runs are **ragged**: clips in a batch have different
@@ -396,7 +397,7 @@ p(\text{text token}) &= (c,\; c,\; c), \qquad c \leftarrow c + 1, \\
 p(\text{audio token } i) &= (c + i,\; c + i,\; c + i), \\
 p(\text{image token } j) &= \big(c,\; c + \lfloor j / m_w \rfloor,\; c + (j \bmod m_w)\big),
 \end{aligned}
-\tag{6}
+\qquad (6)
 $$
 
 $$
@@ -404,7 +405,7 @@ $$
 p(\text{frame } k \text{ at } f \text{ fps, token } j) &= \Big(c + \big\lfloor 25\, k / f \big\rfloor,\; c + \lfloor j / m_w \rfloor,\; c + (j \bmod m_w)\Big), \\
 c &\leftarrow \max(\text{ids used so far}) + 1 \quad \text{after every block}.
 \end{aligned}
-\tag{7}
+\qquad (7)
 $$
 
 An audio token advances the clock by one; a video frame sampled at $f$ frames per second sits
@@ -424,7 +425,7 @@ and with the pairs split into the three sections $S_t, S_h, S_w$ of M-RoPE the w
 
 $$
 s(q_p, k_{p'}) = \sum_{\sigma \in \{t, h, w\}} \; \sum_{k \in S_\sigma} q_k \cdot R\big(\theta_k\, (p'_\sigma - p_\sigma)\big)\, k_k ,
-\tag{8}
+\qquad (8)
 $$
 
 a function of the three per-stream offsets only. TMRoPE therefore puts a sound and the frame
@@ -499,15 +500,15 @@ of cosines and sines, `cos, sin = mrope(position_ids)` of shape $(B, T, d_h / 2)
 $$
 \begin{aligned}
 h^{(0)} &= e, \\
-\tilde h^{(l)} &= h^{(l)} + \operatorname{Attn}_l\big(\operatorname{RMSNorm}_1(h^{(l)});\; \cos, \sin\big), \\
-h^{(l+1)} &= \tilde h^{(l)} + \operatorname{FFN}_l\big(\operatorname{RMSNorm}_2(\tilde h^{(l)})\big), \\
-\text{logits} &= W_{\text{head}} \operatorname{RMSNorm}(h^{(L)}),
+\tilde h^{(l)} &= h^{(l)} + \mathrm{Attn}_l\big(\mathrm{RMSNorm}_1(h^{(l)});\; \cos, \sin\big), \\
+h^{(l+1)} &= \tilde h^{(l)} + \mathrm{FFN}_l\big(\mathrm{RMSNorm}_2(\tilde h^{(l)})\big), \\
+\text{logits} &= W_{\text{head}} \mathrm{RMSNorm}(h^{(L)}),
 \end{aligned}
-\tag{9}
+\qquad (9)
 $$
 
 with a causal mask and the rotation applied to $q$ and $k$ (never $v$). With text-only input all
-three position streams equal $\operatorname{arange}(T)$, every column of the table comes from
+three position streams equal $\mathrm{arange}(T)$, every column of the table comes from
 the same row, and eq. 9 is `TransformerLM.forward` to float precision. That is the key test of
 the module. A yes/no question is answered without decoding, from the two candidate
 log-probabilities at each row's own last prefix position $\ell_b - 1$ (rows are right-padded):
@@ -515,7 +516,7 @@ log-probabilities at each row's own last prefix position $\ell_b - 1$ (rows are 
 $$
 P(\text{yes} \mid \text{speech}, \text{picture}) = \frac{e^{\log p_{\ell_b - 1}(\texttt{yes})}}{e^{\log p_{\ell_b - 1}(\texttt{yes})} + e^{\log p_{\ell_b - 1}(\texttt{no})}}
 = \sigma\big( \log p(\texttt{yes}) - \log p(\texttt{no}) \big),
-\tag{10}
+\qquad (10)
 $$
 
 which is what every `P(yes)` in §6 and Try it reports. Generation after ragged prefixes is a
@@ -608,8 +609,8 @@ The training objective is eq. 5 on every task, mixed by sampling the task of eac
 $$
 \mathbb{E}[\mathcal{L}] = \sum_{\tau} w_\tau \, \mathcal{L}_\tau, \qquad
 \sum_\tau w_\tau = 1, \qquad
-\tau \in \{\text{lj}, \text{f8k\_asr}, \text{coco}, \text{match}, \text{match\_text}, \text{text}\}.
-\tag{11}
+\tau \in \{\text{lj}, \text{f8k\textunderscore asr}, \text{coco}, \text{match}, \text{match\textunderscore text}, \text{text}\}.
+\qquad (11)
 $$
 
 **Stage A: alignment (LM frozen).** Only the encoders and projectors train: audio → text on

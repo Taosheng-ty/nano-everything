@@ -170,14 +170,14 @@ matrices of $d \times d_\text{ff}$ with $d_\text{ff} = 8d/3$, the same MLP cost)
 
 $$
 x_t = (1 - t)\, x_0 + t\, \varepsilon, \qquad x_0 \sim p_\text{data},\; \varepsilon \sim \mathcal N(0, I),\; t \in [0, 1].
-\tag{1}
+\qquad (1)
 $$
 
 Its time derivative is constant along the path,
 
 $$
 v = \frac{d x_t}{d t} = \varepsilon - x_0 ,
-\tag{2}
+\qquad (2)
 $$
 
 so a network $v_\theta(x_t, t)$ trained to regress $v$ from $(x_t, t)$ learns a vector field.
@@ -186,7 +186,7 @@ to $t' < t$ is
 
 $$
 \frac{d x}{d t} = v_\theta(x, t), \qquad x_{t'} = x_t + (t' - t)\, v_\theta(x_t, t).
-\tag{3}
+\qquad (3)
 $$
 
 Predicting $v$, $\varepsilon$, $x_0$ or the score are reparameterisations of each other: from
@@ -195,7 +195,7 @@ eq. 1 and eq. 2,
 $$
 x_0 = x_t - t\, v, \qquad \varepsilon = x_t + (1 - t)\, v, \qquad
 \nabla_{x_t} \log p_t(x_t \mid x_0) = -\frac{x_t - (1-t) x_0}{t^2} = -\frac{\varepsilon}{t} ,
-\tag{4}
+\qquad (4)
 $$
 
 the last because $p_t(x_t \mid x_0) = \mathcal N((1 - t) x_0, t^2 I)$; this is the bridge to
@@ -205,7 +205,7 @@ restricted by a mask to the positions that count:
 
 $$
 \mathcal L(\theta) = \mathbb E_{x_0, \varepsilon, t}\, \big\| v_\theta(x_t, t) - (\varepsilon - x_0) \big\|^2 .
-\tag{5}
+\qquad (5)
 $$
 
 The minimiser of eq. 5 is the posterior mean $\mathbb E[v \mid x_t, t] = \mathbb E[\varepsilon \mid x_t] -
@@ -215,14 +215,14 @@ $\sigma_t^2 = (1-t)^2 + t^2$ and
 
 $$
 \mathbb E[v \mid x_t] = \frac{2t - 1}{(1 - t)^2 + t^2}\; x_t .
-\tag{6}
+\qquad (6)
 $$
 
 Which $t$ to train on matters. SD3 [3, §3.1] draws $t$ logit-normally,
 
 $$
 t = \sigma(z), \qquad z \sim \mathcal N(m, s^2), \qquad \sigma(z) = \frac{1}{1 + e^{-z}} ,
-\tag{7}
+\qquad (7)
 $$
 
 which concentrates the batch on intermediate noise levels (the Notice says why). Finally,
@@ -231,7 +231,7 @@ Heun's method [19] uses two evaluations per step to get second-order accuracy,
 $$
 \tilde x = x_t + (t' - t)\, v_\theta(x_t, t), \qquad
 x_{t'} = x_t + (t' - t)\, \tfrac{1}{2}\big( v_\theta(x_t, t) + v_\theta(\tilde x, t') \big),
-\tag{8}
+\qquad (8)
 $$
 
 with a plain Euler step at the end (nothing to evaluate at $t = 0$).
@@ -244,7 +244,7 @@ a path. Right: the exact field of eq. 6 for Gaussian data (grey arrows, drawn in
 direction sampling moves) and ten Euler steps from six noise samples. The field is zero at
 $t = \tfrac12$ because $x_0$ and $\varepsilon$ enter $x_t$ with equal weight there, so
 $\mathbb E[x_0 \mid x_t] = \mathbb E[\varepsilon \mid x_t]$ by symmetry (not because the marginals
-agree: $\operatorname{Var}(x_t) = \tfrac12$ at $t = \tfrac12$); running backwards
+agree: $\mathrm{Var}(x_t) = \tfrac12$ at $t = \tfrac12$); running backwards
 from $t = 1$ the samples contract to variance $\tfrac12$ at $t = \tfrac12$ and expand back to unit
 variance by $t = 0$.*
 
@@ -281,8 +281,8 @@ expanded to the error's shape and the mean taken over counted elements.
 > image look like? **Deliverable:** a derivation of at most ten lines plus the sentences.
 >
 > (c) *Written: the Gaussian oracle* (1 point). Derive eq. 6 for $x_0 \sim \mathcal N(0, I)$
-> (hint: $x_t$ and $x_0$ are jointly Gaussian; $\mathbb E[x_0 \mid x_t] = \operatorname{Cov}(x_0, x_t)
-> \operatorname{Var}(x_t)^{-1} x_t$, and the same for $\varepsilon$). Evaluate the coefficient at
+> (hint: $x_t$ and $x_0$ are jointly Gaussian; $\mathbb E[x_0 \mid x_t] = \mathrm{Cov}(x_0, x_t)
+> \mathrm{Var}(x_t)^{-1} x_t$, and the same for $\varepsilon$). Evaluate the coefficient at
 > $t = 0.2$, $0.5$ and $0.8$ to two decimals. **Deliverable:** the derivation (at most ten
 > lines) and the three numbers.
 
@@ -309,7 +309,7 @@ $t$ destroys less information; at 64x64 the unshifted schedule is fine.
 $$
 \text{patchify}: (B, C, H, W) \;\to\; \Big(B,\; \tfrac{H}{p}\tfrac{W}{p},\; p^2 C\Big), \qquad
 \text{token } n = r \tfrac{W}{p} + c \text{ holds patch } (r, c),
-\tag{9}
+\qquad (9)
 $$
 
 flattened with the channel moving fastest inside a patch. Two things then distinguish the
@@ -319,21 +319,21 @@ integer timesteps) followed by a two-layer MLP,
 
 $$
 \phi(t) = \big[\, \cos(1000\, t\, \omega_i) \,\big|\, \sin(1000\, t\, \omega_i) \,\big]_{i < d_f / 2}, \qquad
-\omega_i = 10000^{-2i / d_f}, \qquad c = W_2\, \operatorname{silu}(W_1 \phi(t)),
-\tag{10}
+\omega_i = 10000^{-2i / d_f}, \qquad c = W_2\, \mathrm{silu}(W_1 \phi(t)),
+\qquad (10)
 $$
 
 and **positions** are two-dimensional. Modern models handle this by giving different rotary
 pairs different position axes. Pair $k$ of a head rotates by
 
 $$
-\theta_k = \operatorname{pos}[\operatorname{axis}(k)] \cdot \Theta^{-2k / d_h}, \qquad k = 0, \dots, d_h / 2 - 1 ,
-\tag{11}
+\theta_k = \mathrm{pos}[\mathrm{axis}(k)] \cdot \Theta^{-2k / d_h}, \qquad k = 0, \dots, d_h / 2 - 1 ,
+\qquad (11)
 $$
 
 with the same frequencies and the same interleaved-pair convention as the base model's RoPE
 [22], so a token whose three position ids are equal gets exactly 1-D RoPE. There are two
-families of $\operatorname{axis}(k)$. Qwen2-VL's M-RoPE [7] splits *one* shared frequency ladder
+families of $\mathrm{axis}(k)$. Qwen2-VL's M-RoPE [7] splits *one* shared frequency ladder
 into per-axis sections; FLUX (`EmbedND`, `axes_dim = (16, 56, 56)`) [6], CogVideoX [23], Wan
 [24] and HunyuanVideo give each axis its *own* complete ladder over a disjoint slice of the
 head dimension. This module follows the shared-ladder family with Qwen3-VL's interleaving
@@ -346,13 +346,13 @@ block starts as the identity,
 
 $$
 \begin{aligned}
-(\beta_a, \gamma_a, g_a, \beta_f, \gamma_f, g_f) &= W_\text{ada}\, \operatorname{silu}(c), \qquad
-\operatorname{modulate}(x, \beta, \gamma) = x\,(1 + \gamma) + \beta, \\
-x &\leftarrow x + g_a \odot \operatorname{Attn}\big(\operatorname{modulate}(\operatorname{RMSNorm}(x), \beta_a, \gamma_a)\big), \\
-x &\leftarrow x + g_f \odot \operatorname{FFN}\big(\operatorname{modulate}(\operatorname{RMSNorm}(x), \beta_f, \gamma_f)\big),
+(\beta_a, \gamma_a, g_a, \beta_f, \gamma_f, g_f) &= W_\text{ada}\, \mathrm{silu}(c), \qquad
+\mathrm{modulate}(x, \beta, \gamma) = x\,(1 + \gamma) + \beta, \\
+x &\leftarrow x + g_a \odot \mathrm{Attn}\big(\mathrm{modulate}(\mathrm{RMSNorm}(x), \beta_a, \gamma_a)\big), \\
+x &\leftarrow x + g_f \odot \mathrm{FFN}\big(\mathrm{modulate}(\mathrm{RMSNorm}(x), \beta_f, \gamma_f)\big),
 \qquad W_\text{ada} = 0 \text{ at init.}
 \end{aligned}
-\tag{12}
+\qquad (12)
 $$
 
 SIMPLIFIED at this point: we patchify *pixels* of a 64x64 image (256 tokens of $4 \times 4 \times 3$).
@@ -458,7 +458,7 @@ $$
 \text{text } i \mapsto (i, i, i), \qquad
 \text{reference } (r, c) \mapsto (L,\; L + r,\; L + c), \qquad
 \text{target } (r, c) \mapsto (L + G,\; L + G + r,\; L + G + c).
-\tag{13}
+\qquad (13)
 $$
 
 The reference and target share spatial coordinates up to the offset $G$, which is what lets
@@ -576,7 +576,7 @@ extrapolate,
 
 $$
 \tilde v = v_\theta(x_t, t, \varnothing) + s\, \big( v_\theta(x_t, t, c) - v_\theta(x_t, t, \varnothing) \big),
-\tag{14}
+\qquad (14)
 $$
 
 where $c$ is the condition (caption, reference, or both) and $\varnothing$ the learned null
@@ -676,17 +676,17 @@ per image. The structural similarity index [15], computed from local Gaussian-we
 statistics,
 
 $$
-\operatorname{SSIM}(a, b) = \frac{(2 \mu_a \mu_b + c_1)(2 \sigma_{ab} + c_2)}{(\mu_a^2 + \mu_b^2 + c_1)(\sigma_a^2 + \sigma_b^2 + c_2)},
+\mathrm{SSIM}(a, b) = \frac{(2 \mu_a \mu_b + c_1)(2 \sigma_{ab} + c_2)}{(\mu_a^2 + \mu_b^2 + c_1)(\sigma_a^2 + \sigma_b^2 + c_2)},
 \qquad c_1 = 0.01^2,\; c_2 = 0.03^2,
-\tag{15}
+\qquad (15)
 $$
 
 averaged over channels and positions. And the Fréchet distance between Gaussians fitted to
 two feature sets, the formula behind FID [14],
 
 $$
-d^2 = \| \mu_a - \mu_b \|^2 + \operatorname{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big),
-\tag{16}
+d^2 = \| \mu_a - \mu_b \|^2 + \mathrm{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big),
+\qquad (16)
 $$
 
 where the matrix square root is taken through the eigendecomposition of the symmetric
@@ -715,8 +715,8 @@ generated | ground truth with the caption), and `EMA` (warm-up decay; §7 says w
 > 5%. `test_ema_warmup_and_tracking` pins the provided EMA's warm-up decay.
 >
 > (b) *Written: the Fréchet distance of diagonal Gaussians* (1 point). Show that when
-> $\mu_a = \mu_b$ and $\Sigma_a = \operatorname{diag}(\sigma_{a,i}^2)$,
-> $\Sigma_b = \operatorname{diag}(\sigma_{b,i}^2)$, eq. 16 reduces to
+> $\mu_a = \mu_b$ and $\Sigma_a = \mathrm{diag}(\sigma_{a,i}^2)$,
+> $\Sigma_b = \mathrm{diag}(\sigma_{b,i}^2)$, eq. 16 reduces to
 > $\sum_i (\sigma_{a,i} - \sigma_{b,i})^2$, and evaluate it for the test's case. Then give the
 > PSNR of a prediction that is off by a constant 0.2 everywhere in $[-1, 1]$ units.
 > **Deliverable:** a derivation of at most six lines and the two numbers.
@@ -1099,8 +1099,8 @@ makes each of those steps exact for the current estimate, not for the final samp
 <details><summary>Problem (flow_matching) part (c): the Gaussian oracle</summary>
 
 With $x_0, \varepsilon \sim \mathcal N(0, I)$ independent, $x_t = (1 - t) x_0 + t \varepsilon$ is
-Gaussian with $\operatorname{Var}(x_t) = (1 - t)^2 + t^2 =: \sigma_t^2$,
-$\operatorname{Cov}(x_0, x_t) = (1 - t)$ and $\operatorname{Cov}(\varepsilon, x_t) = t$ (per
+Gaussian with $\mathrm{Var}(x_t) = (1 - t)^2 + t^2 =: \sigma_t^2$,
+$\mathrm{Cov}(x_0, x_t) = (1 - t)$ and $\mathrm{Cov}(\varepsilon, x_t) = t$ (per
 coordinate). Jointly Gaussian conditioning gives
 
 $$
@@ -1206,10 +1206,10 @@ pixel-FD worsens 0.93 → 1.11 at $s = 2$).
 <details><summary>Problem (evaluation) part (b): the Fréchet distance of diagonal Gaussians</summary>
 
 With equal means the first term of eq. 16 vanishes. Diagonal matrices commute, so
-$(\Sigma_a \Sigma_b)^{1/2} = \operatorname{diag}(\sigma_{a,i} \sigma_{b,i})$ and
+$(\Sigma_a \Sigma_b)^{1/2} = \mathrm{diag}(\sigma_{a,i} \sigma_{b,i})$ and
 
 $$
-d^2 = \operatorname{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big)
+d^2 = \mathrm{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big)
 = \sum_i \big( \sigma_{a,i}^2 + \sigma_{b,i}^2 - 2\, \sigma_{a,i} \sigma_{b,i} \big)
 = \sum_i (\sigma_{a,i} - \sigma_{b,i})^2 .
 $$

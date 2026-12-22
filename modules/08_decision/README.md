@@ -209,7 +209,7 @@ $r_t = -1$ per step assigns every step $j$ of an $n$-step window the return-to-g
 
 $$
 \hat R_j = \sum_{i = j}^{n - 1} r_i = -(n - j), \qquad j = 0, \dots, n - 1,
-\tag{1}
+\qquad (1)
 $$
 
 so the first step of a window carries $-n$ and the last $-1$. Every window is a valid
@@ -222,7 +222,7 @@ each held-out pair for at most
 
 $$
 B(s, g) = \max\!\big(4,\; \lceil 2 \cdot d_\text{BFS}(s, g) \rceil\big)
-\tag{2}
+\qquad (2)
 $$
 
 actions; reaching the goal on or before step $B$ is a success, and the length ratio
@@ -318,14 +318,14 @@ window, the loss is
 $$
 \mathcal{L}_\text{BC} = -\frac{1}{\sum_{i,k} m_{i,k}} \sum_{i} \sum_{k = 0}^{H - 1} m_{i,k}\,
 \log p_k\!\left(a_{i, t + k} \mid s_{i, t}, g_i\right),
-\tag{3}
+\qquad (3)
 $$
 
 and the naive way to chunk is $H$ *independent* softmax heads,
 
 $$
 p\!\left(a_{t}, \dots, a_{t + H - 1} \mid s_t, g\right) = \prod_{k = 0}^{H - 1} p_k\!\left(a_{t + k} \mid s_t, g\right).
-\tag{4}
+\qquad (4)
 $$
 
 That factorisation is exactly wrong for multimodal data: step 1 may come from route A and
@@ -379,7 +379,7 @@ test time you *tell* the model the return you want. The model learns the data's 
 $$
 \pi(a \mid s, g, \hat R) = p_{\mathcal D}(a \mid s, g, \hat R)
 = \frac{p_{\mathcal D}(a, \hat R \mid s, g)}{p_{\mathcal D}(\hat R \mid s, g)},
-\tag{5}
+\qquad (5)
 $$
 
 so conditioning on a return that only the efficient trajectories carry at state $s$ selects
@@ -397,7 +397,7 @@ read from the **state** token, which has seen $\hat R_t$ and $s_t$ but not $a_t$
 $$
 \text{pos}(\hat R_t) = 1 + 3t, \qquad \text{pos}(s_t) = 2 + 3t, \qquad \text{pos}(a_t) = 3 + 3t,
 \qquad \text{logits}_t = W_\text{head}\, \mathrm{LN}\!\big(x_{2 + 3t}\big),
-\tag{6}
+\qquad (6)
 $$
 
 which is also where the real DT reads them (`predict_action(x[:, 1])` in
@@ -406,8 +406,8 @@ $K$ steps of a window,
 
 $$
 \mathcal{L}_\text{DT} = -\frac{1}{\sum_{i,t} m_{i,t}} \sum_{i} \sum_{t = 0}^{K - 1} m_{i,t}\,
-\log \operatorname{softmax}(\text{logits}_{i,t})_{a_{i,t}} .
-\tag{7}
+\log \mathrm{softmax}(\text{logits}_{i,t})_{a_{i,t}} .
+\qquad (7)
 $$
 
 Padding needs no attention mask of its own: `relabel_hindsight` right-pads every window, so
@@ -570,7 +570,7 @@ constant velocity are
 
 $$
 x_\tau = (1 - \tau)\, x_0 + \tau\, \epsilon, \qquad v^\star = \frac{d x_\tau}{d\tau} = \epsilon - x_0,
-\tag{8}
+\qquad (8)
 $$
 
 the network $v_\theta(x_\tau, \tau \mid s, g)$ regresses that velocity on the valid steps of
@@ -580,7 +580,7 @@ $$
 \mathcal{L}_\text{flow} = \frac{1}{\sum_{i,k} m_{i,k}} \sum_{i} \sum_{k = 0}^{H - 1} m_{i,k}\,
 \frac{1}{A} \big\| v_\theta(x_{\tau_i}, \tau_i \mid s_i, g_i)_k - (\epsilon_i - x_{0,i})_k \big\|^2,
 \qquad \epsilon_i \sim \mathcal N(0, I),\; \tau_i \sim U(0, 1),
-\tag{9}
+\qquad (9)
 $$
 
 and sampling integrates *against* the velocity from noise to data with $S$ Euler steps,
@@ -588,7 +588,7 @@ and sampling integrates *against* the velocity from noise to data with $S$ Euler
 $$
 x \leftarrow x - \frac{1}{S}\, v_\theta(x, \tau \mid s, g), \qquad
 \tau = 1,\; 1 - \tfrac{1}{S},\; \dots,\; \tfrac{1}{S}, \qquad x_{\tau = 1} \sim \mathcal N(0, I).
-\tag{10}
+\qquad (10)
 $$
 
 With the exact velocity a single step from *any* noise lands on $x_0$, which is the test.
@@ -692,7 +692,7 @@ $\sqrt{d_z}$ so that squared distances have a usable scale,
 $$
 z = \sqrt{d_z}\, \frac{e(s)}{\|e(s)\|}, \qquad
 z' = \sqrt{d_z}\, \frac{z + f_\theta([\,z;\, E_a(a)\,])}{\big\| z + f_\theta([\,z;\, E_a(a)\,]) \big\|},
-\tag{11}
+\qquad (11)
 $$
 
 and the loss is pixel reconstruction of the current and predicted frames plus a latent
@@ -700,13 +700,13 @@ consistency term whose target is detached. Every term is a *mean* squared error 
 entries of its arguments (`F.mse_loss`), and the latent term is divided by $d_z$ once more,
 
 $$
-\mathcal{L}_\text{WM} = \operatorname{MSE}\big(D(z), s\big) + \operatorname{MSE}\big(D(z'), s'\big)
-+ \frac{1}{d_z}\, \operatorname{MSE}\big(z', \operatorname{sg}[z_{s'}]\big),
-\tag{12}
+\mathcal{L}_\text{WM} = \mathrm{MSE}\big(D(z), s\big) + \mathrm{MSE}\big(D(z'), s'\big)
++ \frac{1}{d_z}\, \mathrm{MSE}\big(z', \mathrm{sg}[z_{s'}]\big),
+\qquad (12)
 $$
 
-where $z_{s'}$ is the encoding of the true next frame and $\operatorname{sg}$ stops the
-gradient. Per sample the latent term is $\|z' - \operatorname{sg}[z_{s'}]\|^2 / d_z^2$ against
+where $z_{s'}$ is the encoding of the true next frame and $\mathrm{sg}$ stops the
+gradient. Per sample the latent term is $\|z' - \mathrm{sg}[z_{s'}]\|^2 / d_z^2$ against
 $\|D(z) - s\|^2 / (3 \cdot 64 \cdot 64)$ for a pixel term: latent coordinates are $O(1)$ on the
 $\sqrt{d_z}$ sphere while pixels lie in $[0, 1]$, and the extra $1/d_z$ keeps the two on a
 comparable scale. The planner scores an action sequence by the **sum** over the horizon of the latent
@@ -714,7 +714,7 @@ distance to the goal,
 
 $$
 J(a_{1:H_p}) = \sum_{t = 1}^{H_p} \big\| z_t - z_g \big\|^2, \qquad z_t = f(z_{t - 1}, a_t),\; z_0 = e(s),
-\tag{13}
+\qquad (13)
 $$
 
 and refits per-step categorical distributions to the elites with a little smoothing,
@@ -722,7 +722,7 @@ and refits per-step categorical distributions to the elites with a little smooth
 $$
 p_t(a) \leftarrow 0.9 \cdot \frac{1}{|\mathcal E|} \sum_{\sigma \in \mathcal E} [\sigma_t = a] + \frac{0.1}{A},
 \qquad \mathcal E = \text{the } 64 \text{ cheapest of } S = 512 \text{ samples}.
-\tag{14}
+\qquad (14)
 $$
 
 Two things make it work or not. The **latent geometry**: the planner's cost is a distance

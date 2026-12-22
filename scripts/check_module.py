@@ -94,10 +94,17 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check("*Part of [nano-everything](../../README.md), module" in md, "banner links ../../README.md")
     for key in ("**Contents.**", "**What you will learn.**", "**Budget.**"):
         r.check(key in md, f"front matter has {key}")
-    tags = len(re.findall(r"\\tag\{\d+\}", md))
-    r.check(tags >= 6, f"≥ 6 numbered equations (found {tags})")
-    nums = [int(x) for x in re.findall(r"\\tag\{(\d+)\}", md)]
-    r.check(nums == list(range(1, len(nums) + 1)), "equation tags are 1..n in order")
+    nums = [int(x) for x in re.findall(r"\\qquad \((\d+)\)[ \t]*$", md, flags=re.M)]
+    r.check(len(nums) >= 6, f"≥ 6 numbered equations '\\qquad (n)' (found {len(nums)})")
+    r.check(nums == list(range(1, len(nums) + 1)), "equation numbers are 1..n in order")
+    # GitHub's math renderer: \operatorname is blocked, \tag collapses the equation (MathML
+    # mlabeledtr in Chrome), \_ inside \text/\texttt errors, a mid-line "\\ " row break is eaten
+    prose = re.sub(r"```.*?```", "", md, flags=re.S)
+    r.check("\\operatorname" not in prose, "no \\operatorname (GitHub: 'macros are not allowed'); use \\mathrm")
+    r.check("\\tag{" not in prose, "no \\tag{n} (GitHub collapses the equation); number with '\\qquad (n)'")
+    r.check(not re.search(r"\\(?:text|texttt)\{[^}]*\\_", prose), "no \\_ inside \\text/\\texttt (GitHub errors); use \\textunderscore or \\mathtt")
+    mid = [ln for b in re.findall(r"\$\$(.*?)\$\$", prose, re.S) for ln in b.split("\n") if "\\\\" in ln and not ln.rstrip().endswith("\\\\")]
+    r.check(not mid, "row breaks '\\\\' end their line inside $$ blocks (GitHub eats a mid-line one)" + (f" ({len(mid)} lines)" if mid else ""))
     figs = re.findall(r"^\*Figure (\d+)\.", md, flags=re.M)
     r.check(len(figs) >= 1, f"≥ 1 captioned figure (found {len(figs)})")
     imgs = re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", md) + re.findall(r'<img[^>]*src="([^"]+)"', md)

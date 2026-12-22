@@ -146,7 +146,7 @@ number accepted in a step and $\tau = \mathbb{E}[n + 1]$ the tokens committed pe
 step (the "+1" is the target's bonus or correction token); $\alpha$ the per-token acceptance
 probability; $h^{(l)}_t \in \mathbb{R}^{D}$ the target's hidden state after layer $l$ at
 position $t$ ($h^{(0)}$ = embeddings, $D = d_\text{model} = 512$, $L = 4$ layers), $f_t = h^{(L)}_t$
-its *feature* (the input to `ln_final`), $\bar h_t = \text{ln\_final}(f_t)$ the vector the LM head
+its *feature* (the input to `ln_final`), $\bar h_t = \text{ln\textunderscore final}(f_t)$ the vector the LM head
 reads; $B$ the DFlash block size (anchor included), $M$ the `[MASK]` token; $V = 10{,}000$.
 $T_\text{target}$ is one plain decode step of the target, $T_\text{verify}$ one forward over
 $\gamma + 1$ tokens, $T_\text{draft}$ the drafter's cost per step.
@@ -191,14 +191,14 @@ the drafts are accepted left to right with probability
 
 $$
 \Pr[\text{accept } d_j] = \min\!\left(1, \frac{p_j(d_j)}{q_j(d_j)}\right),
-\tag{1}
+\qquad (1)
 $$
 
 stopping at the first rejection, where the replacement token is drawn from the *residual*
 
 $$
 p'_j(x) = \frac{\max\big(0,\; p_j(x) - q_j(x)\big)}{\sum_{x'} \max\big(0,\; p_j(x') - q_j(x')\big)} .
-\tag{2}
+\qquad (2)
 $$
 
 If all $\gamma$ drafts are accepted, one *bonus* token is sampled from $p_{\gamma+1}$, which the
@@ -215,7 +215,7 @@ committed per step is $1 + \text{Geometric}$ truncated at $\gamma + 1$, with exp
 $$
 \mathbb{E}[\tau] = \frac{1 - \alpha^{\gamma + 1}}{1 - \alpha},
 \qquad \lim_{\gamma \to \infty} \mathbb{E}[\tau] = \frac{1}{1 - \alpha} .
-\tag{3}
+\qquad (3)
 $$
 
 Figure 2 draws it: more drafts saturate quickly, and only a better drafter (higher $\alpha$)
@@ -225,7 +225,7 @@ $$
 \text{speedup} = \frac{\tau \, T_\text{target}}{T_\text{draft} + T_\text{verify}},
 \qquad
 \text{latency per token} \;=\; \frac{T_\text{draft} + T_\text{verify}}{\tau},
-\tag{4}
+\qquad (4)
 $$
 
 with $T_\text{verify} \approx T_\text{target}$ in the memory-bound regime. Everything in §2–§4 is
@@ -319,8 +319,8 @@ LM head; a small extra head on the same vector can guess $x_{t+2}$, another $x_{
 on. Head $k$ ($k = 1 \dots K$) is a residual block followed by its own LM head,
 
 $$
-p^{(k)}(x_{t+1+k} \mid x_{\le t}) = \operatorname{softmax}\!\Big( W^{(k)} \big( \bar h_t + \operatorname{SiLU}(W'^{(k)} \bar h_t + b^{(k)}) \big) \Big),
-\tag{5}
+p^{(k)}(x_{t+1+k} \mid x_{\le t}) = \mathrm{softmax}\!\Big( W^{(k)} \big( \bar h_t + \mathrm{SiLU}(W'^{(k)} \bar h_t + b^{(k)}) \big) \Big),
+\qquad (5)
 $$
 
 with $W'^{(k)}$ zero-initialised and $W^{(k)}$ initialised from the target's LM head, so that a
@@ -330,7 +330,7 @@ offset, because far-ahead heads are harder and less often reached,
 
 $$
 \mathcal{L}_\text{Medusa} = \frac{\sum_{k=1}^{K} \lambda_k \, \mathrm{CE}\big(p^{(k)}_t,\, x_{t+1+k}\big)}{\sum_k \lambda_k}, \qquad \lambda_k = 0.8^{\,k} .
-\tag{6}
+\qquad (6)
 $$
 
 At inference all $K$ heads read the same vector in parallel, so drafting costs four matmuls
@@ -341,7 +341,7 @@ built in: head $k$ guesses $x_{t+1+k}$ without knowing what heads $1 \dots k-1$ 
 drafts are marginals, not a coherent continuation, and acceptance decays quickly with $k$.
 
 **Spec.** `MedusaHeads(d_model, vocab_size, num_heads, lm_head_weight)`: `blocks[k]` is a
-`ResBlock` ($x + \operatorname{SiLU}(Wx + b)$, zero-initialised), `heads[k]` a `Linear(D, V)`
+`ResBlock` ($x + \mathrm{SiLU}(Wx + b)$, zero-initialised), `heads[k]` a `Linear(D, V)`
 copied from the target's head. `forward(final (..., D)) -> (K, ..., V)`. `medusa_loss(head_logits
 (K, B, T, V), ids (B, T), decay)` pairs head $k$ at position $t$ with `ids[:, t + k + 1]` (eq. 6).
 `MedusaDrafter(heads).propose` reads `bank.final[S−2]`, the vector that produced the last
@@ -389,23 +389,23 @@ feature. The fix is to give the drafter both the previous feature *and* the toke
 actually chosen, and to let it run autoregressively in feature space:
 
 $$
-\hat f_t = \operatorname{Layer}\!\Big( W_\text{fc}\, \big[\, f_{t-1} \,;\, e(x_t) \,\big] \Big),
+\hat f_t = \mathrm{Layer}\!\Big( W_\text{fc}\, \big[\, f_{t-1} \,;\, e(x_t) \,\big] \Big),
 \qquad
-p(x_{t+1} \mid \cdot) = \operatorname{softmax}\!\big( W_\text{head}\, \text{ln\_final}(\hat f_t) \big),
-\tag{7}
+p(x_{t+1} \mid \cdot) = \mathrm{softmax}\!\big( W_\text{head}\, \text{ln\textunderscore final}(\hat f_t) \big),
+\qquad (7)
 $$
 
 where $e$ is the target's embedding, $W_\text{fc} \in \mathbb{R}^{D \times 2D}$ the *input fusion*,
 `Layer` one causal Transformer block with its own KV cache over the committed positions, and
 $W_\text{head}$ the target's LM head, frozen. To draft the second token the drafter's own
 $\hat f_t$ stands in for the (unknown) target feature of the drafted token: $\hat f_{t+1} =
-\operatorname{Layer}(W_\text{fc} [\hat f_t ; e(d_1)])$, and so on for $\gamma$ steps. Training
+\mathrm{Layer}(W_\text{fc} [\hat f_t ; e(d_1)])$, and so on for $\gamma$ steps. Training
 pairs every position of a target-generated sequence with the target's true feature and next
 token,
 
 $$
-\mathcal{L}_\text{EAGLE} = \operatorname{SmoothL1}\big(\hat f_t, f_t\big) \;+\; 0.1 \cdot \mathrm{CE}\big(p(x_{t+1} \mid \cdot),\, x_{t+1}\big),
-\tag{8}
+\mathcal{L}_\text{EAGLE} = \mathrm{SmoothL1}\big(\hat f_t, f_t\big) \;+\; 0.1 \cdot \mathrm{CE}\big(p(x_{t+1} \mid \cdot),\, x_{t+1}\big),
+\qquad (8)
 $$
 
 the regression term keeping $\hat f$ on the target's feature manifold so that it can be fed
@@ -487,21 +487,21 @@ The context enters in two steps. The target's hidden states of several layers (h
 layer and the third-to-last", so $W_c$ is $D \times 5D$ there) are concatenated and fused,
 
 $$
-H_t = \operatorname{RMSNorm}\!\big( W_c \,[\, h^{(1)}_t \,;\, h^{(2)}_t \,;\, h^{(3)}_t \,]\big), \qquad W_c \in \mathbb{R}^{D \times 3D},
-\tag{9}
+H_t = \mathrm{RMSNorm}\!\big( W_c \,[\, h^{(1)}_t \,;\, h^{(2)}_t \,;\, h^{(3)}_t \,]\big), \qquad W_c \in \mathbb{R}^{D \times 3D},
+\qquad (9)
 $$
 
 for every committed position $t \le S - 2$. Then, at every draft layer $l$, the fused features
 become extra *keys and values*, not inputs: with $H_d^{(l)}$ the block's hidden states,
 
 $$
-\operatorname{Attn}^{(l)} = \operatorname{softmax}\!\left( \frac{ Q_d \,[\, K_t \,;\, K_d \,]^{\!\top} }{\sqrt{d_h}} \right) [\, V_t \,;\, V_d \,],
+\mathrm{Attn}^{(l)} = \mathrm{softmax}\!\left( \frac{ Q_d \,[\, K_t \,;\, K_d \,]^{\!\top} }{\sqrt{d_h}} \right) [\, V_t \,;\, V_d \,],
 \qquad
 \begin{aligned}
 Q_d &= W_Q^{(l)} H_d^{(l)}, & K_d &= W_K^{(l)} H_d^{(l)}, & V_d &= W_V^{(l)} H_d^{(l)}, \\
 & & K_t &= W_K^{(l)} H_t, & V_t &= W_V^{(l)} H_t,
 \end{aligned}
-\tag{10}
+\qquad (10)
 $$
 
 with no mask at all: every block token sees every context position and every other block
@@ -532,7 +532,7 @@ $$
 \mathcal{L}_\text{DFlash} = \frac{\sum_{k=1}^{B-1} w_k \, \mathrm{CE}\big(p_\theta(x_{a+k} \mid x_a, H_{<a}),\, x_{a+k}\big)}{\sum_{k} w_k},
 \qquad
 w_k = \exp\!\Big(-\frac{k - 1}{\gamma_w}\Big),
-\tag{11}
+\qquad (11)
 $$
 
 with $\gamma_w = 7$ for block 16, $5$ for block 10 and $4$ for block 8 [6]: because acceptance is a prefix,
@@ -563,7 +563,7 @@ context projection (or the cached `ctx_kv`), and applies the frozen head; `propo
 injected cache with the newly committed positions (`_extend_context`, given), builds
 $[x_{S-1}, M^{B-1}]$ at positions $S-1 \dots S+B-2$ and returns the $B - 1$ mask predictions.
 `dflash_loss(logits (B_, n, B, V), labels, weights)` is eq. 11. `ctx_source="tokens"` is the
-ablation drafter: identical, but $H_t = \operatorname{RMSNorm}(W_c\, e(x_t))$ from the context
+ablation drafter: identical, but $H_t = \mathrm{RMSNorm}(W_c\, e(x_t))$ from the context
 *tokens* instead of the target's hidden states.
 
 > **Problem (dflash): A block-diffusion drafter with KV injection (6 + 4 points)**

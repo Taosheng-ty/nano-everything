@@ -163,8 +163,8 @@ $f_\theta$ the context encoder, $f_{\bar\theta}$ the EMA target encoder, $g_\phi
 $d_\psi$ the action-conditioned dynamics predictor; $z_t \in \mathbb{R}^{N \times D}$ the latents of
 frame $t$ and $\hat z_t$ a prediction of them; $a_t \in \{0, \dots, 4\}$ an action
 (stay, up, down, left, right), $A = 5$; $H$ the planning horizon, $P$ the CEM population, $E$ the
-elite size; $K$ the number of frames in a block-causal window; $\operatorname{sg}[\cdot]$ the
-stop-gradient; $\operatorname{LN}$ a per-token LayerNorm with no affine parameters.
+elite size; $K$ the number of frames in a block-causal window; $\mathrm{sg}[\cdot]$ the
+stop-gradient; $\mathrm{LN}$ a per-token LayerNorm with no affine parameters.
 
 **Shapes used throughout.** The reference run trains an encoder with $D = 128$, 4 layers and 4
 heads (779,392 parameters), a predictor with $d_\text{pred} = 64$ and 2 layers (147,840), an
@@ -184,9 +184,9 @@ difference shows up in *dynamics*, not in static decoding. The baseline needs th
 tokenisation as the ViT [19], an 8-pixel patch per grid cell:
 
 $$
-p_i = \frac{\operatorname{vec}\big(x[:,\; 8r : 8r + 8,\; 8c : 8c + 8]\big)}{127.5} - 1 \;\in\; \mathbb{R}^{3 \cdot 8 \cdot 8},
+p_i = \frac{\mathrm{vec}\big(x[:,\; 8r : 8r + 8,\; 8c : 8c + 8]\big)}{127.5} - 1 \;\in\; \mathbb{R}^{3 \cdot 8 \cdot 8},
 \qquad i = 8r + c, \quad r, c \in \{0, \dots, 7\},
-\tag{1}
+\qquad (1)
 $$
 
 so patch $i$ sits at grid position $(r, c) = (\lfloor i / 8 \rfloor,\; i \bmod 8)$ and the
@@ -240,11 +240,11 @@ by its own coordinate with the base model's 1D rotation $R(\cdot)$:
 
 $$
 \begin{aligned}
-\operatorname{RoPE}_A(q, p) &= \big[\, R(p_1)\, q^{(1)} \,;\, \dots \,;\, R(p_A)\, q^{(A)} \,\big], \\
-\big\langle \operatorname{RoPE}_A(q, p),\, \operatorname{RoPE}_A(k, p') \big\rangle
+\mathrm{RoPE}_A(q, p) &= \big[\, R(p_1)\, q^{(1)} \,;\, \dots \,;\, R(p_A)\, q^{(A)} \,\big], \\
+\big\langle \mathrm{RoPE}_A(q, p),\, \mathrm{RoPE}_A(k, p') \big\rangle
 &= \sum_{a = 1}^{A} \big\langle q^{(a)},\, R(p'_a - p_a)\, k^{(a)} \big\rangle ,
 \end{aligned}
-\tag{2}
+\qquad (2)
 $$
 
 where $q^{(a)}$ is the $a$-th chunk of $d_h / A$ dimensions. The right-hand identity (rotations
@@ -296,10 +296,10 @@ many small random patches of MAE [15]. A block is a rectangle with a sampled are
 ratio, placed uniformly at random:
 
 $$
-h = \operatorname{round}\sqrt{s / a}, \qquad w = \operatorname{round}\sqrt{s\, a}, \qquad
+h = \mathrm{round}\sqrt{s / a}, \qquad w = \mathrm{round}\sqrt{s\, a}, \qquad
 s \sim U(\sigma_{\min}, \sigma_{\max}) \cdot 64, \quad a \sim U(0.75, 1.5);
 \qquad C = B_{\text{ctx}} \setminus \bigcup_{m = 1}^{4} T_m ,
-\tag{3}
+\qquad (3)
 $$
 
 with $h, w$ clamped to $[1, 8]$. Four targets are drawn first, then one context block
@@ -343,10 +343,10 @@ objective for one image is
 
 $$
 \mathcal{L}_{\text{JEPA}}
-= \frac{1}{M} \sum_{m = 1}^{M} \;\operatorname*{mean}_{b,\; i \in T_m,\; d}\;
+= \frac{1}{M} \sum_{m = 1}^{M} \;\mathop{\mathrm{mean}}\limits_{b,\; i \in T_m,\; d}\;
 \ell_{\text{sL1}}\!\Big( g_\phi\big(f_\theta(x_C),\, C,\, T_m\big)_{i d},\;\;
-\operatorname{LN}\big( \operatorname{sg}[\, f_{\bar\theta}(x) \,] \big)_{i d} \Big),
-\tag{4}
+\mathrm{LN}\big( \mathrm{sg}[\, f_{\bar\theta}(x) \,] \big)_{i d} \Big),
+\qquad (4)
 $$
 
 where $\ell_{\text{sL1}}$ is the smooth-L1 (Huber) loss and the mean runs over the batch, the
@@ -357,7 +357,7 @@ $$
 \bar\theta \;\leftarrow\; m_t\, \bar\theta + (1 - m_t)\, \theta ,
 \qquad
 m_t = 0.996 + (1 - 0.996)\, \frac{t}{T - 1} ,
-\tag{5}
+\qquad (5)
 $$
 
 so the target moves fastest at the start and is frozen at the last step. BYOL introduced the
@@ -404,7 +404,7 @@ I-JEPA keeps both, as do V-JEPA and V-JEPA 2.
 > so gradient descent shrinks $|w|$, and that under gradient flow
 > $\tfrac{d}{dt} \ln |w| = -(p - 1)^2 \sigma^2$ while $\tfrac{d}{dt} \ln |p - 1| = -w^2 \sigma^2$.
 > Which of the two zero-loss solutions, $w = 0$ or $p = 1$, does a small initial $w$ (the usual
-> init scale, $w_0 \approx 0.02$) reach first, and why does shrinking $w$ make it worse? (ii) Now wrap the target in a stop-gradient, $L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - \operatorname{sg}[w]\, x)^2\big]$,
+> init scale, $w_0 \approx 0.02$) reach first, and why does shrinking $w$ make it worse? (ii) Now wrap the target in a stop-gradient, $L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - \mathrm{sg}[w]\, x)^2\big]$,
 > and recompute $\partial L / \partial w$. Show that for $0 < p < 1$ its sign is *opposite* to that of
 > $w$, so the online encoder is pushed to grow toward the fixed target, and that the only
 > fixed point with $w \neq 0$ is $p = 1$. (iii) In one sentence, say what the EMA target of eq. 5
@@ -445,11 +445,11 @@ variance of the embeddings (VICReg's variance term [8]), and RankMe [9], the exp
 entropy of the normalised singular values of the $(n, D)$ embedding matrix $Z$,
 
 $$
-\operatorname{RankMe}(Z) = \exp\Big( -\sum_{k} p_k \log p_k \Big),
+\mathrm{RankMe}(Z) = \exp\Big( -\sum_{k} p_k \log p_k \Big),
 \qquad
 p_k = \frac{\sigma_k(Z)}{\sum_j \sigma_j(Z) + \epsilon} + \epsilon ,
 \qquad \epsilon = 10^{-7},
-\tag{6}
+\qquad (6)
 $$
 
 which reads as an effective rank between 1 and $\min(n, D)$ (the $\epsilon$ inside the log keeps
@@ -508,7 +508,7 @@ $$
 C^{\text{tube}} = \bigcup_{t = 0}^{N_t - 1} \{\, i + 64\, t : i \in C \,\},
 \qquad
 T_m^{\text{tube}} = \bigcup_{t = 0}^{N_t - 1} \{\, i + 64\, t : i \in T_m \,\} .
-\tag{7}
+\qquad (7)
 $$
 
 **Spec.** `tubelets(clips, t_patch)`: `(B, T, 3, 64, 64)` to `(B, (T / t_patch) · 64, t_patch · 192)` in
@@ -567,10 +567,10 @@ one frame and one action and predicts the next frame, with a residual from the i
 most of the frame does not change:
 
 $$
-\hat z_{t+1} = \operatorname{RMSNorm}\Big( z_t + \operatorname{Blocks}\big( [\, e(a_t) \,;\, z_t \,] \big)_{1:} \Big),
+\hat z_{t+1} = \mathrm{RMSNorm}\Big( z_t + \mathrm{Blocks}\big( [\, e(a_t) \,;\, z_t \,] \big)_{1:} \Big),
 \qquad
 \hat z_{t+k} = d_\psi\big( \hat z_{t+k-1},\, a_{t+k-1} \big) \;\; (k \ge 2),
-\tag{8}
+\qquad (8)
 $$
 
 where $e(a_t) \in \mathbb{R}^{D}$ is a learned action embedding prepended as a token and dropped
@@ -590,7 +590,7 @@ $$
 \mathcal{L}_{\text{nd}}\big( \hat z_{t+1}, z_{t+1}, z_t \big)
 = \frac{ \mathbb{E}_{b, i} \,\big\| \hat z_{t+1} - z_{t+1} \big\|_2^2 }
        { \max\big( \mathbb{E}_{b, i}\, \| z_{t+1} - z_t \|_2^2,\; 10^{-6} \big) } ,
-\tag{9}
+\qquad (9)
 $$
 
 with the squared norm over the feature axis and the expectation over batch and tokens.
@@ -651,7 +651,7 @@ $N + 1$ tokens,
 $$
 M_{ij} = \Big[\, \big\lfloor j / (N + 1) \big\rfloor \;\le\; \big\lfloor i / (N + 1) \big\rfloor \,\Big],
 \qquad i, j \in \{0, \dots, K (N + 1) - 1\},
-\tag{10}
+\qquad (10)
 $$
 
 so frame $t$ attends to frames $\le t$ with full attention inside a frame (a patch sees its whole
@@ -728,12 +728,12 @@ latents with the goal latent,
 
 $$
 c_{\text{final}}\big( \hat z_{1:H}, z_g \big) = \frac{1}{N D}\, \big\| \hat z_H - z_g \big\|_2^2 ,
-\tag{11}
+\qquad (11)
 $$
 
 $$
 c_{\min}\big( \hat z_{1:H}, z_g \big) = \min_{1 \le h \le H} \frac{1}{N D}\, \big\| \hat z_h - z_g \big\|_2^2 ,
-\tag{12}
+\qquad (12)
 $$
 
 and a third, learned one is the expected number of environment steps between two latents. CEM
@@ -744,8 +744,8 @@ action dies:
 $$
 \pi_t^{(k+1)}(a) = 0.9 \cdot \frac{1}{E} \sum_{e \in \text{elite}} \big[\, a_t^{(e)} = a \,\big] \;+\; \frac{0.1}{A},
 \qquad
-\text{elite} = \operatorname{top-}E \text{ of } \big\{ -\, c\big( \hat z^{(p)}_{1:H}, z_g \big) \big\}_{p = 1}^{P} .
-\tag{13}
+\text{elite} = \mathrm{top-}E \text{ of } \big\{ -\, c\big( \hat z^{(p)}_{1:H}, z_g \big) \big\}_{p = 1}^{P} .
+\qquad (13)
 $$
 
 The cost's geometry turns out to matter as much as the world model, which is why this section
