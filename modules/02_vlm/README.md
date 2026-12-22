@@ -193,7 +193,7 @@ vary: the image is resized so height and width are multiples of $f = p m$ (28 px
 patches and a 2×2 merge) and the pixel count lies in a configurable range. Writing
 $\mathrm{rnd}_f(x) = f \cdot \mathrm{round}(x / f)$,
 
-$$
+```math
 \begin{aligned}
 \bar H &= \max\big(f, \mathrm{rnd}_f(H)\big), \qquad
 \bar W = \max\big(f, \mathrm{rnd}_f(W)\big), \\
@@ -203,34 +203,34 @@ $$
 \bar W = \max\big(f, f \big\lfloor \tfrac{W}{\beta f} \big\rfloor\big) ,
 \end{aligned}
 \qquad (1)
-$$
+```
 
 with the mirror case (scale up by $\beta = \sqrt{P_{\min} / HW}$ and round with $\lceil \cdot \rceil$)
 when $\bar H \bar W < P_{\min}$. The rescale starts from the original $H, W$, not from the rounded
 values, and rounds down on the way down, so the result never exceeds the cap. The image then
 costs
 
-$$
+```math
 N = g_h g_w = \frac{\bar H}{p} \cdot \frac{\bar W}{p} \ \text{patches}, \qquad
 n = m_h m_w = \frac{\bar H}{p m} \cdot \frac{\bar W}{p m} = \frac{N}{m^2} \ \text{LM tokens}.
 \qquad (2)
-$$
+```
 
 A 224×224 image becomes a 16×16 patch grid and, after merging, 64 LM tokens; a 448×448 image
 costs 256. Those tokens are not free at inference: each one occupies KV cache in every LM
 layer,
 
-$$
+```math
 \text{KV bytes per token} = 2 \, L \, H_{kv} \, d_h \, b, \qquad
 \text{KV bytes per image} = n \cdot 2 \, L \, H_{kv} \, d_h \, b ,
 \qquad (3)
-$$
+```
 
 which is the number the §1 written problem asks for at Qwen2.5-VL's shapes.
 
 **Spec.** `smart_resize(h, w, factor, min_pixels, max_pixels) → (h', w')` is eq. 1 (it raises
 `ValueError` for aspect ratios above 200). `patchify(pixels (3, H, W), p) → (patches (gh·gw,
-3p²), (gh, gw))` in raster order, patch $i$ covering grid cell $(i \,//\, g_w,\, i \bmod g_w)$,
+3p²), (gh, gw))` in raster order, patch $i$ covering grid cell $`(i \,//\, g_w,\, i \bmod g_w)`$,
 each row the flattened $(3, p, p)$ sub-image. `ImageProcessor` chains resize (bicubic),
 normalisation with the CLIP mean and std, and patchify; `num_image_tokens(grid)` is eq. 2.
 `patchify_batch` and `normalize_uint8_batch` are the batched GPU fast path the trainer uses
@@ -284,7 +284,7 @@ table, which is what allows one set of weights to handle any grid size. RoPE act
 interleaved pairs of channels: pair $k$ of a head, $(x_{2k}, x_{2k+1})$, at position $p$ is
 rotated by the angle $\omega_k p$,
 
-$$
+```math
 \begin{pmatrix} x'_{2k} \\
 x'_{2k+1} \end{pmatrix}
 = R(\omega_k p) \begin{pmatrix} x_{2k} \\
@@ -293,24 +293,24 @@ R(\alpha) = \begin{pmatrix} \cos\alpha & -\sin\alpha \\
 \sin\alpha & \cos\alpha \end{pmatrix},
 \qquad \omega_k = \theta^{-2k / d_{\text{rot}}},
 \qquad (4)
-$$
+```
 
 where $d_{\text{rot}}$ is the number of channels the frequency ladder spans ($d_h / 2$ here,
 because each of the two axes gets half the pairs). The reason rotation encodes *relative*
 position in one line: rotations are orthogonal and compose by adding angles, so for one pair
 
-$$
+```math
 \big\langle R(\omega p_q)\, q,\; R(\omega p_k)\, k \big\rangle
 = q^{\!\top} R(\omega p_q)^{\!\top} R(\omega p_k)\, k
 = q^{\!\top} R\big(\omega (p_k - p_q)\big)\, k ,
 \qquad (5)
-$$
+```
 
 and the attention score, a sum of such terms over pairs, depends on $p_k - p_q$ only. For a
 grid, Qwen2-VL gives half of the pairs the patch's row index and half its column index, each
 with the usual geometric frequencies:
 
-$$
+```math
 \text{angle}_k(\text{patch at } (r, c)) =
 \begin{cases}
 \omega_k \, r, & 0 \le k < d_h / 4 \\
@@ -318,7 +318,7 @@ $$
 \end{cases}
 \qquad \omega_k = \theta^{-2k / (d_h / 2)} ,
 \qquad (6)
-$$
+```
 
 so the only thing that survives in a score is $(\Delta r, \Delta c)$. Figure 2 draws the pair
 allocation and the two grids the module has to keep apart.
@@ -326,7 +326,7 @@ allocation and the two grids the module has to keep apart.
 ![Figure 2](samples/fig_merge_rope2d.png)
 
 *Figure 2. Left: a 4×6 patch grid in raster order, with the 2×2 cells `merge_groups` gathers
-outlined; the 2-D RoPE position of patch $i$ is $(i \,//\, 6, i \bmod 6)$. Middle: the 2×3
+outlined; the 2-D RoPE position of patch $i$ is $`(i \,//\, 6, i \bmod 6)`$. Middle: the 2×3
 merged grid the LM sees, each token the concatenation of one cell, row-major inside the cell.
 Right: the rotary pairs of a 64-wide head; the first 16 pairs rotate by the row, the last 16
 by the column, each over the same frequency ladder, so by eq. 5 the score is a function of
@@ -383,7 +383,7 @@ features `(B, N, d_v)` and the list of every block's un-normalised output.
 > (c) *Written: window attention at Qwen2.5-VL shapes* (1 point). Qwen2.5-VL's encoder has
 > $d_v = 1280$ and 32 layers; 28 of them attend inside 112-px windows ($8 \times 8 = 64$
 > patches per window) and 4 attend over the full image. Count the FLOPs of the two attention
-> matmuls ($QK^{\!\top}$ and $PV$, each $N \cdot S \cdot d_v$ multiply-adds, 2 FLOPs per
+> matmuls ($`QK^{\!\top}`$ and $PV$, each $N \cdot S \cdot d_v$ multiply-adds, 2 FLOPs per
 > multiply-add; ignore projections) for one layer over the $N = 10{,}764$-patch 1080p frame of
 > §1(b), with $S = N$ (full) and $S = 64$ (windowed), then for the whole encoder (28 windowed +
 > 4 full) against 32 full layers. **Deliverable:** the four numbers and the two ratios, to two
@@ -409,11 +409,11 @@ passes the result through a two-layer MLP into the LM width [1]. With $x_i \in \
 the ViT feature of patch $i$ and $\mathcal{C}_j$ the $m^2$ raster indices of merged cell $j$
 (row-major inside the cell),
 
-$$
+```math
 e_j = W_2 \, \mathrm{SiLU}\!\Big( W_1 \big[\mathrm{RMSNorm}(x_i)\big]_{i \in \mathcal{C}_j} \Big) \in \mathbb{R}^{d},
 \qquad W_1 \in \mathbb{R}^{m^2 d_v \times m^2 d_v}, \; W_2 \in \mathbb{R}^{d \times m^2 d_v} .
 \qquad (7)
-$$
+```
 
 The compression is $m^2 = 4\times$ in tokens, and it is learned, not pooled. Because the LM's
 per-token cost is linear in $n$ and its attention cost quadratic, the merger buys $4\times$ on
@@ -472,11 +472,11 @@ overwritten with the merger's output. The loss covers only the caption and the f
 image prefix is never predicted. With $y_t$ the label at position $t$ ($y_t = -100$, the
 ignore index, over the prefix) and $z_t$ the logits at position $t$,
 
-$$
+```math
 \mathcal{L} = -\frac{1}{|\{t : y_{t+1} \ne -100\}|}
 \sum_{t :\, y_{t+1} \ne -100} \log \mathrm{softmax}(z_t)_{\,y_{t+1}} ,
 \qquad (8)
-$$
+```
 
 the ordinary next-token loss with the shift done in the loss, not in the data.
 
@@ -519,20 +519,20 @@ rotate by the temporal id, 24 by the height id, 24 by the width id. With $c$ the
 counter, a text token at $c$ gets $(c, c, c)$ and advances $c$ by one; an image with merged
 grid $(m_h, m_w)$ gives its $i$-th pad token
 
-$$
+```math
 \begin{aligned}
 (t_i, h_i, w_i) &= \big(c,\; c + \lfloor i / m_w \rfloor,\; c + (i \bmod m_w)\big), \qquad i = 0, \dots, m_h m_w - 1, \\
 \text{then } c &\leftarrow c + \max(m_h, m_w) ,
 \end{aligned}
 \qquad (9)
-$$
+```
 
 i.e. text after the image resumes from the maximum id used so far plus one, so a 64-token
 image advances the position counter by only 8. The rotary table is then assembled from the
 LM's own 1-D table $\mathrm{cos}[\cdot]$ (shape `(max_len, d_h/2)`) by reading each section's
 columns at its own stream's row,
 
-$$
+```math
 \mathrm{cos}^{\text{M}}_{\,j} =
 \begin{cases}
 \mathrm{cos}[t]_{\,j}, & 0 \le j < s_t \\
@@ -540,11 +540,11 @@ $$
 \mathrm{cos}[w]_{\,j}, & s_t + s_h \le j < s_t + s_h + s_w = d_h / 2 ,
 \end{cases}
 \qquad (10)
-$$
+```
 
 and the same for $\sin$. When $t = h = w$ every column comes from the same row, so for text
 tokens M-RoPE *is* ordinary RoPE, exactly: the VLM's text-only forward equals the base LM's.
-This module's default section is $(d_h/8, \,3d_h/16, \,3d_h/16)$ pairs, which at $d_h = 32$ is
+This module's default section is $`(d_h/8, \,3d_h/16, \,3d_h/16)`$ pairs, which at $d_h = 32$ is
 $(4, 6, 6)$ and at Qwen2-VL's $d_h = 128$ is their $(16, 24, 24)$.
 
 ![Figure 3](samples/fig_mrope.png)
@@ -617,11 +617,11 @@ the first three LM layers (one level per layer). With
 $x^{(i)}$ the residual stream after LM block $i$, $M$ the set of image positions, and
 $e^{(k)}$ the output of merger $k$ on ViT block $v_k$'s features,
 
-$$
+```math
 x^{(i)}_{\text{in to block } i+1} \;=\; x^{(i)} + \mathbb{1}[\,\cdot \in M\,] \cdot e^{(k)}
 \qquad \text{for every } k \text{ with } \ell_k = i ,
 \qquad (11)
-$$
+```
 
 so low-level visual detail reaches the LM without having to survive the whole ViT.
 
@@ -731,12 +731,12 @@ stripping punctuation. With $p_k$ the clipped $k$-gram precision over the corpus
 total hypothesis length and $r$ the sum of the reference lengths *closest* to each
 hypothesis,
 
-$$
+```math
 \text{BLEU-}n = \text{BP} \cdot \exp\Big( \frac{1}{n} \sum_{k=1}^{n} \log p_k \Big), \qquad
 \text{BP} = \begin{cases} 1, & c > r \\
 e^{\,1 - r / c}, & c \le r . \end{cases}
 \qquad (12)
-$$
+```
 
 `corpus_bleu(hypotheses, references)` in the reference implements it; the §7 test pins the
 clipping and the closest-reference rule.
@@ -1097,24 +1097,24 @@ is the operational one, and only the cap can be turned at serving time.
 
 <details><summary>Problem (vit_2d_rope) part (b): why rotation is relative</summary>
 
-Two facts about $R(\alpha)$: it is orthogonal, $R(\alpha)^{\!\top} = R(-\alpha)$, and rotations
+Two facts about $R(\alpha)$: it is orthogonal, $`R(\alpha)^{\!\top} = R(-\alpha)`$, and rotations
 compose by adding angles, $R(\alpha) R(\beta) = R(\alpha + \beta)$. For one pair with
 frequency $\omega$,
 
-$$
+```math
 \langle R(\omega p_q) q, R(\omega p_k) k \rangle
 = q^{\!\top} R(\omega p_q)^{\!\top} R(\omega p_k) k
 = q^{\!\top} R(-\omega p_q) R(\omega p_k) k
 = q^{\!\top} R(\omega (p_k - p_q)) k ,
-$$
+```
 
 which is eq. 5. A head's score is the sum over its $d_h / 2$ pairs; under eq. 6 pairs
 $k < d_h / 4$ use $p = r$ and pairs $k \ge d_h / 4$ use $p = c$, so
 
-$$
+```math
 q^{\!\top}_{\text{rot}} k_{\text{rot}} = \sum_{k < d_h/4} q_k^{\!\top} R(\omega_k \Delta r)\, k_k
 \;+\; \sum_{k \ge d_h/4} q_k^{\!\top} R(\omega_{k - d_h/4} \Delta c)\, k_k ,
-$$
+```
 
 a function of $(\Delta r, \Delta c)$ and of the un-rotated $q, k$ only. Shifting every patch
 by the same $(\delta r, \delta c)$ leaves every $\Delta$ unchanged, hence every score, hence the

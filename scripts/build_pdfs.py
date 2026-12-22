@@ -90,6 +90,10 @@ def preprocess(md: str, src_dir: pathlib.Path, tmp: pathlib.Path) -> tuple[str, 
         return f"]({p})"
 
     body = re.sub(r"\]\(([^)\s]+\.(?:gif|png|jpg|jpeg|svg))\)", fix_img, body, flags=re.I)
+    # GitHub-safe math back to pandoc math: ```math fences (GitHub strips the backslash of
+    # \{ \, \; inside bare $$) become $$ blocks, and $`…`$ inline spans become $…$
+    body = re.sub(r"^([ \t]*)```math[ \t]*\n(.*?)\n[ \t]*```[ \t]*$", r"\1$$\n\2\n\1$$", body, flags=re.M | re.S)
+    body = re.sub(r"\$`(.+?)`\$", r"$\1$", body, flags=re.S)
     # GitHub cannot render \tag (Chrome collapses MathML mlabeledtr) so handouts number
     # equations with "\qquad (n)"; the PDF gets a real right-aligned \tag back
     body = re.sub(r"\\qquad \((\d+)\)[ \t]*$", r"\\tag{\1}", body, flags=re.M)

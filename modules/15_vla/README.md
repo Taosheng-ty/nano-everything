@@ -168,7 +168,7 @@ Appendix D, so check yourself only after writing.
 
 **Notation.** $B$ batch, $T$ tokens in the LM sequence, $L$ instruction tokens, $n$ image
 tokens per frame, $K$ actions per chunk, $A = 5$ discrete actions (`stay, up, down, left,
-right`), $d$ the LM width (512), $H = 16$ heads of $d_h = 32$. $x_0 \in \{-1, +1\}^{K \times A}$
+right`), $d$ the LM width (512), $H = 16$ heads of $d_h = 32$. $`x_0 \in \{-1, +1\}^{K \times A}`$
 is a chunk as centred one-hots, $\varepsilon \sim \mathcal N(0, I)$ noise, and the flow time
 $t$ runs from $t = 1$ (pure noise) to $t = 0$ (data), **the convention of the openpi code and of
 `vla/reference.py`**; the π0 paper writes the same path with $\tau = 1 - t$, so its "low $\tau$"
@@ -216,10 +216,10 @@ is a layout the policy has not seen.
 The frame is sized so that the vision side of Module 2 needs no change: with patch size $p$ and
 merge factor $m$, a frame of side $S$ gives
 
-$$
+```math
 n = \left(\frac{S}{p\, m}\right)^2 = \left(\frac{112}{14 \cdot 2}\right)^2 = 16
 \qquad (1)
-$$
+```
 
 image tokens, one per 2×2 block of grid cells. OpenVLA feeds one 224×224 image at patch 14
 with no merge, $n = 256$; π0 feeds two or three such images.
@@ -228,11 +228,11 @@ The expert is BFS (`BlockWorld.shortest_path`, deterministic tie-break), and a t
 one expert step: the frame at step $t$, the instruction, and the next $K$ expert actions,
 padded with `stay` past the goal (the expert parks, as ACT's "hold" does [7]):
 
-$$
+```math
 y_t = \big(a_t, a_{t+1}, \dots, a_{t+K-1}\big), \qquad a_j = \texttt{stay} \;\; \text{for } j \ge d_{\text{BFS}},
 \qquad t = 0, \dots, d_{\text{BFS}} .
 \qquad (2)
-$$
+```
 
 Frames are not stored: a training set of 400k episodes is 240 MB of cell positions, colour
 indices and token ids, and the batch is rendered on the GPU by a tensor renderer that is
@@ -305,20 +305,20 @@ after the three vision tokens, so the embedding table and the LM head grow by si
 + 3 + 6 = 10,009). With a 10k tokenizer we own there is nothing to overwrite; the mechanism,
 *an action is a vocabulary item the LM head scores*, is RT-2's. The sequence is
 
-$$
+```math
 \underbrace{\texttt{<|vision\textunderscore start|>}\; \texttt{<|image\textunderscore pad|>}^{\times n}\; \texttt{<|vision\textunderscore end|>}}_{\text{one block per frame}}
 \;\; w_1 \dots w_L \;\; \texttt{<|action|>} \;\; a_1 \dots a_K ,
 \qquad (3)
-$$
+```
 
 of length $T = (n + 2)\cdot\text{history} + L + 1 + K$, right-padded with `eos` to the longest
 row of the batch, and the loss is the next-token
 cross-entropy on the $K$ action slots only,
 
-$$
+```math
 \mathcal L_{\text{tok}} = -\frac{1}{B K} \sum_{b} \sum_{j=1}^{K} \log p_\theta\!\left(a_j^{(b)} \,\middle|\, \text{image}, w_{1:L}, \texttt{<|action|>}, a_{<j}\right),
 \qquad (4)
-$$
+```
 
 where the logit for $a_1$ is read at the `<|action|>` position and the logit for $a_{j+1}$ at the
 position of $a_j$ (Figure 1, labels row). The backbone is Module 2's VLM, but this class runs
@@ -416,12 +416,12 @@ per decode are $K$ (autoregressive) or 1 (parallel).*
 
 The evaluation protocol is exact because the oracle is. An episode gets a budget of
 
-$$
+```math
 \text{budget} = \max\!\big(4,\; \lceil 2\, d_{\text{BFS}} \rceil\big), \qquad
 \text{success} \iff \text{on the instructed square within the budget}, \qquad
 \text{strict} \iff \text{success and steps} \le d_{\text{BFS}} + 2 ,
 \qquad (5)
-$$
+```
 
 and an episode that ends on the *other* square is a `wrong_goal`.
 
@@ -491,22 +491,22 @@ to the concatenation of the VLM's keys and values for the prefix (image and lang
 and the expert's own keys and values for the action tokens, with a block mask so that the
 prefix never attends to actions (Figure 3). The expert's output is the velocity of a
 flow-matching model [14] over the chunk. With the chunk as centred one-hots
-$x_0 \in \{-1, +1\}^{K \times A}$ and $\varepsilon \sim \mathcal N(0, I)$,
+$`x_0 \in \{-1, +1\}^{K \times A}`$ and $\varepsilon \sim \mathcal N(0, I)$,
 
-$$
+```math
 x_t = t\,\varepsilon + (1 - t)\, x_0, \qquad
 \mathcal L_{\text{flow}} = \mathbb E_{x_0, \varepsilon, t}\, \big\| v_\theta(x_t, t \mid \text{image}, w_{1:L}) - (\varepsilon - x_0) \big\|^2 ,
 \qquad (6)
-$$
+```
 
 so the target velocity is the constant $\varepsilon - x_0$ along the straight path from data
 ($t = 0$) to noise ($t = 1$). The flow time is not uniform: π0 draws
 
-$$
+```math
 t = 0.999\, u^{2/3} + 0.001, \quad u \sim \mathcal U(0, 1), \qquad \text{i.e. } t \sim \text{Beta}(1.5, 1)
 \text{ with density } p(t) = 1.5\sqrt{t} \text{ and mean } 0.6 ,
 \qquad (7)
-$$
+```
 
 more mass at the noise end, where the velocity is hardest to learn. Module 8 built the same
 objective with a small MLP conditioned by concatenation (`modules/08_decision/README.md` §5)
@@ -514,22 +514,22 @@ and with uniform time; this section is the π0 architecture around it. One exper
 the $K$ action tokens $x \in \mathbb R^{K \times d_e}$ and this LM layer's rotated prefix keys and
 values $K_{\text{pre}}, V_{\text{pre}} \in \mathbb R^{T \times d_h}$ per head, is
 
-$$
+```math
 o = \mathrm{softmax}\!\left(\frac{q\, [K_{\text{pre}};\, k]^{\!\top}}{\sqrt{d_h}} + M\right) [V_{\text{pre}};\, v],
 \qquad M_{\cdot, j} = \begin{cases} 0 & j \text{ is a real prefix token or an action token} \\
 -\infty & j \text{ is padding,} \end{cases}
 \qquad (8)
-$$
+```
 
 with $q, k, v$ the expert's own projections of $\mathrm{RMSNorm}(x)$ into the LM's
 $H \times d_h$ attention width, RoPE on $q$ and $k$ at positions that *continue* the text
 counter, no causal mask among the $K$ action tokens, a residual, and a SwiGLU residual.
 Sampling integrates the learned velocity backwards in time with $S$ Euler steps,
 
-$$
+```math
 x^{(0)} \sim \mathcal N(0, I), \qquad x^{(i+1)} = x^{(i)} - \frac{1}{S}\, v_\theta\!\left(x^{(i)}, t_i\right), \quad t_i = 1 - \frac{i}{S}, \qquad S = 10 ,
 \qquad (9)
-$$
+```
 
 and the chunk is the argmax of $x^{(S)}$ along the action axis at execution. One detail: the
 prefix the expert attends to ends with the `<|action|>` token, where π0's ends with the
@@ -994,7 +994,7 @@ tokens, 48× ours.
 **(ii)** Rows per scene: $2{,}769{,}058 / 400{,}000 = 6.92$; since a scene contributes
 $d_{\text{BFS}} + 1$ rows, the mean BFS length is $5.92 \approx 5.9$. Rows drawn:
 $20{,}000 \cdot 256 = 5{,}120{,}000 = 5.1 \times 10^6$. Mean draws per row:
-$5{,}120{,}000 / 2{,}769{,}058 = 1.85 \approx 1.8$. Never drawn: $e^{-1.85} = 0.157 \approx 16\%$,
+$5{,}120{,}000 / 2{,}769{,}058 = 1.85 \approx 1.8$. Never drawn: $`e^{-1.85} = 0.157 \approx 16\%`$,
 about 440,000 rows. (The first draft of this handout said "no row is seen twice"; the
 arithmetic says a typical row is seen twice and one in six never.)
 
@@ -1092,7 +1092,7 @@ it is why the straight path makes few-step sampling work.)
 
 **(iv)** Beta(1.5, 1) has density $p(t) = \frac{\Gamma(2.5)}{\Gamma(1.5)\Gamma(1)} t^{0.5} = 1.5\sqrt{t}$
 on the unit interval. CDF: $F(t) = t^{1.5}$. Inverse: $t = u^{1/1.5} = u^{2/3}$, then
-$0.999\,t + 0.001$ keeps it in $0.001 \le t < 1$ (eq. 7). Mean: $\alpha / (\alpha + \beta) = 1.5 / 2.5
+$`0.999\,t + 0.001`$ keeps it in $0.001 \le t < 1$ (eq. 7). Mean: $\alpha / (\alpha + \beta) = 1.5 / 2.5
 = 0.6$. $P(t > 0.5) = 1 - 0.5^{1.5} = 1 - 0.354 = 0.65$ (the test asserts more than 0.6).
 
 </details>
@@ -1107,7 +1107,7 @@ $0.18$ ms).
 - (ii) One expert step over 50 tokens: $2 \cdot 3 \times 10^8 \cdot 50 = 3.0 \times 10^{10}$ FLOPs,
   $0.03$ ms of compute, but $0.18$ ms of weight reads: bandwidth-bound. Ten steps:
   $3.0 \times 10^{11}$ FLOPs, $1.8$ ms.
-- (iii) Per chunk: $5.1 \times 10^{12}$ FLOPs and about $6.6$ ms, which is $0.66\%$ of the 1.0 s of
+- (iii) Per chunk: $5.1 \times 10^{12}$ FLOPs and about $6.6$ ms, which is $`0.66\%`$ of the 1.0 s of
   motion the 50-step chunk covers at 50 Hz ($1.0 \times 10^{11}$ FLOPs per action). At `execute 1`
   the loop could re-plan at up to $1 / 6.6$ ms $\approx 150$ Hz, three times the control rate;
   π0 executes 25 actions open loop (0.5 s) for smoothness and robot-side latency, not because

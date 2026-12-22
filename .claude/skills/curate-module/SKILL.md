@@ -74,7 +74,7 @@ Do the steps in this order; each later step depends on the earlier one being fin
    test, README, handout.pdf, samples/results), the `<TRACK>_IMPL` lines, **Workflow**,
    **Notation** (every symbol used in the equations), any accounting table used throughout.
 8. `## §k Section title` for each section, containing in order: **Background** (prose with
-   `$$ … \qquad (n) $$` display equations numbered continuously (never `\tag`: GitHub collapses it) through the handout and `[n]`
+   ```` ```math ```` fenced display equations ending in `\qquad (n)`, numbered continuously (never `$$`: Markdown strips `\{ \, \;` inside it; never `\tag`: GitHub collapses it) through the handout and `[n]`
    citations), a figure where shapes or data flow are involved, **Spec** (signatures,
    parameter meanings, shapes, matching the stub docstrings), the **Problem box**, **Notice**.
 9. The Problem box shape:
@@ -142,10 +142,11 @@ Do the steps in this order; each later step depends on the earlier one being fin
 | An Appendix A verdict other than SAME / SIMPLIFIED / OMITTED (`DIVERGENT`) | Use SIMPLIFIED or OMITTED and state the divergence in words in the cell; the gate fails on the word DIVERGENT |
 | `π0` / `π` in prose | Leave it; `build_pdfs.py` moves prose Greek into math mode because DejaVu Serif's π prints like Cyrillic п |
 | A `\|` inside a code span in a table cell | Keep it (GitHub needs it); `build_pdfs.py` drops the escape for pandoc, which splits cells correctly on a bare `|` in backticks |
-| A wrapped inline-math line that starts with `- \cos …` | Markdown makes it a list item; reflow so no line starts with `- \cmd` (the gate fails on it outside `$$` blocks) |
+| A wrapped inline-math line that starts with `- \cos …` | Markdown makes it a list item; reflow so no line starts with `- \cmd` (the gate fails on it outside ```` ```math ```` fences) |
 | A null glyph (�) in the PDF: `π0.5`, `\setminus`, `≪`, `≫` | `build_pdfs.py` handles these four; the gate fails on any U+0000 in handout.pdf and names the page — find the symbol there and add a rule to `build_pdfs.py`, not a workaround in the handout |
 | A Try-it episode from a sampler (flow, CEM, diffusion) quoted without a device | CPU and CUDA generator streams differ even with the same seed; argmax policies match, samplers do not — name the device, or paste both |
-| `\tag{n}`, `\operatorname{}`, `\text{a\_b}` / `\texttt{a\_b}`, or a mid-line `\\ ` inside `$$` | GitHub's renderer collapses `\tag` equations into a column, blocks `\operatorname` ("The following macros are not allowed"), errors on `\_` in text macros and eats a mid-line row break; write `\qquad (n)`, `\mathrm{}`, `\textunderscore ` / `\mathtt{}`, and end the line after `\\` (verified in headless Chromium on a GitHub gist; the gate fails on all four) |
+| A bare `$$` block, or `\{ \, \; \! \# \| \_` inside bare `$…$` | GitHub's Markdown strips the backslash before math runs (`\,` renders as a comma, `\{` disappears, `\#` errors); display math is a ```` ```math ```` fence and such an inline span is ``$`…`$`` (verified in headless Chromium; the gate fails on both) |
+| `\tag{n}`, `\operatorname{}`, `\text{a\_b}` / `\texttt{a\_b}`, `\phantom`, or a mid-line `\\ ` inside a math fence | GitHub's renderer collapses `\tag` equations into a column, blocks `\operatorname` and `\phantom` ("The following macros are not allowed"; use `\hspace{1.6em}` for alignment padding), errors on `\_` in text macros and eats a mid-line row break; write `\qquad (n)`, `\mathrm{}`, `\textunderscore ` / `\mathtt{}`, and end the line after `\\` (verified in headless Chromium on a GitHub gist; the gate fails on all four) |
 | A real-system fact remembered from a paper ("Table 1", "Algorithm 4", "max_ep_len 4096", "ViT ≈ 600M") | Reviewers found one wrong pointer or constant per module; open the paper section / repo file with WebFetch and quote the number it actually gives |
 
 ## Parallel curation (several modules at once)

@@ -189,17 +189,17 @@ $\gamma$ tokens $d_1 \dots d_\gamma$ with distributions $q_1 \dots q_\gamma$, th
 its own distributions $p_1 \dots p_{\gamma+1}$ at all $\gamma + 1$ positions in one forward, and
 the drafts are accepted left to right with probability
 
-$$
+```math
 \Pr[\text{accept } d_j] = \min\!\left(1, \frac{p_j(d_j)}{q_j(d_j)}\right),
 \qquad (1)
-$$
+```
 
 stopping at the first rejection, where the replacement token is drawn from the *residual*
 
-$$
+```math
 p'_j(x) = \frac{\max\big(0,\; p_j(x) - q_j(x)\big)}{\sum_{x'} \max\big(0,\; p_j(x') - q_j(x')\big)} .
 \qquad (2)
-$$
+```
 
 If all $\gamma$ drafts are accepted, one *bonus* token is sampled from $p_{\gamma+1}$, which the
 verification forward already produced. The output sequence is distributed exactly as
@@ -212,21 +212,21 @@ this module is tested against.
 If every draft token is accepted independently with probability $\alpha$, the number of tokens
 committed per step is $1 + \text{Geometric}$ truncated at $\gamma + 1$, with expectation [1, eq. 1]
 
-$$
+```math
 \mathbb{E}[\tau] = \frac{1 - \alpha^{\gamma + 1}}{1 - \alpha},
 \qquad \lim_{\gamma \to \infty} \mathbb{E}[\tau] = \frac{1}{1 - \alpha} .
 \qquad (3)
-$$
+```
 
 Figure 2 draws it: more drafts saturate quickly, and only a better drafter (higher $\alpha$)
 moves the ceiling. The speed follows from $\tau$ and the two costs per step,
 
-$$
+```math
 \text{speedup} = \frac{\tau \, T_\text{target}}{T_\text{draft} + T_\text{verify}},
 \qquad
 \text{latency per token} \;=\; \frac{T_\text{draft} + T_\text{verify}}{\tau},
 \qquad (4)
-$$
+```
 
 with $T_\text{verify} \approx T_\text{target}$ in the memory-bound regime. Everything in §2–§4 is
 about raising $\tau$ while keeping $T_\text{draft}$ small; eq. 4 is how §5 scores them.
@@ -318,20 +318,20 @@ target's last hidden state $\bar h_t$ already encodes a distribution over $x_{t+
 LM head; a small extra head on the same vector can guess $x_{t+2}$, another $x_{t+3}$, and so
 on. Head $k$ ($k = 1 \dots K$) is a residual block followed by its own LM head,
 
-$$
+```math
 p^{(k)}(x_{t+1+k} \mid x_{\le t}) = \mathrm{softmax}\!\Big( W^{(k)} \big( \bar h_t + \mathrm{SiLU}(W'^{(k)} \bar h_t + b^{(k)}) \big) \Big),
 \qquad (5)
-$$
+```
 
 with $W'^{(k)}$ zero-initialised and $W^{(k)}$ initialised from the target's LM head, so that a
 fresh head starts out predicting the *next* token (a strong prior for the token after). The
 heads train with the target frozen (Medusa-1) under a cross-entropy that decays with the
 offset, because far-ahead heads are harder and less often reached,
 
-$$
+```math
 \mathcal{L}_\text{Medusa} = \frac{\sum_{k=1}^{K} \lambda_k \, \mathrm{CE}\big(p^{(k)}_t,\, x_{t+1+k}\big)}{\sum_k \lambda_k}, \qquad \lambda_k = 0.8^{\,k} .
 \qquad (6)
-$$
+```
 
 At inference all $K$ heads read the same vector in parallel, so drafting costs four matmuls
 rather than a forward, and the $K$ argmaxes form the draft $d_1 \dots d_K$ (Medusa builds a
@@ -388,12 +388,12 @@ that only sees $f_t$ is guessing against the randomness of the next token as wel
 feature. The fix is to give the drafter both the previous feature *and* the token that was
 actually chosen, and to let it run autoregressively in feature space:
 
-$$
+```math
 \hat f_t = \mathrm{Layer}\!\Big( W_\text{fc}\, \big[\, f_{t-1} \,;\, e(x_t) \,\big] \Big),
 \qquad
 p(x_{t+1} \mid \cdot) = \mathrm{softmax}\!\big( W_\text{head}\, \text{ln\textunderscore final}(\hat f_t) \big),
 \qquad (7)
-$$
+```
 
 where $e$ is the target's embedding, $W_\text{fc} \in \mathbb{R}^{D \times 2D}$ the *input fusion*,
 `Layer` one causal Transformer block with its own KV cache over the committed positions, and
@@ -403,10 +403,10 @@ $\hat f_t$ stands in for the (unknown) target feature of the drafted token: $\ha
 pairs every position of a target-generated sequence with the target's true feature and next
 token,
 
-$$
+```math
 \mathcal{L}_\text{EAGLE} = \mathrm{SmoothL1}\big(\hat f_t, f_t\big) \;+\; 0.1 \cdot \mathrm{CE}\big(p(x_{t+1} \mid \cdot),\, x_{t+1}\big),
 \qquad (8)
-$$
+```
 
 the regression term keeping $\hat f$ on the target's feature manifold so that it can be fed
 back, the classification term making the head's output useful [4, §3.2]. One detail is
@@ -472,9 +472,9 @@ causal context. DFlash [6] observes that a *drafter* is the ideal customer for t
 machine: the context is fixed, the block is short, and a single denoising step is enough,
 because the target will check every token anyway. The drafter's input is a block of $B$ tokens,
 
-$$
+```math
 \big[\, x_{S-1},\; M,\; M,\; \dots,\; M \,\big] \quad (B - 1 \text{ masks at positions } S, \dots, S + B - 2),
-$$
+```
 
 whose first token, the *anchor*, is the last committed token (the bonus or correction of the
 previous verification) and whose $B - 1$ masks are filled in one bidirectional forward: mask $k$
@@ -486,15 +486,15 @@ The context enters in two steps. The target's hidden states of several layers (h
 2, 3 of the 4-layer target; the paper takes five layers "uniformly selected between the second
 layer and the third-to-last", so $W_c$ is $D \times 5D$ there) are concatenated and fused,
 
-$$
+```math
 H_t = \mathrm{RMSNorm}\!\big( W_c \,[\, h^{(1)}_t \,;\, h^{(2)}_t \,;\, h^{(3)}_t \,]\big), \qquad W_c \in \mathbb{R}^{D \times 3D},
 \qquad (9)
-$$
+```
 
 for every committed position $t \le S - 2$. Then, at every draft layer $l$, the fused features
 become extra *keys and values*, not inputs: with $H_d^{(l)}$ the block's hidden states,
 
-$$
+```math
 \mathrm{Attn}^{(l)} = \mathrm{softmax}\!\left( \frac{ Q_d \,[\, K_t \,;\, K_d \,]^{\!\top} }{\sqrt{d_h}} \right) [\, V_t \,;\, V_d \,],
 \qquad
 \begin{aligned}
@@ -502,7 +502,7 @@ Q_d &= W_Q^{(l)} H_d^{(l)}, & K_d &= W_K^{(l)} H_d^{(l)}, & V_d &= W_V^{(l)} H_d
 & & K_t &= W_K^{(l)} H_t, & V_t &= W_V^{(l)} H_t,
 \end{aligned}
 \qquad (10)
-$$
+```
 
 with no mask at all: every block token sees every context position and every other block
 token. This is *KV injection*, and Figure 1(b) draws it. Compare eq. 7: EAGLE fuses the feature
@@ -528,12 +528,12 @@ boolean mask (`dflash_training_mask`; the paper's FlexAttention mask is the spar
 the same pattern). The loss is cross-entropy on the mask positions with weights that decay
 along the block,
 
-$$
+```math
 \mathcal{L}_\text{DFlash} = \frac{\sum_{k=1}^{B-1} w_k \, \mathrm{CE}\big(p_\theta(x_{a+k} \mid x_a, H_{<a}),\, x_{a+k}\big)}{\sum_{k} w_k},
 \qquad
 w_k = \exp\!\Big(-\frac{k - 1}{\gamma_w}\Big),
 \qquad (11)
-$$
+```
 
 with $\gamma_w = 7$ for block 16, $5$ for block 10 and $4$ for block 8 [6]: because acceptance is a prefix,
 position 1 is verified in every step while position 15 only matters when the previous fourteen
@@ -563,7 +563,7 @@ context projection (or the cached `ctx_kv`), and applies the frozen head; `propo
 injected cache with the newly committed positions (`_extend_context`, given), builds
 $[x_{S-1}, M^{B-1}]$ at positions $S-1 \dots S+B-2$ and returns the $B - 1$ mask predictions.
 `dflash_loss(logits (B_, n, B, V), labels, weights)` is eq. 11. `ctx_source="tokens"` is the
-ablation drafter: identical, but $H_t = \mathrm{RMSNorm}(W_c\, e(x_t))$ from the context
+ablation drafter: identical, but $`H_t = \mathrm{RMSNorm}(W_c\, e(x_t))`$ from the context
 *tokens* instead of the target's hidden states.
 
 > **Problem (dflash): A block-diffusion drafter with KV injection (6 + 4 points)**
@@ -890,21 +890,21 @@ by matching Appendix D within rounding (or a correct alternative derivation).
 
 <details><summary>Problem (specsample) part (c): why the rule is exact</summary>
 
-Let $\beta = \sum_x q(x) \min\!\big(1, p(x)/q(x)\big) = \sum_x \min\big(p(x), q(x)\big)$ be the
+Let $`\beta = \sum_x q(x) \min\!\big(1, p(x)/q(x)\big) = \sum_x \min\big(p(x), q(x)\big)`$ be the
 probability of accepting. The output is $x$ either because $x$ was drafted and accepted, or
 because some draft was rejected and $x$ was drawn from the residual $p'$:
 
-$$
+```math
 \Pr[\text{out} = x] = q(x) \min\!\Big(1, \tfrac{p(x)}{q(x)}\Big) + (1 - \beta)\, p'(x)
 = \min\big(p(x), q(x)\big) + (1 - \beta)\, \frac{\max\big(0, p(x) - q(x)\big)}{\sum_{x'} \max\big(0, p(x') - q(x')\big)} .
-$$
+```
 
 Since $\sum_x p(x) = \sum_x q(x) = 1$, we have $\sum_{x'} \max(0, p - q) = \sum_{x'} (p - \min(p, q))
 = 1 - \beta$, so the fraction's denominator cancels $(1 - \beta)$ and
 
-$$
+```math
 \Pr[\text{out} = x] = \min\big(p(x), q(x)\big) + \max\big(0, p(x) - q(x)\big) = p(x) .
-$$
+```
 
 The identity $\min(p, q) + \max(0, p - q) = p$ holds pointwise in both cases $p \le q$ and $p > q$.
 Later positions are conditioned on the accepted prefix, whose distribution is $p$ by the same
@@ -926,11 +926,11 @@ which is why block 16 is the paper's sweet spot and block 32 is not.
 <details><summary>Problem (medusa) part (b): what Medusa costs at Vicuna-7B shapes</summary>
 
 One head: residual block $D^2 + D = 16.78\text{M} + 4{,}096$, LM head $D V = 4096 \cdot 32{,}000
-= 131.1$M; total $147.9$M. Five heads: $739$M parameters, $739 / 6{,}700 = 11\%$ of the target
+= 131.1$M; total $147.9$M. Five heads: $739$M parameters, $`739 / 6{,}700 = 11\%`$ of the target
 (Medusa reports its heads at roughly this size, which is why they are trained with the target
 frozen and served in bf16 alongside it). Per decode step the heads add $5 \times 147.9\text{M} =
 0.74 \times 10^9$ MACs against the target's $6.7 \times 10^9$, again 11%: in the memory-bound
-regime that is 11% more bytes to read per step, i.e. $T_\text{draft} \approx 0.11\, T_\text{target}$,
+regime that is 11% more bytes to read per step, i.e. $`T_\text{draft} \approx 0.11\, T_\text{target}`$,
 the cheapest drafting step of the four methods, paid for by the lowest $\tau$.
 
 </details>
@@ -939,7 +939,7 @@ the cheapest drafting step of the four methods, paid for by the lowest $\tau$.
 
 One layer: attention $4D^2 = 67.1$M, MLP $3 D d_\text{ff} = 3 \cdot 4096 \cdot 11{,}008 = 135.3$M,
 total $202.4$M. Fusion $2D \cdot D = 33.6$M. LM head $D V = 131.1$M. Drafting one token costs
-$202.4 + 33.6 + 131.1 = 367$M MACs, $367 / 6{,}700 = 5.5\%$ of a target step. Five drafts are
+$202.4 + 33.6 + 131.1 = 367$M MACs, $`367 / 6{,}700 = 5.5\%`$ of a target step. Five drafts are
 therefore 27% of a target step in arithmetic (and in weight bytes), but at batch 1 they are five
 *sequential* forwards, each a chain of kernel launches with tiny matmuls that cannot saturate
 the GPU, so the drafter's wall-clock share is set by launch latency and small-matmul

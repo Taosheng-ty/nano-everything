@@ -97,14 +97,26 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     nums = [int(x) for x in re.findall(r"\\qquad \((\d+)\)[ \t]*$", md, flags=re.M)]
     r.check(len(nums) >= 6, f"≥ 6 numbered equations '\\qquad (n)' (found {len(nums)})")
     r.check(nums == list(range(1, len(nums) + 1)), "equation numbers are 1..n in order")
-    # GitHub's math renderer: \operatorname is blocked, \tag collapses the equation (MathML
-    # mlabeledtr in Chrome), \_ inside \text/\texttt errors, a mid-line "\\ " row break is eaten
-    prose = re.sub(r"```.*?```", "", md, flags=re.S)
+    # GitHub's math renderer: \operatorname / \phantom are blocked, \tag collapses the equation
+    # (MathML mlabeledtr in Chrome), \_ inside \text/\texttt errors, a mid-line "\\ " row break
+    # is eaten. Worse, Markdown strips the backslash of \{ \, \; \! \# \| inside bare $$…$$ and
+    # $…$ (\, becomes a comma), so display math is a ```math fence and an inline span that
+    # contains a backslash-escaped punctuation character uses the $`…`$ form.
+    prose = re.sub(r"```(?!math).*?```", "", md, flags=re.S)          # keep ```math fences, drop code
     r.check("\\operatorname" not in prose, "no \\operatorname (GitHub: 'macros are not allowed'); use \\mathrm")
+    r.check("\\phantom" not in prose and "\\hphantom" not in prose, "no \\phantom/\\hphantom (GitHub blocks them); use \\hspace{1.6em}")
     r.check("\\tag{" not in prose, "no \\tag{n} (GitHub collapses the equation); number with '\\qquad (n)'")
     r.check(not re.search(r"\\(?:text|texttt)\{[^}]*\\_", prose), "no \\_ inside \\text/\\texttt (GitHub errors); use \\textunderscore or \\mathtt")
-    mid = [ln for b in re.findall(r"\$\$(.*?)\$\$", prose, re.S) for ln in b.split("\n") if "\\\\" in ln and not ln.rstrip().endswith("\\\\")]
-    r.check(not mid, "row breaks '\\\\' end their line inside $$ blocks (GitHub eats a mid-line one)" + (f" ({len(mid)} lines)" if mid else ""))
+    bare_dd = [i + 1 for i, ln in enumerate(lines) if ln.strip() == "$$"]
+    r.check(not bare_dd, "display math is a ```math fence, not $$ (GitHub strips \\{ \\, \\; inside $$)" + (f" (lines {bare_dd})" if bare_dd else ""))
+    fences = re.findall(r"```math\n(.*?)\n[ \t]*```", prose, re.S)
+    mid = [ln for b in fences for ln in b.split("\n") if "\\\\" in ln and not ln.rstrip().endswith("\\\\")]
+    r.check(not mid, "row breaks '\\\\' end their line inside math fences (GitHub eats a mid-line one)" + (f" ({len(mid)} lines)" if mid else ""))
+    inline_src = re.sub(r"```math.*?```", "", prose, flags=re.S)
+    inline_src = re.sub(r"`[^`\n]*`", "", inline_src)                  # code spans and $`…`$ math
+    esc = [t for t in re.findall(r"(?<![$`\\])\$(?!`)([^$\n]*(?:\n[^$\n]*)?)\$", inline_src)
+           if re.search(r"\\[!-/:-@\[\]^_`{|}~]", t.replace("\\\\", ""))]
+    r.check(not esc, "inline math with \\{ \\, \\; \\! \\# \\| \\_ uses the $`…`$ form (bare $…$ loses the backslash on GitHub)" + (f" ({len(esc)}: {esc[0][:40]!r})" if esc else ""))
     figs = re.findall(r"^\*Figure (\d+)\.", md, flags=re.M)
     r.check(len(figs) >= 1, f"≥ 1 captioned figure (found {len(figs)})")
     imgs = re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", md) + re.findall(r'<img[^>]*src="([^"]+)"', md)
@@ -118,9 +130,9 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(not bad_title, "Problem titles are 'Problem (name): Title (N points)' or '(N + M points)'" + (f" ({bad_title})" if bad_title else ""))
     roman = [i + 1 for i, ln in enumerate(lines) if re.match(r">\s*\((?:i{1,3}|iv|v|vi{0,3})\)", ln)]
     r.check(not roman, "no blockquote line starts with a roman numeral (pandoc makes it a list item)" + (f" (lines {roman})" if roman else ""))
-    wrapped, in_math = [], False                   # skip $$ display blocks: "+ \\tfrac" is fine there
+    wrapped, in_math = [], False                   # skip ```math fences: "+ \\tfrac" is fine there
     for i, ln in enumerate(lines):
-        if ln.strip() == "$$":
+        if ln.strip() == "```math" or (in_math and ln.strip() == "```"):
             in_math = not in_math
         elif not in_math and re.match(r"\s*[-*+]\s+\\[A-Za-z]", ln):
             wrapped.append(i + 1)

@@ -173,37 +173,37 @@ takes a softmax over the two selected logits, which is the same thing as renorma
 softmax-over-all probabilities to sum to 1; Switch keeps the raw probability so the gate still
 carries the router's confidence. The router is one bias-free linear map,
 
-$$
+```math
 \ell_t = W x_t \in \mathbb{R}^{E}, \qquad p_{t} = \mathrm{softmax}(\ell_t),
 \qquad (1)
-$$
+```
 
 and selection and gating are
 
-$$
+```math
 S_t = \mathrm{top\text{-}k}_e\big(\ell_{t,e} + b_e\big), \qquad
 w_{t,e} = \frac{p_{t,e}}{\sum_{e' \in S_t} p_{t,e'}} \;\; (\text{renormalised}) \quad\text{or}\quad w_{t,e} = p_{t,e} \;\; (\text{raw}),
 \qquad (2)
-$$
+```
 
 where $b = 0$ until §4. The layer output is the gated sum of the selected experts plus, in
 the DeepSeek design of §4, the ungated sum of $n_s$ shared experts:
 
-$$
+```math
 y_t = \sum_{e \in S_t} w_{t,e}\, F_e(x_t) \;+\; \sum_{s = 1}^{n_s} F^{\text{sh}}_s(x_t),
 \qquad F_e(x) = W_{2,e}\big(\mathrm{silu}(W_{1,e} x) \odot W_{3,e} x\big).
 \qquad (3)
-$$
+```
 
 Only $k$ of the $E$ experts touch a given token, which is where the parameter and FLOP
 accounting of the Setup table comes from:
 
-$$
+```math
 N_\text{total} = E \cdot 3 d d_e + n_s \cdot 3 d d_s + E d, \qquad
 N_\text{active} = k \cdot 3 d d_e + n_s \cdot 3 d d_s + E d, \qquad
 \text{FLOPs/token} \approx 2 N_\text{active}.
 \qquad (4)
-$$
+```
 
 DeepSeek-V3 [8] replaces the softmax with an independent sigmoid per expert (§4); this
 module keeps the softmax throughout. The experts themselves are plain FFNs, here the repo's
@@ -279,11 +279,11 @@ a *grouped GEMM* (one kernel, $E$ problems of different sizes), permute back. Th
 version of that is a stable sort of the $T k$ assignments by expert id, as in Figure 1. The
 expected size of expert $e$'s problem is the batch's only free variable,
 
-$$
+```math
 \mathbb{E}[n_e] = \frac{T k}{E} \quad \text{under balance}, \qquad
 \text{so one decode step of } B \text{ sequences gives each expert } \frac{B k}{E} \text{ rows},
 \qquad (5)
-$$
+```
 
 which is the quantity that decides whether an expert's matmul is compute-bound or a weight
 read (see the written part and the Notice).
@@ -301,7 +301,7 @@ the capacity factor of §3.
 > ```bash
 > MOE_IMPL=skeleton python -m pytest modules/09_moe/test_moe.py -k "sorted_dispatch or batched_input"
 > ```
-> `test_sorted_dispatch_equals_naive` is parametrised over $k \in \{1, 2, 3, 4\}$ with and
+> `test_sorted_dispatch_equals_naive` is parametrised over $`k \in \{1, 2, 3, 4\}`$ with and
 > without a shared expert and compares outputs to 1e-5 and `tokens_per_expert` exactly;
 > `test_sorted_dispatch_gradients_match_naive` compares every parameter gradient to 1e-4 and
 > requires the router to receive one.
@@ -335,41 +335,41 @@ active parameter.
 tokens, get better, and the rest atrophy (§1's Notice says why nothing pulls them back).
 GShard and Switch [3, 2] impose an *expert capacity*: at most
 
-$$
+```math
 C = \Big\lceil c_f \cdot \frac{T k}{E} \Big\rceil
 \qquad (6)
-$$
+```
 
 assignments per expert per batch, the rest dropped (the token keeps only its residual path
 and, in §4, its shared experts). This gives fixed-shape tensors for TPUs and bounds the worst
 case; MegaBlocks' "dropless" MoE [11] removed the need on GPUs, and this module is dropless
 by default. Switch adds an auxiliary loss on the load,
 
-$$
+```math
 \mathcal{L}_\text{aux} = E \sum_{e = 1}^{E} f_e\, P_e, \qquad
 f_e = \frac{1}{T k} \sum_t \sum_{j = 1}^{k} [\,S_{t,j} = e\,], \qquad
 P_e = \frac{1}{T} \sum_t p_{t,e},
 \qquad (7)
-$$
+```
 
 where $f_e$ is the hard fraction of assignments and $P_e$ the mean router probability. It is
 minimised at 1 when both are uniform and its gradient (through $P_e$ only) pushes probability
 off busy experts: differentiating through the softmax,
 
-$$
+```math
 \frac{\partial \mathcal{L}_\text{aux}}{\partial \ell_{t,e}}
 = \frac{E}{T}\, p_{t,e} \Big( f_e - \sum_{e'} f_{e'}\, p_{t,e'} \Big),
 \qquad (8)
-$$
+```
 
 so an expert whose load $f_e$ is above the token's own load-weighted average has its logit
 pushed down, and an underloaded one pushed up, in proportion to how much probability the
 token already gives it. ST-MoE [4] adds a *z-loss*,
 
-$$
+```math
 \mathcal{L}_z = \frac{1}{T} \sum_t \Big( \log \sum_e e^{\ell_{t,e}} \Big)^2,
 \qquad (9)
-$$
+```
 
 to keep the logits small for numerical stability in low precision (off by default here).
 
@@ -447,10 +447,10 @@ none. DeepSeek-V3 then replaced the Switch loss with *auxiliary-loss-free balanc
 per-expert bias added to the routing scores *for selection only* (the $b_e$ of eq. 2),
 nudged after every step,
 
-$$
+```math
 b_e \leftarrow b_e - \gamma\, \mathrm{sign}\big(n_e - \bar{n}\big), \qquad \bar{n} = \frac{1}{E} \sum_{e'} n_{e'},
 \qquad (10)
-$$
+```
 
 with $\gamma = 0.001$ for the first 14.3T tokens of V3's pretraining and 0 for the last 500B
 [8]. Almost no gradient and almost no coefficient: V3 keeps a *sequence-wise* balance loss
@@ -522,10 +522,10 @@ expert a copy of its FFN, add a fresh router, keep training. At step 0 the MoE c
 *exactly* the dense function, because every expert agrees and the renormalised gates sum
 to 1:
 
-$$
+```math
 y_t = \sum_{e \in S_t} w_{t,e}\, F(x_t) = F(x_t) \sum_{e \in S_t} w_{t,e} = F(x_t),
 \qquad (11)
-$$
+```
 
 so you start from the dense loss and the experts diverge from there. The Sparse Upcycling
 paper did this for T5 and ViT; Qwen1.5-MoE-A2.7B was upcycled from Qwen-1.8B by partitioning
@@ -585,10 +585,10 @@ DeepEP [15] all run this pattern; DeepSeek-V3 spends a large share of its engine
 overlapping these all-to-alls with compute. The bytes a token moves per MoE layer are set by
 its fan-out and the activation widths,
 
-$$
+```math
 \text{bytes/token/layer} = k\, d\, (\beta_\text{dispatch} + \beta_\text{combine}),
 \qquad (12)
-$$
+```
 
 where $\beta$ is the bytes per element of the activation sent each way (V3 dispatches in FP8,
 $\beta = 1$, and combines in BF16, $\beta = 2$ [8]). Node-limited routing caps the number of
@@ -989,12 +989,12 @@ iff all $P_e$ are equal, i.e. $P_e = 1/E$. (ii) Treat $f$ as constant. With
 $p_{t,e} = e^{\ell_{t,e}} / \sum_{e'} e^{\ell_{t,e'}}$, $\partial p_{t,e'} / \partial \ell_{t,e} =
 p_{t,e'} (\delta_{e e'} - p_{t,e})$, so
 
-$$
+```math
 \frac{\partial \mathcal{L}_\text{aux}}{\partial \ell_{t,e}}
 = E \sum_{e'} f_{e'} \frac{1}{T} \frac{\partial p_{t,e'}}{\partial \ell_{t,e}}
 = \frac{E}{T} \sum_{e'} f_{e'}\, p_{t,e'} (\delta_{e e'} - p_{t,e})
 = \frac{E}{T}\, p_{t,e} \Big( f_e - \sum_{e'} f_{e'} p_{t,e'} \Big),
-$$
+```
 
 which is eq. 8. For an expert with $f_e$ above the token's load-weighted average
 $\sum_{e'} f_{e'} p_{t,e'}$ the gradient is positive, so a gradient step lowers its logit; an
@@ -1029,17 +1029,17 @@ $S_t(b) = \mathrm{top\text{-}k}_e(\ell_{t,e} + b_e)$ and
 $w_{t,e} = p_{t,e} / \sum_{e' \in S_t(b)} p_{t,e'}$, $p_t = \mathrm{softmax}(W x_t)$. The
 bias enters only through the index set $S_t(b)$: the gate weights are built from the
 bias-free $p_t$, and the experts see only $x_t$. For any $\theta$ (including $W$),
-$\partial \mathcal{L}_\text{LM} / \partial \theta = \sum_t (\partial \mathcal{L}_\text{LM} /
-\partial y_t)\, \partial y_t / \partial \theta$, and $\partial y_t / \partial \theta$ at fixed
-$S_t$ is $\sum_{e \in S_t} \big( \partial w_{t,e} / \partial \theta \cdot F_e(x_t) + w_{t,e}\,
-\partial F_e(x_t) / \partial \theta \big)$, an expression in which $b$ does not appear. So the
+$`\partial \mathcal{L}_\text{LM} / \partial \theta = \sum_t (\partial \mathcal{L}_\text{LM} /
+\partial y_t)\, \partial y_t / \partial \theta`$, and $\partial y_t / \partial \theta$ at fixed
+$S_t$ is $`\sum_{e \in S_t} \big( \partial w_{t,e} / \partial \theta \cdot F_e(x_t) + w_{t,e}\,
+\partial F_e(x_t) / \partial \theta \big)`$, an expression in which $b$ does not appear. So the
 gradient equals that of a $b = 0$ layer whose top-$k$ happened to return the same $S_t$. The
 only dependence on $b$ is through $S_t(b)$, a piecewise-constant function of $b$ that changes
 only on the measure-zero set where two scores $\ell_{t,e} + b_e$ tie, so
 $\partial S_t / \partial b = 0$ almost everywhere, which is also why the controller must move
 $b$ by a finite $\gamma$ step rather than by a gradient. The Switch loss instead adds
-$\alpha\, \partial \mathcal{L}_\text{aux} / \partial \theta = \alpha \sum_{t,e} \frac{E}{T} p_{t,e}
-\big( f_e - \sum_{e'} f_{e'} p_{t,e'} \big)\, \partial \ell_{t,e} / \partial \theta$ (eq. 8), a
+$`\alpha\, \partial \mathcal{L}_\text{aux} / \partial \theta = \alpha \sum_{t,e} \frac{E}{T} p_{t,e}
+\big( f_e - \sum_{e'} f_{e'} p_{t,e'} \big)\, \partial \ell_{t,e} / \partial \theta`$ (eq. 8), a
 term that competes with the LM gradient on $W$ at every step.
 
 </details>

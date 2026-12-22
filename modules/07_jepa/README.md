@@ -156,12 +156,12 @@ yourself only after writing.
 *bidirectional* attention, so the skeleton provides `BiAttention` / `BiBlock` and asks you to
 implement their forward passes.
 
-**Notation.** $x \in \{0, \dots, 255\}^{3 \times 64 \times 64}$ a frame; $p_i \in \mathbb{R}^{192}$
+**Notation.** $`x \in \{0, \dots, 255\}^{3 \times 64 \times 64}`$ a frame; $p_i \in \mathbb{R}^{192}$
 the $i$-th of $N = 64$ patch vectors; $D = d_\text{model} = 128$ the latent width (32 in the tests);
 $C$ the index set of visible (context) patches, $T_m$ the $m$-th of $M = 4$ target blocks;
 $f_\theta$ the context encoder, $f_{\bar\theta}$ the EMA target encoder, $g_\phi$ the predictor,
 $d_\psi$ the action-conditioned dynamics predictor; $z_t \in \mathbb{R}^{N \times D}$ the latents of
-frame $t$ and $\hat z_t$ a prediction of them; $a_t \in \{0, \dots, 4\}$ an action
+frame $t$ and $\hat z_t$ a prediction of them; $`a_t \in \{0, \dots, 4\}`$ an action
 (stay, up, down, left, right), $A = 5$; $H$ the planning horizon, $P$ the CEM population, $E$ the
 elite size; $K$ the number of frames in a block-causal window; $\mathrm{sg}[\cdot]$ the
 stop-gradient; $\mathrm{LN}$ a per-token LayerNorm with no affine parameters.
@@ -183,13 +183,13 @@ BlockWorld the two will look similar on the easy probe, and that is itself a les
 difference shows up in *dynamics*, not in static decoding. The baseline needs the same
 tokenisation as the ViT [19], an 8-pixel patch per grid cell:
 
-$$
+```math
 p_i = \frac{\mathrm{vec}\big(x[:,\; 8r : 8r + 8,\; 8c : 8c + 8]\big)}{127.5} - 1 \;\in\; \mathbb{R}^{3 \cdot 8 \cdot 8},
 \qquad i = 8r + c, \quad r, c \in \{0, \dots, 7\},
 \qquad (1)
-$$
+```
 
-so patch $i$ sits at grid position $(r, c) = (\lfloor i / 8 \rfloor,\; i \bmod 8)$ and the
+so patch $i$ sits at grid position $`(r, c) = (\lfloor i / 8 \rfloor,\; i \bmod 8)`$ and the
 flattened feature order inside a patch is (channel, row, column).
 
 **Spec.** `patchify(frames)` maps `(B, 3, 64, 64)` uint8 (or float) images to `(B, 64, 192)` patch
@@ -238,17 +238,17 @@ angle proportional to a *scalar* position. An image token has two coordinates an
 token three, so the head dimension is split into one chunk per axis and each chunk is rotated
 by its own coordinate with the base model's 1D rotation $R(\cdot)$:
 
-$$
+```math
 \begin{aligned}
 \mathrm{RoPE}_A(q, p) &= \big[\, R(p_1)\, q^{(1)} \,;\, \dots \,;\, R(p_A)\, q^{(A)} \,\big], \\
 \big\langle \mathrm{RoPE}_A(q, p),\, \mathrm{RoPE}_A(k, p') \big\rangle
 &= \sum_{a = 1}^{A} \big\langle q^{(a)},\, R(p'_a - p_a)\, k^{(a)} \big\rangle ,
 \end{aligned}
 \qquad (2)
-$$
+```
 
 where $q^{(a)}$ is the $a$-th chunk of $d_h / A$ dimensions. The right-hand identity (rotations
-compose, $R(p)^{\!\top} R(p') = R(p' - p)$) is what makes attention scores depend only on per-axis
+compose, $`R(p)^{\!\top} R(p') = R(p' - p)`$) is what makes attention scores depend only on per-axis
 *relative* offsets, and it is what lets the context encoder run on a compacted subset of tokens
 without losing their geometry: position lives in the rotation, not in the token's index. I-JEPA
 and V-JEPA use fixed sin-cos absolute embeddings; V-JEPA 2 switched to 3D RoPE [4], which is the
@@ -295,12 +295,12 @@ ablations: a few *large, semantic* target blocks and one large context block, ra
 many small random patches of MAE [15]. A block is a rectangle with a sampled area and aspect
 ratio, placed uniformly at random:
 
-$$
+```math
 h = \mathrm{round}\sqrt{s / a}, \qquad w = \mathrm{round}\sqrt{s\, a}, \qquad
 s \sim U(\sigma_{\min}, \sigma_{\max}) \cdot 64, \quad a \sim U(0.75, 1.5);
 \qquad C = B_{\text{ctx}} \setminus \bigcup_{m = 1}^{4} T_m ,
 \qquad (3)
-$$
+```
 
 with $h, w$ clamped to $[1, 8]$. Four targets are drawn first, then one context block
 $B_{\text{ctx}}$ with $\sigma \in [0.85, 1.0]$ and aspect 1, and the union of the targets is
@@ -341,24 +341,24 @@ per block, not the fraction.
 **Background.** With the targets normalised per token and the stop-gradient on them, the I-JEPA
 objective for one image is
 
-$$
+```math
 \mathcal{L}_{\text{JEPA}}
 = \frac{1}{M} \sum_{m = 1}^{M} \;\mathop{\mathrm{mean}}\limits_{b,\; i \in T_m,\; d}\;
 \ell_{\text{sL1}}\!\Big( g_\phi\big(f_\theta(x_C),\, C,\, T_m\big)_{i d},\;\;
 \mathrm{LN}\big( \mathrm{sg}[\, f_{\bar\theta}(x) \,] \big)_{i d} \Big),
 \qquad (4)
-$$
+```
 
 where $\ell_{\text{sL1}}$ is the smooth-L1 (Huber) loss and the mean runs over the batch, the
 target tokens of the block and the feature dimension. The target encoder's parameters follow
 the online ones with a momentum that rises linearly to 1 over training:
 
-$$
+```math
 \bar\theta \;\leftarrow\; m_t\, \bar\theta + (1 - m_t)\, \theta ,
 \qquad
 m_t = 0.996 + (1 - 0.996)\, \frac{t}{T - 1} ,
 \qquad (5)
-$$
+```
 
 so the target moves fastest at the start and is frozen at the last step. BYOL introduced the
 EMA target [6]; SimSiam showed the stop-gradient plus a predictor is enough on its own [7];
@@ -399,12 +399,12 @@ I-JEPA keeps both, as do V-JEPA and V-JEPA 2.
 > (b) *Written: why the stop-gradient prevents collapse* (2 points). Take a one-dimensional
 > toy of eq. 4: an input $x$ with $\mathbb{E}[x^2] = \sigma^2$, an encoder $f_w(x) = w x$, a predictor
 > $g_p(h) = p h$, no normalisation, and a perfectly predictable target (context and target are
-> the same $x$), so the loss is $L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - w\, x)^2\big]$. (i) With one *shared* encoder and no stop-gradient, compute $\partial L / \partial w$ and
+> the same $x$), so the loss is $`L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - w\, x)^2\big]`$. (i) With one *shared* encoder and no stop-gradient, compute $\partial L / \partial w$ and
 > $\partial L / \partial p$; show that the gradient on $w$ has the sign of $w$ for every $p \neq 1$,
 > so gradient descent shrinks $|w|$, and that under gradient flow
 > $\tfrac{d}{dt} \ln |w| = -(p - 1)^2 \sigma^2$ while $\tfrac{d}{dt} \ln |p - 1| = -w^2 \sigma^2$.
 > Which of the two zero-loss solutions, $w = 0$ or $p = 1$, does a small initial $w$ (the usual
-> init scale, $w_0 \approx 0.02$) reach first, and why does shrinking $w$ make it worse? (ii) Now wrap the target in a stop-gradient, $L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - \mathrm{sg}[w]\, x)^2\big]$,
+> init scale, $w_0 \approx 0.02$) reach first, and why does shrinking $w$ make it worse? (ii) Now wrap the target in a stop-gradient, $`L = \tfrac{1}{2}\, \mathbb{E}\big[(p\, w\, x - \mathrm{sg}[w]\, x)^2\big]`$,
 > and recompute $\partial L / \partial w$. Show that for $0 < p < 1$ its sign is *opposite* to that of
 > $w$, so the online encoder is pushed to grow toward the fixed target, and that the only
 > fixed point with $w \neq 0$ is $p = 1$. (iii) In one sentence, say what the EMA target of eq. 5
@@ -444,13 +444,13 @@ settle that here, but you will *measure* it. Two diagnostics are standard: the p
 variance of the embeddings (VICReg's variance term [8]), and RankMe [9], the exponential of the
 entropy of the normalised singular values of the $(n, D)$ embedding matrix $Z$,
 
-$$
+```math
 \mathrm{RankMe}(Z) = \exp\Big( -\sum_{k} p_k \log p_k \Big),
 \qquad
 p_k = \frac{\sigma_k(Z)}{\sum_j \sigma_j(Z) + \epsilon} + \epsilon ,
 \qquad \epsilon = 10^{-7},
 \qquad (6)
-$$
+```
 
 which reads as an effective rank between 1 and $\min(n, D)$ (the $\epsilon$ inside the log keeps
 $0 \log 0$ from being formed; the one in the denominator guards an all-zero matrix).
@@ -504,12 +504,12 @@ extended through time, so the predictor cannot recover a masked patch by looking
 adjacent frame. Positions become $(t, \text{row}, \text{col})$ and RoPE gains a third axis.
 With $N_t$ tubelet time steps and 64 cells per step, the tube of a spatial index set is
 
-$$
+```math
 C^{\text{tube}} = \bigcup_{t = 0}^{N_t - 1} \{\, i + 64\, t : i \in C \,\},
 \qquad
 T_m^{\text{tube}} = \bigcup_{t = 0}^{N_t - 1} \{\, i + 64\, t : i \in T_m \,\} .
 \qquad (7)
-$$
+```
 
 **Spec.** `tubelets(clips, t_patch)`: `(B, T, 3, 64, 64)` to `(B, (T / t_patch) · 64, t_patch · 192)` in
 (time, row, col) token order, the features inside a tubelet flattened as (frame, channel, row,
@@ -566,12 +566,12 @@ pixels. What the real predictors look like:
 one frame and one action and predicts the next frame, with a residual from the input because
 most of the frame does not change:
 
-$$
+```math
 \hat z_{t+1} = \mathrm{RMSNorm}\Big( z_t + \mathrm{Blocks}\big( [\, e(a_t) \,;\, z_t \,] \big)_{1:} \Big),
 \qquad
 \hat z_{t+k} = d_\psi\big( \hat z_{t+k-1},\, a_{t+k-1} \big) \;\; (k \ge 2),
 \qquad (8)
-$$
+```
 
 where $e(a_t) \in \mathbb{R}^{D}$ is a learned action embedding prepended as a token and dropped
 after the blocks, and the second equation is the free-running rollout: step $t+k$ conditions on
@@ -586,12 +586,12 @@ regression loss on all 64 tokens is minimised almost perfectly by the identity m
 gradient on what actually moves is buried. The fix divides the error by the size of the true
 change in the batch:
 
-$$
+```math
 \mathcal{L}_{\text{nd}}\big( \hat z_{t+1}, z_{t+1}, z_t \big)
 = \frac{ \mathbb{E}_{b, i} \,\big\| \hat z_{t+1} - z_{t+1} \big\|_2^2 }
        { \max\big( \mathbb{E}_{b, i}\, \| z_{t+1} - z_t \|_2^2,\; 10^{-6} \big) } ,
 \qquad (9)
-$$
+```
 
 with the squared norm over the feature axis and the expectation over batch and tokens.
 Predicting "nothing changes" therefore scores exactly 1, a perfect prediction 0, and the value
@@ -643,16 +643,16 @@ same pathology hides behind good-looking loss curves; the test that catches it i
 **Background.** This is V-JEPA 2-AC's predictor layout at BlockWorld scale, minus the
 proprioception token (the environment has no proprioceptive state). Instead of one frame and
 one action, the predictor reads $K$ consecutive latent frames $z_0, \dots, z_{K-1}$ with their
-actions $a_0, \dots, a_{K-1}$ as one token sequence, $[\, a_0 \,;\, z_0 \text{ patches} \,;\, a_1 \,;\, z_1 \text{ patches} \,;\, \dots \,]$,
+actions $a_0, \dots, a_{K-1}$ as one token sequence, $`[\, a_0 \,;\, z_0 \text{ patches} \,;\, a_1 \,;\, z_1 \text{ patches} \,;\, \dots \,]`$,
 and outputs a prediction of $z_{t+1}$ at every frame $t$. Two things make it a sequence model
 rather than $K$ copies of §5: the **block-causal mask**, with frames as contiguous blocks of
 $N + 1$ tokens,
 
-$$
+```math
 M_{ij} = \Big[\, \big\lfloor j / (N + 1) \big\rfloor \;\le\; \big\lfloor i / (N + 1) \big\rfloor \,\Big],
 \qquad i, j \in \{0, \dots, K (N + 1) - 1\},
 \qquad (10)
-$$
+```
 
 so frame $t$ attends to frames $\le t$ with full attention inside a frame (a patch sees its whole
 frame and the frame's action token), and the **rollout loss**, which feeds the model's own
@@ -726,27 +726,27 @@ forcing and against the pixel-space model, and planning with the cross-entropy m
 [11, 12] in latent space. Planning needs a *cost*. The two geometric costs compare imagined
 latents with the goal latent,
 
-$$
+```math
 c_{\text{final}}\big( \hat z_{1:H}, z_g \big) = \frac{1}{N D}\, \big\| \hat z_H - z_g \big\|_2^2 ,
 \qquad (11)
-$$
+```
 
-$$
+```math
 c_{\min}\big( \hat z_{1:H}, z_g \big) = \min_{1 \le h \le H} \frac{1}{N D}\, \big\| \hat z_h - z_g \big\|_2^2 ,
 \qquad (12)
-$$
+```
 
 and a third, learned one is the expected number of environment steps between two latents. CEM
 keeps one categorical $\pi_t$ over the $A$ actions per step, samples $P$ sequences, scores them,
 and refits each step's categorical to the frequencies of the $E$ best with a floor so that no
 action dies:
 
-$$
+```math
 \pi_t^{(k+1)}(a) = 0.9 \cdot \frac{1}{E} \sum_{e \in \text{elite}} \big[\, a_t^{(e)} = a \,\big] \;+\; \frac{0.1}{A},
 \qquad
 \text{elite} = \mathrm{top-}E \text{ of } \big\{ -\, c\big( \hat z^{(p)}_{1:H}, z_g \big) \big\}_{p = 1}^{P} .
 \qquad (13)
-$$
+```
 
 The cost's geometry turns out to matter as much as the world model, which is why this section
 tests the two separately, each against an oracle built from the environment itself.
@@ -1288,10 +1288,10 @@ With $\mathbb{E}[x^2] = \sigma^2$ the loss is $L = \tfrac{1}{2} (p - 1)^2 w^2 \s
 
 (i) Shared encoder, gradient through both branches:
 
-$$
+```math
 \frac{\partial L}{\partial w} = (p - 1)^2\, w\, \sigma^2, \qquad
 \frac{\partial L}{\partial p} = (p - 1)\, w^2\, \sigma^2 .
-$$
+```
 
 The first has the sign of $w$ whenever $p \neq 1$, so gradient descent always shrinks $|w|$.
 Under gradient flow $\dot w = -(p - 1)^2 \sigma^2 w$ and $\dot p = -(p - 1) w^2 \sigma^2$, that is
@@ -1302,13 +1302,13 @@ convergence further (its rate is $w^2 \sigma^2$). The system runs to $w = 0$, th
 zero-loss solution, long before the predictor can become the identity. This is the
 one-dimensional case of Tian et al. [10].
 
-(ii) With the target under a stop-gradient, $L = \tfrac{1}{2}\, \mathbb{E}[(p w x - \bar w x)^2]$
+(ii) With the target under a stop-gradient, $`L = \tfrac{1}{2}\, \mathbb{E}[(p w x - \bar w x)^2]`$
 with $\bar w = w$ numerically but constant for differentiation:
 
-$$
+```math
 \frac{\partial L}{\partial w} = (p w - \bar w)\, p\, \sigma^2 = (p - 1)\, p\, w\, \sigma^2 , \qquad
 \frac{\partial L}{\partial p} = (p - 1)\, w^2\, \sigma^2 .
-$$
+```
 
 For $0 < p < 1$ the factor $(p - 1) p$ is negative, so the gradient on $w$ has the sign opposite
 to $w$ and descent *increases* $|w|$: the online encoder grows toward the fixed target instead
@@ -1332,19 +1332,19 @@ have less than a fifth of the stop-gradient run's variance after 120 steps.
 (i) After $n$ steps at constant $m$ the initialisation carries weight $m^n$; $m^n = \tfrac{1}{2}$ at
 $n = \ln 2 / (-\ln 0.996) = 0.6931 / 0.004008 = 173$ steps.
 
-(ii) With $m_t = 0.996 + 0.004\, t / 5999$, $1 - m_t = 0.004\, (1 - t / 5999)$, and
+(ii) With $`m_t = 0.996 + 0.004\, t / 5999`$, $`1 - m_t = 0.004\, (1 - t / 5999)`$, and
 
-$$
+```math
 \sum_{t = 0}^{5999} (1 - m_t) = 0.004 \Big( 6000 - \frac{5999 \cdot 6000 / 2}{5999} \Big) = 0.004 \cdot 3000 = 12.0 ,
-$$
+```
 
 so the initialisation's weight at the end is $\approx e^{-12} = 6.1 \times 10^{-6}$ (the exact
-product is $6.0 \times 10^{-6}$). At step 700, $\sum_{t < 700} (1 - m_t) = 0.004\, (700 - 244{,}650 / 5999)
-= 0.004 \cdot 659.2 = 2.64$, so the initialisation still carries $e^{-2.64} = 0.071$, about 7 %:
+product is $6.0 \times 10^{-6}$). At step 700, $`\sum_{t < 700} (1 - m_t) = 0.004\, (700 - 244{,}650 / 5999)
+= 0.004 \cdot 659.2 = 2.64`$, so the initialisation still carries $e^{-2.64} = 0.071$, about 7 %:
 the rank dip of Figure 4 happens as the target stops being its (random) initialisation and
 becomes the online encoder's recent history.
 
-(iii) For the test's schedule, $1 - m_t = 0.01\, (1 - t / 119)$ and $\sum_t (1 - m_t) = 0.01 \cdot 60 = 0.60$,
+(iii) For the test's schedule, $`1 - m_t = 0.01\, (1 - t / 119)`$ and $\sum_t (1 - m_t) = 0.01 \cdot 60 = 0.60$,
 so the initialisation keeps $e^{-0.6} = 0.55$ of the weight (exact product 0.548). After 120
 steps the target encoder is still 55 % the shared random initialisation and 45 % a weighted
 average of recent online weights: a largely random, slowly drifting target, which is enough to
@@ -1358,12 +1358,12 @@ target), while the online-encoder targets of the ablation are not.
 One uniform sequence hits the needle with probability $5^{-6} = 1 / 15{,}625 = 6.4 \times 10^{-5}$.
 With 512 independent samples,
 
-$$
+```math
 P(\text{hit}) = 1 - \big( 1 - 5^{-6} \big)^{512} = 1 - \exp\big( 512 \ln(1 - 6.4 \times 10^{-5}) \big)
 = 1 - e^{-0.0328} = 0.032 ,
-$$
+```
 
-about 3.2 % per seed (the first-order estimate $512 / 15{,}625 = 3.3\,\%$), and
+about 3.2 % per seed (the first-order estimate $`512 / 15{,}625 = 3.3\,\%`$), and
 $0.0322^3 = 3.4 \times 10^{-5}$ for all three seeds. CEM finds it every time because the Hamming
 cost is separable over steps: among the 8 best of 64 random sequences, those that match the
 target at step $t$ are over-represented (a match lowers the cost by one regardless of the other

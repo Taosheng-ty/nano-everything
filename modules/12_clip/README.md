@@ -84,7 +84,7 @@ experiments:
 patch tokens at 112 px, SigLIP's attention-pool head, a bias-free projection to 256) and the
 text tower (the base 4-layer LM, pooled at the end-of-text token, projected to 256) never
 exchange information. Middle: both outputs are L2-normalised, so similarity is a cosine.
-Right: the $B \times B$ logit matrix $L = s\, I T^{\!\top}$; the $B$ matched pairs sit on the
+Right: the $B \times B$ logit matrix $`L = s\, I T^{\!\top}`$; the $B$ matched pairs sit on the
 diagonal, the $B^2 - B$ other entries are negatives. CLIP takes a softmax along every row
 and every column; SigLIP applies a sigmoid to every cell.*
 
@@ -132,7 +132,7 @@ $K$ prompt templates. $I \in \mathbb{R}^{B \times D}$ holds the unit image embed
 row, and $T \in \mathbb{R}^{B \times D}$ the unit text embeddings, with row $i$ of each the same
 pair; $c_{ij} = I_i \cdot T_j$ is a cosine. $s = e^{\sigma}$ is the logit scale (inverse
 temperature; `logit_scale` in the code is $\sigma$), $b$ the SigLIP bias, and
-$L_{ij} = s\, c_{ij}$ (plus $b$ for SigLIP) the logit. $\mathrm{softmax}$ without a
+$`L_{ij} = s\, c_{ij}`$ (plus $b$ for SigLIP) the logit. $\mathrm{softmax}$ without a
 subscript acts along the last axis; $p_{ij}$ denotes the row-softmax probabilities of $L$ and
 $q_{ij}$ the column-softmax probabilities. Ranks are 0-based (rank 0 = a hit at R@1).
 
@@ -167,12 +167,12 @@ its own encoder $f$ (images) and $g$ (text), each encoder ends in a linear proje
 shared $D$-dimensional space, every vector is L2-normalised, and similarity is the dot
 product scaled by a learned temperature:
 
-$$
+```math
 I_i = \frac{W_I\, f(x_i)}{\lVert W_I\, f(x_i) \rVert_2}, \qquad
 T_j = \frac{W_T\, g(t_j)}{\lVert W_T\, g(t_j) \rVert_2}, \qquad
 L_{ij} = s\, I_i \cdot T_j .
 \qquad (1)
-$$
+```
 
 That independence is the whole systems story: image embeddings can be computed once and
 indexed, a text query is one forward pass, and retrieval over a million images is a
@@ -184,12 +184,12 @@ token). CLIP's ViT pools with a `[CLS]` token; SigLIP [2] pools with the *multih
 one learned query vector $p$ cross-attends over all $N_p$ patch tokens $X \in \mathbb{R}^{N_p
 \times d}$, then a residual MLP,
 
-$$
+```math
 y = \mathrm{softmax}\!\Big(\frac{(W_q p)(W_k X)^{\!\top}}{\sqrt{d_h}}\Big)(W_v X)\, W_o^{\!\top},
 \qquad
 \mathrm{MAP}(X) = y + \mathrm{SwiGLU}(\mathrm{RMSNorm}(y)),
 \qquad (2)
-$$
+```
 
 with the heads split and merged as in any attention layer. Because the only query is the
 learned probe and there is no mask or positional term, eq. 2 is a function of the *set* of
@@ -198,10 +198,10 @@ ablation). The text tower is the base `TransformerLM` with its `lm_head` swapped
 `nn.Identity`, so it returns the `ln_final` hidden states $h_1, \dots, h_T$, pooled at the
 **end-of-text token** exactly as CLIP does:
 
-$$
+```math
 g(t) = h_{t^\ast}, \qquad t^\ast = \min\{\, t : \text{id}_t = \texttt{EOT} \,\},
 \qquad (3)
-$$
+```
 
 the *first* EOT, because captions are padded with EOT itself. Under causal attention the EOT
 position is the only one that has seen the entire caption, and whatever is padded after it
@@ -262,26 +262,26 @@ measures what initialising the ViT from Module 2's VLM is worth.
 
 ## §2 The CLIP objective
 
-**Background.** Given $B$ matched pairs, form the logits $L = s\, I T^{\!\top} \in
-\mathbb{R}^{B \times B}$ of eq. 1. Row $i$ is a $B$-way classification "which caption belongs
+**Background.** Given $B$ matched pairs, form the logits $`L = s\, I T^{\!\top} \in
+\mathbb{R}^{B \times B}`$ of eq. 1. Row $i$ is a $B$-way classification "which caption belongs
 to image $i$" with answer $i$; column $j$ is "which image belongs to caption $j$" with answer
 $j$. The loss is the mean of the two cross-entropies (Radford et al. [1], Fig. 3):
 
-$$
+```math
 \mathcal{L}_\text{CLIP} = \frac{1}{2B} \sum_{i=1}^{B}
 \Big[ -\log \frac{e^{L_{ii}}}{\sum_j e^{L_{ij}}} \;-\; \log \frac{e^{L_{ii}}}{\sum_j e^{L_{ji}}} \Big]
 = \frac{1}{2B} \sum_i \big[ -\log p_{ii} - \log q_{ii} \big].
 \qquad (4)
-$$
+```
 
 Each image therefore gets $B - 1$ negatives for free, and they are *in-batch*: no memory bank
 (MoCo [17]), no mining, just whatever else was sampled. Two facts about eq. 4 set the scale
 of every number you will see. At $s = 0$ every row is uniform, so
 
-$$
+```math
 \mathcal{L}_\text{CLIP}\big|_{s = 0} = \log B,
 \qquad (5)
-$$
+```
 
 which is where every CLIP run starts (6.24 nats at $B = 512$; the first logged loss of the
 released run, averaged over steps 1–50, is 6.20), and InfoNCE is a lower bound on the mutual information between the
@@ -291,15 +291,15 @@ candidates the model can never be asked to do more than $\log B$ nats of work pe
 The temperature is learned, as a log-parameterised scalar $\sigma$ with $s = e^{\sigma}$,
 initialised at $1/0.07 = 14.3$ (a value inherited from the instance-discrimination work of
 Wu et al. [4]) and clamped at 100 to stop the softmax from saturating. Its gradient is the
-subject of part (b): writing $\ell_i = -\log p_{ii} = -s\, c_{ii} + \log \sum_j e^{s c_{ij}}$,
+subject of part (b): writing $`\ell_i = -\log p_{ii} = -s\, c_{ii} + \log \sum_j e^{s c_{ij}}`$,
 
-$$
+```math
 \frac{\partial \ell_i}{\partial s} = \sum_j p_{ij}\, c_{ij} - c_{ii}
 = \mathbb{E}_{p_i}[c_{i\cdot}] - c_{ii},
 \qquad
 \frac{\partial \mathcal{L}_\text{CLIP}}{\partial \sigma} = s\, \frac{\partial \mathcal{L}_\text{CLIP}}{\partial s},
 \qquad (6)
-$$
+```
 
 and the same for the column term with $q_{ij}$. The scale grows exactly when the positive's
 cosine exceeds the softmax-weighted average cosine of its row and column, and the gradient
@@ -353,12 +353,12 @@ lower density (near-duplicate images, boilerplate captions) and mostly ignore it
 **Background.** SigLIP [2] replaces the softmax with $B^2$ independent binary
 classifications. With $z_{ij} = +1$ on the diagonal and $-1$ elsewhere,
 
-$$
+```math
 \mathcal{L}_\text{SigLIP} = -\frac{1}{B} \sum_{i=1}^{B} \sum_{j=1}^{B}
 \log \sigma\!\big( z_{ij}\,(s\, c_{ij} + b) \big),
 \qquad \sigma(u) = \frac{1}{1 + e^{-u}} .
 \qquad (7)
-$$
+```
 
 Two things change. First, there is no normaliser that couples a row's entries: the loss of
 a batch is the sum of its pairwise terms, and a pair's term depends on nothing but that pair.
@@ -368,12 +368,12 @@ lets SigLIP be computed in *chunks* (Figure 2): with the global batch split over
 devices holding $b = B / D_\text{dev}$ pairs each, device $d$ scores its $b$ images against one
 chunk of $b$ texts at a time and passes its text chunk to its neighbour between steps,
 
-$$
+```math
 \mathcal{L}_\text{SigLIP} = -\frac{1}{B} \sum_{d=0}^{D_\text{dev}-1}\; \sum_{k=0}^{D_\text{dev}-1}\;
 \sum_{i \in \text{chunk } d}\; \sum_{j \in \text{chunk } (d + k) \bmod D_\text{dev}}
 \log \sigma\big( z_{ij}\,(s\, c_{ij} + b) \big),
 \qquad (8)
-$$
+```
 
 so only a $b \times b$ block is ever live per device, no all-gather of the embeddings happens,
 and the $B \times B$ matrix is never materialised anywhere. A full rotation of the text
@@ -396,12 +396,12 @@ so SigLIP adds a learned bias initialised at $b = -10$ and starts the temperatur
 $s = 10$ ($\sigma = \log 10$). At initialisation the embeddings are random and every cosine
 is near zero, so each term is a constant:
 
-$$
+```math
 \text{negative: } -\log \sigma(-(0 + b)) = \log(1 + e^{b}) \approx 4.5 \times 10^{-5},
 \qquad
 \text{positive: } -\log \sigma(0 + b) = \log(1 + e^{-b}) \approx 10 ,
 \qquad (9)
-$$
+```
 
 so the loss at step 0 is the positives' term plus a little from the negatives, instead of
 $B \log 2$ of mostly-negative noise, and the bias also decides the sign and size of the first
@@ -463,14 +463,14 @@ $N$ images by cosine and report whether its own image is in the top $K$. Image�
 each image, rank all $M$ captions and report the rank of its *best* caption, the standard
 COCO protocol [18] (a hit if any of the image's five captions is in the top $K$):
 
-$$
+```math
 r^{\,t2i}_j = \big|\{\, i : I_i \cdot T_j > I_{a(j)} \cdot T_j \,\}\big|,
 \qquad
 r^{\,i2t}_i = \min_{j : a(j) = i}\; \big|\{\, j' : I_i \cdot T_{j'} > I_i \cdot T_j \,\}\big|,
 \qquad
 \text{R@}K = \Pr[\, r < K \,].
 \qquad (10)
-$$
+```
 
 ![Figure 3](samples/fig_retrieval_protocol.png)
 
@@ -484,13 +484,13 @@ $K$ prompt templates ("a photo of a {}.", "a blurry photo of a {}.", …), avera
 embeddings (CLIP's prompt ensembling), re-normalise, and classify an image by its nearest
 class embedding:
 
-$$
+```math
 w_c = \frac{\bar w_c}{\lVert \bar w_c \rVert_2}, \quad
 \bar w_c = \frac{1}{K} \sum_{k=1}^{K} T\big(\text{template}_k(\text{name}_c)\big),
 \qquad
 \Pr[\,c \mid x\,] = \mathrm{softmax}_c\big( s\, I(x) \cdot w_c \big).
 \qquad (11)
-$$
+```
 
 No labels are used. We evaluate on CIFAR-10 [19] (10 classes, 10,000 test images at 32 px,
 upsampled to 112; chance 10%), which is deliberately out of distribution for a COCO-trained
@@ -501,10 +501,10 @@ who used $k = 200$ on ImageNet; $k = 20$ here on CIFAR-10; the standard probe of
 self-supervised representations) and a linear probe fitted on the
 50,000 CIFAR-10 training images' frozen embeddings. The kNN vote for class $c$ is
 
-$$
+```math
 v_c(x) = \sum_{n \in \mathrm{top}_k(x)} \mathbf{1}[\,y_n = c\,]\; e^{\, I(x) \cdot I(x_n) / \tau}, \qquad \tau = 0.07,
 \qquad (12)
-$$
+```
 
 and the probe is multinomial logistic regression on $I(x)$. These tell you how much of the
 zero-shot number is the *image* tower (kNN and probe use it alone) and how much is the *text*
@@ -567,11 +567,11 @@ the objective and the initialisation change. The batch sweep is therefore at *eq
 seen*. The trainer drops the last partial batch of each epoch, so the number of optimiser
 steps is
 
-$$
+```math
 \text{steps} = E \cdot \Big\lfloor \frac{N_\text{train}}{B} \Big\rfloor = 32 \cdot \Big\lfloor \frac{118{,}287}{B} \Big\rfloor:
 \qquad 29{,}568 \text{ at } B = 128, \quad 7{,}392 \text{ at } 512, \quad 1{,}824 \text{ at } 2048 ,
 \qquad (13)
-$$
+```
 
 i.e. 3,784,704 pairs at batch 128 and 512 and 3,735,552 (1.3% fewer) at batch 2048.
 Evaluation is on all 5,000 val images and 25,014 captions.
@@ -598,7 +598,7 @@ python -m nano_everything.clip.train plots   # → modules/12_clip/samples/{curv
 > entries in the global logit matrix, its size in bytes at fp32, the size of the
 > $b \times B$ slice a GPU holds when it computes only its own rows (as CLIP did), and the
 > size of the $b \times b$ block SigLIP's chunked loss holds; (ii) the multiply-accumulates of
-> the similarity matrix $I T^{\!\top}$ and their ratio to the image tower's forward FLOPs for
+> the similarity matrix $`I T^{\!\top}`$ and their ratio to the image tower's forward FLOPs for
 > the batch, using $2 \cdot \text{params} \cdot \text{tokens}$ FLOPs per image; (iii) the
 > bytes each GPU receives per step to all-gather both towers' embeddings from the other 255
 > GPUs, against the bytes it receives over the 255 collective permutes of SigLIP's text
@@ -655,7 +655,7 @@ within noise, 2048 is worst for both.*
   image→text. The SigLIP paper's small-batch advantage for the sigmoid does not appear on
   118k pairs: at this data scale the two objectives find the same embedding space. They do
   differ in two visible ways. The learned temperature ends at 36 for CLIP and 23 for SigLIP
-  (with the bias at −10.4): the sigmoid's margin is set by $s\, c + b$, so it needs a smaller
+  (with the bias at −10.4): the sigmoid's margin is set by $`s\, c + b`$, so it needs a smaller
   scale for the same separation. And SigLIP's zero-shot CIFAR-10 is consistently lower
   (0.262 / 0.250 / 0.230 vs 0.306 / 0.276 / 0.273): the pairwise loss has no normaliser
   forcing probability mass to be distributed over the alternatives, and zero-shot
@@ -959,7 +959,7 @@ Probe $384$; four projections $4 \cdot 384^2 = 589{,}824$; RMSNorm gain $384$; S
 $3 \cdot 384 \cdot 1024 = 1{,}179{,}648$. Total $384 + 589{,}824 + 384 + 1{,}179{,}648 =
 1{,}770{,}240$ parameters, which is what `sum(p.numel() for p in pool.parameters())` reports.
 The image tower is $10{,}847{,}616 + 1{,}770{,}240 + 98{,}304 = 12{,}716{,}160$, so the head is
-$1{,}770{,}240 / 12{,}716{,}160 = 13.9\%$ of it. A ViT block has the same attention
+$`1{,}770{,}240 / 12{,}716{,}160 = 13.9\%`$ of it. A ViT block has the same attention
 ($589{,}824$) and SwiGLU ($1{,}179{,}648$) plus two RMSNorm gains ($768$): $1{,}770{,}240$ as
 well. The MAP head costs exactly one more Transformer block whose attention has a single
 query, and six blocks plus the head account for $7 \cdot 1{,}770{,}240 = 12{,}391{,}680$ of the
@@ -971,18 +971,18 @@ Mean pooling costs nothing.
 
 <details><summary>Problem (clip_loss) part (b): the gradient of the temperature</summary>
 
-Row term: $\ell_i = -L_{ii} + \log \sum_j e^{L_{ij}}$ with $L_{ij} = s\, c_{ij}$, so
+Row term: $\ell_i = -L_{ii} + \log \sum_j e^{L_{ij}}$ with $`L_{ij} = s\, c_{ij}`$, so
 
-$$
+```math
 \frac{\partial \ell_i}{\partial s} = -c_{ii} + \frac{\sum_j c_{ij} e^{s c_{ij}}}{\sum_j e^{s c_{ij}}}
 = \sum_j p_{ij} c_{ij} - c_{ii} = \mathbb{E}_{p_i}[c_{i\cdot}] - c_{ii}.
-$$
+```
 
 The column term is identical with $q_{ij} = \mathrm{softmax}_i(L_{ij})$ in place of $p$:
 $\partial \ell'_i / \partial s = \sum_j q_{ji} c_{ji} - c_{ii}$. Averaging,
 $\partial \mathcal{L} / \partial s = \frac{1}{2B} \sum_i \big[ \mathbb{E}_{p_i}[c] + \mathbb{E}_{q_i}[c] - 2 c_{ii} \big]$,
-and since the parameter is $\sigma = \log s$, $\partial \mathcal{L} / \partial \sigma =
-(\partial \mathcal{L} / \partial s)(\partial s / \partial \sigma) = s\, \partial \mathcal{L} / \partial s$.
+and since the parameter is $\sigma = \log s$, $`\partial \mathcal{L} / \partial \sigma =
+(\partial \mathcal{L} / \partial s)(\partial s / \partial \sigma) = s\, \partial \mathcal{L} / \partial s`$.
 
 *Flat start.* With random embeddings every $c_{ij}$ is within about $\pm 1/\sqrt{D}$ of zero,
 positives included, so $\mathbb{E}_p[c] - c_{ii}$ is a difference of two numbers near zero with
@@ -1017,7 +1017,7 @@ term is $-\log \sigma(0) = \log 2$, so the loss is $\frac{1}{B} B^2 \log 2 = B \
 35× larger and almost entirely negatives.
 
 (ii) One term is $-\log \sigma(x)$ with $x = z_{ij}(s c_{ij} + b)$; $\frac{d}{dx}[-\log \sigma(x)] = -(1 - \sigma(x)) = -\sigma(-x)$
-and $\partial x / \partial b = z_{ij}$, so $\partial / \partial b = -z_{ij}\, \sigma(-z_{ij}(s c_{ij} + b))$.
+and $\partial x / \partial b = z_{ij}$, so $`\partial / \partial b = -z_{ij}\, \sigma(-z_{ij}(s c_{ij} + b))`$.
 At $b = -10$: each positive gives $-\sigma(10) = -0.99995$, each negative $+\sigma(-10) = 4.54 \times 10^{-5}$;
 $\partial \mathcal{L} / \partial b = \frac{1}{B}\big[ -B \cdot 0.99995 + (B^2 - B) \cdot 4.54 \times 10^{-5} \big] = -1.0 + 0.023 = -0.98$.
 Negative: gradient descent *raises* the bias at first, because every positive wants its

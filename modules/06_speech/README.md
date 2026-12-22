@@ -187,37 +187,37 @@ representation. Slice the signal into overlapping frames of $n_\text{fft}$ sampl
 samples, *centred* so that frame $t$ sits on sample $t h$ (the signal is reflect-padded by
 $n_\text{fft}/2$ on both sides first), and window each frame:
 
-$$
+```math
 x_t[n] = w[n]\, \tilde{x}[t h + n], \qquad n = 0, \dots, n_\text{fft} - 1, \qquad
 T = 1 + \lfloor N / h \rfloor,
 \qquad (1)
-$$
+```
 
 where $\tilde{x}$ is the padded signal and $w$ is the *periodic* Hann window,
 
-$$
+```math
 w[n] = \tfrac{1}{2} - \tfrac{1}{2} \cos\!\big(2\pi n / n_\text{fft}\big),
 \qquad (2)
-$$
+```
 
 periodic (divide by $n_\text{fft}$, not $n_\text{fft} - 1$) so that the windows summed over hops
 are constant when the hop divides $n_\text{fft}$ (as at the §6 hop of $n_\text{fft}/4$), which is
 what makes the STFT invertible there. The power spectrogram is the
 squared magnitude of the one-sided discrete Fourier transform of each frame,
 
-$$
+```math
 X[f, t] = \Big| \sum_{n=0}^{n_\text{fft}-1} x_t[n]\, e^{-2\pi i f n / n_\text{fft}} \Big|^2,
 \qquad f = 0, \dots, n_\text{fft}/2,
 \qquad (3)
-$$
+```
 
 $F = n_\text{fft}/2 + 1 = 201$ bins at $n_\text{fft} = 400$. The ear's frequency resolution is
 roughly linear below 1 kHz and logarithmic above; the mel scale encodes that,
 
-$$
+```math
 \mathrm{mel}(f) = 2595 \log_{10}\!\big(1 + f / 700\big),
 \qquad (4)
-$$
+```
 
 (the HTK form; Slaney's variant, which librosa and Whisper use, is linear to 1 kHz and
 logarithmic above with a different constant). Place $n_\text{mels} + 2$ points equally spaced in
@@ -225,20 +225,20 @@ mel between 0 and $f_s / 2$, convert them back to Hz as $f_0 < f_1 < \dots < f_{
 and make one triangular filter per interior point, evaluated at the FFT bin frequencies
 $f_k = k f_s / (2 (F - 1))$:
 
-$$
+```math
 H_m[k] = \max\!\Big(0,\ \min\!\Big(\frac{f_k - f_{m-1}}{f_m - f_{m-1}},\ \frac{f_{m+1} - f_k}{f_{m+1} - f_m}\Big)\Big),
 \qquad m = 1, \dots, n_\text{mels} .
 \qquad (5)
-$$
+```
 
 The filters are *not* normalised (torchaudio's `norm=None`; Whisper's Slaney filters are
 scaled to unit area). Pool the power spectrogram through the filterbank, floor it and take the
 natural log:
 
-$$
+```math
 \mathrm{LogMel}[m, t] = \log \max\!\Big( \sum_{k=0}^{F-1} H_m[k]\, X[k, t],\ 10^{-5} \Big).
 \qquad (6)
-$$
+```
 
 Here you match torchaudio's defaults exactly (HTK scale, unnormalised triangles, natural log
 of the power floored at $10^{-5}$, so silence is $\log 10^{-5} \approx -11.5$), which is the
@@ -254,14 +254,14 @@ checkpoint and you get garbage; the two share the structure, not the values.
 
 LJSpeech is recorded at 22.05 kHz and the recogniser runs at 16 kHz, so you also resample.
 Reduce the two rates by their gcd to $o : n$ (441 : 320 here); then one block of $o$ input
-samples becomes $n$ output samples. Output phase $i \in \{0, \dots, n-1\}$ is a windowed sinc
+samples becomes $n$ output samples. Output phase $`i \in \{0, \dots, n-1\}`$ is a windowed sinc
 low-pass filter centred on its own position, evaluated at the input sample positions $k$:
 
-$$
+```math
 h_i[k] = \frac{f_b}{o}\, \mathrm{sinc}(\tau)\, \cos^2\!\Big(\frac{\pi \tau}{2 W}\Big),
 \qquad \tau = f_b \Big(\frac{k}{o} - \frac{i}{n}\Big), \quad |\tau| \le W,
 \qquad (7)
-$$
+```
 
 with $f_b = 0.99 \min(o, n)$ the pass-band width in cycles per block, so the low-pass cuts off
 at $f_b / 2$, 99% of the lower Nyquist frequency ($\mathrm{sinc}(f_b t)$ passes
@@ -372,33 +372,33 @@ by an activation (SiLU here, ReLU in ESPnet), 4x in time [3]; Whisper instead
 uses two `Conv1d` layers for 2x). With padding 1, a `k=3, s=2` convolution maps $L$ frames to
 $\lceil L / 2 \rceil$, so
 
-$$
+```math
 T' = \Big\lceil \tfrac{1}{2} \big\lceil \tfrac{T}{2} \big\rceil \Big\rceil
 = \Big\lfloor \tfrac{\lfloor (T + 1) / 2 \rfloor + 1}{2} \Big\rfloor,
 \qquad (8)
-$$
+```
 
 and output frame $j$ sees input frames $4j - 3, \dots, 4j + 3$ (each conv sees $2i - 1 .. 2i + 1$
 for output $i$). The channel axis (64) and the 20 remaining mel bins are flattened and projected
-to $d$. Attention is the base model's with an explicit boolean mask $m_{ij} \in \{0, 1\}$ (True =
+to $d$. Attention is the base model's with an explicit boolean mask $`m_{ij} \in \{0, 1\}`$ (True =
 query $i$ may attend key $j$):
 
-$$
+```math
 o_i = \sum_j \mathrm{softmax}_j\!\Big(\frac{q_i \cdot k_j}{\sqrt{d_h}} + \log m_{ij}\Big) v_j,
 \qquad q_i = W_q x_i,\ k_j = W_k x_j,\ v_j = W_v x_j,
 \qquad (9)
-$$
+```
 
 with RoPE applied to $q$ and $k$ at positions $0, \dots, T' - 1$ and $\log 0 = -\infty$, so
 masked keys get probability exactly 0. For ASR the mask is the key-padding mask alone,
-$m_{ij} = [\, j < T'_b \,]$, broadcast over queries and heads. The block is the base model's
+$`m_{ij} = [\, j < T'_b \,]`$, broadcast over queries and heads. The block is the base model's
 pre-norm block,
 
-$$
+```math
 x \leftarrow x + \mathrm{Attn}(\mathrm{RMSNorm}(x), m), \qquad
 x \leftarrow x + \mathrm{SwiGLU}(\mathrm{RMSNorm}(x)),
 \qquad (10)
-$$
+```
 
 which is a simplification: a Conformer block adds a depthwise-conv module and macaron
 half-step FFNs around the attention, Whisper's encoder is a plain pre-norm Transformer with
@@ -429,7 +429,7 @@ perturbs exactly from there (the figure shows the same geometry at 24 valid fram
 > ```bash
 > SPEECH_IMPL=skeleton python -m pytest modules/06_speech/test_speech.py -k "subsample or asr_forward"
 > ```
-> `test_subsample_lengths` checks eq. 8 against the real convolution for $T \in \{1, 2, 3, 4, 5, 97, 400\}$.
+> `test_subsample_lengths` checks eq. 8 against the real convolution for $`T \in \{1, 2, 3, 4, 5, 97, 400\}`$.
 > `test_asr_forward_shapes_and_padding_invariance` runs a batch of lengths 100 and 60, checks
 > the shapes `(2, 25, 29)` and lengths `[25, 15]`, checks that every frame's probabilities sum to
 > one, then re-randomises the padded frames of item 1 (frames 60–99, scaled by 5) and requires
@@ -462,15 +462,15 @@ too; the test is careful to check only outputs 0–14.
 
 **Background.** The encoder emits 25 frames per second; the transcript has about 15
 characters per second; nobody tells you which frame is which character. CTC [1] introduces a
-blank symbol $\varepsilon$ and defines a *path* $\pi \in \{1..C\}^{T}$ as one symbol per frame.
+blank symbol $\varepsilon$ and defines a *path* $`\pi \in \{1..C\}^{T}`$ as one symbol per frame.
 The collapse map $\mathcal{B}$ merges repeated symbols and then deletes blanks, so that
 $\mathcal{B}(\text{z z} \varepsilon \text{ o } \varepsilon \text{ o o}) = \text{zoo}$, and the
 probability of a transcript is the sum over every path that collapses to it:
 
-$$
+```math
 p(l \mid x) = \sum_{\pi \in \mathcal{B}^{-1}(l)} \prod_{t=0}^{T-1} y_t(\pi_t).
 \qquad (11)
-$$
+```
 
 The sum has an astronomical number of terms (Problem (ctc) part (b) counts them), and a
 dynamic program computes it in $O(T S)$. Interleave blanks into the label,
@@ -481,26 +481,26 @@ can stay in its state, move
 to the next state, or skip a blank, and the skip is allowed only when the target label differs
 from the label two states back (otherwise the two copies would merge):
 
-$$
+```math
 \begin{aligned}
 \alpha_t(s) &= y_t(l'_s) \cdot \Big( \alpha_{t-1}(s) + \alpha_{t-1}(s-1)
 + \big[\, l'_s \ne \varepsilon \ \wedge\ l'_s \ne l'_{s-2} \,\big]\, \alpha_{t-1}(s-2) \Big), \\
 \alpha_0 &= \big( y_0(\varepsilon),\ y_0(l_1),\ 0,\ \dots \big),
 \end{aligned}
 \qquad (12)
-$$
+```
 
 and the loss reads the two states a complete path may end in at the sequence's own last frame,
 
-$$
+```math
 \mathcal{L}_\text{CTC} = -\log p(l \mid x) = -\log\big( \alpha_{T-1}(2S) + \alpha_{T-1}(2S - 1) \big).
 \qquad (13)
-$$
+```
 
 ![Figure 3](samples/fig_ctc_trellis.png)
 
 *Figure 3. The trellis of eq. 12 for the label "zoo" over 7 frames. States run upward through
-$l' = \varepsilon\, z\, \varepsilon\, o\, \varepsilon\, o\, \varepsilon$; every reachable state
+$`l' = \varepsilon\, z\, \varepsilon\, o\, \varepsilon\, o\, \varepsilon`$; every reachable state
 at frame $t$ receives its own value and the one below (blue) from frame $t - 1$, and a label
 state also receives the one two below (black) when that label differs from the one two states
 back. The red dashed skip from the first "o" to the second is forbidden: the path must pass
@@ -599,10 +599,10 @@ effective regulariser in ASR: two frequency masks of up to 15 bins and two time 
 utterance's valid frames, not to zero, for a reason the Notice explains. Word error rate is
 edit distance over words, normalised by the number of reference words,
 
-$$
+```math
 \mathrm{WER} = \frac{\#\text{substitutions} + \#\text{deletions} + \#\text{insertions}}{N_\text{ref}},
 \qquad (14)
-$$
+```
 
 summed over the corpus before dividing (so long utterances weigh more), and it can exceed 1.
 Character error rate is the same with characters.
@@ -672,21 +672,21 @@ The training loss is L1 on the mel chunks plus a binary cross-entropy on the sto
 positive weight $w = 8$, because the positive class happens once per utterance, the stop term
 scaled by $\lambda = 0.5$ (`--stop-coef`) against the L1:
 
-$$
+```math
 \mathcal{L}_\text{TTS} = \frac{1}{M F r} \sum_{j, k} \big| \hat{m}_{j,k} - m_{j,k} \big|
 \;+\; \frac{\lambda}{M} \sum_{j} \Big( - w\, s_j \log \sigma(\hat{s}_j) - (1 - s_j) \log\big(1 - \sigma(\hat{s}_j)\big) \Big),
 \qquad (15)
-$$
+```
 
 with $s_j = 1$ only at the final step; both sums run over the $M$ valid steps of each utterance,
 not the padding. The weight has a side effect worth deriving ($\lambda$ does not: it scales the
 whole stop term and leaves its minimiser alone). If the true stop probability at a step is $p$,
 the value of $\sigma$ that minimises the weighted BCE is not $p$ but
 
-$$
+```math
 \sigma^\star = \frac{w p}{w p + (1 - p)},
 \qquad (16)
-$$
+```
 
 so the inference rule "stop when $\sigma > 0.5$" fires at a true probability of $p = 1 / (1 + w)$,
 one ninth for $w = 8$. Problem (tts) part (c) asks for the derivation; §7 measures the effect.
@@ -698,18 +698,18 @@ Griffin-Lim [10] recovers a phase that is *consistent* with $A$ by alternating p
 Let $c_n$ be the STFT rebuilt at round $n$ and $\tilde{c}_n$ the phase estimate fed into round
 $n + 1$; start from $\tilde{c}_0 = e^{i\phi}$ with a random $\phi$ and $c_0 = 0$, then
 
-$$
+```math
 c_{n+1} = \mathrm{STFT}\Big(\mathrm{ISTFT}\Big(A \odot \frac{\tilde{c}_n}{|\tilde{c}_n|}\Big)\Big),
 \qquad
 \tilde{c}_{n+1} = c_{n+1} - \frac{\gamma}{1 + \gamma}\, c_n \ \ (\text{fast Griffin-Lim}, \gamma = 0.99).
 \qquad (17)
-$$
+```
 
 With $\gamma = 0$ this is the original algorithm; the momentum term [11] extrapolates along the
 last step and converges in far fewer rounds (on the test's 0.6 s signal, 32 iterations with
 momentum reach a spectral convergence of 0.13, which the plain iteration has not reached after
 100). The reference default is 32 iterations; `say` and `roundtrip` use 60. Quality is measured
-by spectral convergence $\| |c| - A \| / \| A \|$. This is the stand-in for
+by spectral convergence $`\| |c| - A \| / \| A \|`$. This is the stand-in for
 a neural vocoder: Tacotron 2 used a WaveNet conditioned on the mel, today's systems use
 HiFi-GAN or Vocos [12, 13], and the difference is the metallic timbre you will hear in "Try it".
 Module 11 (`modules/11_audio/README.md`) builds the neural codec that replaces this step and
@@ -1097,7 +1097,7 @@ $3{,}001$), $1{,}500$ encoder positions after the stride-2 conv; $1{,}500^2 \tim
 | frames per character (71 characters) | 1.62 | 21.1 |
 | attention score entries per forward | 634,800 | 108,000,000 |
 
-Of Whisper's 1,500 positions only $4.58 / 30 = 15\%$ (about 229) carry speech for this clip; the
+Of Whisper's 1,500 positions only $`4.58 / 30 = 15\%`$ (about 229) carry speech for this clip; the
 other 85% attend over zero-padding, which is the price of a fixed 30 s window and the reason
 Whisper's decoder, not its encoder, is what people optimise for latency.
 
@@ -1106,7 +1106,7 @@ Whisper's decoder, not its encoder, is what people optimise for latency.
 <details><summary>Problem (asr_encoder) part (b): parameter accounting for the reference recogniser</summary>
 
 One block: attention $4 d^2 = 4 \times 384^2 = 589{,}824$ (four bias-free projections);
-SwiGLU $3 d\, d_\text{ff} = 3 \times 384 \times 1536 = 1{,}769{,}472$; two RMSNorms $2 \times 384 = 768$;
+SwiGLU $`3 d\, d_\text{ff} = 3 \times 384 \times 1536 = 1{,}769{,}472`$; two RMSNorms $2 \times 384 = 768$;
 total $2{,}360{,}064$, of which 75% is the FFN. Eight blocks: $18{,}880{,}512$.
 
 Subsampler: `conv1` $1 \times 64 \times 3 \times 3 + 64 = 640$; `conv2` $64 \times 64 \times 3 \times 3 + 64 = 36{,}928$;
@@ -1126,7 +1126,7 @@ $384 \times 29 = 11{,}136$.
 | CTC head | 11,136 |
 | **total** | **19,421,120** |
 
-That is the 19.4M the script prints. The FFNs hold $14{,}155{,}776 / 19{,}421{,}120 = 73\%$ of
+That is the 19.4M the script prints. The FFNs hold $`14{,}155{,}776 / 19{,}421{,}120 = 73\%`$ of
 the parameters and the attention 24%; the whole front half of the network (subsampler) is 2.7%.
 The FFN share is what makes a SwiGLU block with $d_\text{ff} = 4d$ heavier than the base
 model's ratio would suggest: three matrices, not two.

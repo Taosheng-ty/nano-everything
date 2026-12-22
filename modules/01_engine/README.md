@@ -198,10 +198,10 @@ MiB only where the engine prints them.
 
 The one quantity the whole module keeps returning to is the cache a token costs:
 
-$$
+```math
 b_\text{tok} = 2\, L\, H_{kv}\, d_h\, s \quad\text{bytes per token},
 \qquad (1)
-$$
+```
 
 the factor 2 for K and V. For Llama-3-8B in bf16 that is $2 \cdot 32 \cdot 8 \cdot 128 \cdot 2 =
 131{,}072$ bytes, 128 KiB per token; `KVPool.bytes_per_token()` computes the same thing for
@@ -219,13 +219,13 @@ it fast on a GPU, one bottleneck at a time; its tests skip without CUDA and §12
 a new tensor each time, and gives every step a different shape, which rules out CUDA
 graphs later. Over a $T$-token generation the copies add up to
 
-$$
+```math
 \sum_{t=1}^{T} t\, b_\text{tok} = \frac{T (T + 1)}{2}\, b_\text{tok}
 \quad\text{bytes moved, quadratic in } T,
 \qquad (2)
-$$
+```
 
-against the $T\, b_\text{tok}$ the cache actually holds. Every engine instead allocates once
+against the $`T\, b_\text{tok}`$ the cache actually holds. Every engine instead allocates once
 and writes into a slot.
 
 **Spec.** `StaticLayerKVCache(batch, heads, max_len, d_head)` owns `k, v` of shape
@@ -270,22 +270,22 @@ PagedAttention [1] borrows virtual memory from operating systems. K/V live in a 
 **block table**, a list of physical block ids for its logical blocks $0, 1, 2, \dots$ A
 token at logical position $p$ lives in physical **slot**
 
-$$
+```math
 \text{slot}(p) = \text{table}\big[\lfloor p / P \rfloor\big] \cdot P + (p \bmod P),
 \qquad
 \text{blocks}(T) = \lceil T / P \rceil ,
 \qquad (3)
-$$
+```
 
 so blocks are allocated on demand, waste is under one block per sequence (Figure 1), and
 (§6) blocks can be shared. How many blocks a GPU has is not a free parameter in a real
 engine: with $M$ bytes of device memory, a utilisation fraction $u$, $W$ bytes of weights
 and a profiled peak activation footprint $A$,
 
-$$
+```math
 n_\text{pages} = \left\lfloor \frac{u\, M - W - A}{P\, b_\text{tok}} \right\rfloor ,
 \qquad (4)
-$$
+```
 
 which is exactly what vLLM computes at start-up (`determine_available_memory`,
 `get_kv_cache_config`) and SGLang from `mem_fraction_static`. This module takes
@@ -367,10 +367,10 @@ that notices is the attention mask. A chunk of $n$ queries for a sequence that a
 $c$ computed tokens sits at absolute positions $c, \dots, c + n - 1$ and sees keys
 $0, \dots, c + n - 1$, so the mask is the rectangle
 
-$$
+```math
 \text{mask}_{ij} = [\, j \le c + i \,], \qquad 0 \le i < n,\; 0 \le j < c + n ,
 \qquad (5)
-$$
+```
 
 the familiar square `tril` being the special case $c = 0$.
 
@@ -424,10 +424,10 @@ a **token budget** $\beta$; running sequences take what they need (1 token in de
 while their prompt is still being computed); leftover budget admits waiting requests. In
 order over the running list and then the waiting queue, sequence $i$ gets
 
-$$
+```math
 n_i = \min\Big( T_i - c_i,\; \beta - \sum_{j < i} n_j \Big),
 \qquad (6)
-$$
+```
 
 and a prompt longer than the remaining budget is simply computed across several steps: that is
 **chunked prefill** (Sarathi-Serve [10]), and it is not a feature, it is a consequence of
@@ -445,13 +445,13 @@ Why batching is worth the complexity is a two-term cost model. A decode step rea
 weights once and the cache of every sequence, and does $F_\text{tok}$ FLOPs per sequence
 (eq. 12 gives $F_\text{tok}$), so
 
-$$
+```math
 t_\text{step}(N) \approx \max\!\left( \frac{W + N\, T\, b_\text{tok}}{\mathcal{B}},\;
 \frac{N\, F_\text{tok}}{\Phi} \right) + t_0,
 \qquad
 \text{throughput} = \frac{N}{t_\text{step}(N)} ,
 \qquad (7)
-$$
+```
 
 with $t_0$ the launch and Python overhead. Until the cache term or the compute term takes
 over, $t_\text{step}$ is nearly flat in $N$ and throughput grows almost linearly with the
@@ -577,10 +577,10 @@ requests sharing a prefix produce identical K/V for it. Sampling parameters do n
 matter. Therefore KV for a prefix is a pure function of the token ids, and full blocks
 can be looked up by **content**. vLLM keys each full block $b$ by a **chained hash**,
 
-$$
+```math
 h_b = \mathcal{H}\big( h_{b-1},\; x_{bP : (b+1)P},\; \text{salt} \big), \qquad h_{-1} = \varnothing ,
 \qquad (8)
-$$
+```
 
 and chaining is essential: the same 16 tokens after a different prefix have different K/V.
 Note that the lookup alone does not expose a per-block hash, because `allocate` stops at
@@ -592,11 +592,11 @@ hash → block. Refcounts protect blocks in use. Blocks whose refcount drops to 
 memory is needed. Blocks filled during decode get hashed too, so turn two of a chat hits on
 turn one's answer. Because only full blocks are keyed, a shared prefix of $S$ tokens saves
 
-$$
+```math
 \text{reused}(S) = \Big\lfloor \frac{S}{P} \Big\rfloor P
 \quad\text{tokens of prefill, minus one block when the whole prompt hits,}
 \qquad (9)
-$$
+```
 
 the granularity cost you pay for a hash table instead of a trie (§8).
 
@@ -667,11 +667,11 @@ verifies all of them in one forward; the accepted prefix plus one **bonus** toke
 first mismatch position are kept. If each draft token is accepted independently with
 probability $\alpha$, a verify step yields
 
-$$
+```math
 \mathbb{E}[\tau] = \sum_{j=0}^{k} \alpha^{j} = \frac{1 - \alpha^{k+1}}{1 - \alpha}
 \quad\text{tokens (Leviathan et al. [4], eq. 1)},
 \qquad (10)
-$$
+```
 
 between 1 (nothing accepted, the bonus token alone) and $k + 1$. The cheapest draft of all
 is vLLM's `ngram` method: find the last $n$ tokens earlier in the sequence and propose
@@ -784,28 +784,28 @@ an **online softmax** [39, 40] so no score matrix exists, and does the whole thi
 launch for all sequences and heads. Visiting the keys block by block with scores $s_j$ and
 values $v_j$, the running state $(m, \ell, a)$ is updated as
 
-$$
+```math
 m' = \max\big(m, \max_j s_j\big), \qquad
 \ell' = \ell\, e^{m - m'} + \sum_j e^{s_j - m'}, \qquad
 a' = a\, e^{m - m'} + \sum_j e^{s_j - m'}\, v_j ,
 \qquad (11)
-$$
+```
 
-and the output is $a / \ell$ after the last block: exactly $\mathrm{softmax}(s)\, V$,
+and the output is $a / \ell$ after the last block: exactly $`\mathrm{softmax}(s)\, V`$,
 computed in one pass without ever holding all of $s$.
 
 Why "memory-bound" is not a slogan but a number: one decode step does about $2 N_p$ FLOPs
 of matrix-vector work per sequence plus the attention reads, and must move the weights and
 every sequence's cache through HBM. Per sequence at context $T$,
 
-$$
+```math
 F_\text{tok} \approx 2 N_p + 4\, L\, T\, H\, d_h, \qquad
 I(N) = \frac{N\, F_\text{tok}}{W + N\, T\, b_\text{tok}}
 \;\xrightarrow{N \to \infty}\; \frac{F_\text{tok}}{T\, b_\text{tok}},
 \qquad
 \text{ridge} = \frac{\Phi}{\mathcal{B}} ,
 \qquad (12)
-$$
+```
 
 where $I(N)$ is the arithmetic intensity of a batch-$N$ step in FLOP per byte and the
 roofline model [17, 22] says the step is bandwidth-bound whenever $I(N)$ is below the
@@ -816,7 +816,7 @@ hardware ridge. Figure 3 plots eq. 12 at Llama-3-8B shapes; the written part com
 *Figure 3. The decode roofline of eq. 12 for Llama-3-8B on one H100 (ridge $989 / 3.35 =
 295$ FLOP/B). At batch 1 a step is 1.1 FLOP per byte, 270× below the ridge. Growing the batch
 amortises the weights, but every extra sequence brings its own cache, so the intensity
-saturates at $F_\text{tok} / (T\, b_\text{tok})$: 34 FLOP/B at 4k context in bf16, 8 at 32k.
+saturates at $`F_\text{tok} / (T\, b_\text{tok})`$: 34 FLOP/B at 4k context in bf16, 8 at 32k.
 Halving the cache bytes (FP8 KV, §11) doubles the asymptote; so do GQA and MLA (Module 13,
 `modules/13_attn/README.md`).*
 
@@ -917,13 +917,13 @@ SGLang's) uses one `k_scale` and one `v_scale` per layer, calibrated offline and
 from the checkpoint or left at 1.0, so the attention kernel dequantises with a scalar
 multiply. What you implement is **per-token, per-head dynamic** scaling,
 
-$$
+```math
 \sigma_{t,h} = \frac{\max_j |x_{t,h,j}|}{448}, \qquad
 \hat{x}_{t,h} = \mathrm{fp8}\!\big(x_{t,h} / \sigma_{t,h}\big)\, \sigma_{t,h},
 \qquad
 b_\text{tok}^{\,\text{fp8}} = 2 L H_{kv} d_h \cdot 1 + 2 L H_{kv} \cdot 4 ,
 \qquad (13)
-$$
+```
 
 a fresh scale at write time, the online scheme LMDeploy [34] uses for its quantised KV
 cache and a common research setting (KIVI [28], KVQuant [29]), not the serving default. The
@@ -983,11 +983,11 @@ engines shard the vocabulary too). The KV cache is naturally sharded: each rank 
 only its heads. The price is on the critical path of every token: with $t_\text{ar}$ the
 latency of one small all-reduce,
 
-$$
+```math
 t_\text{comm} = 2\, L\, t_\text{ar} \quad\text{per decode step}, \qquad
 t_\text{mem} \approx \frac{W / \text{tp}}{\mathcal{B}} \quad\text{per rank at } N = 1 ,
 \qquad (14)
-$$
+```
 
 so TP divides the weight-read time by $\text{tp}$ and adds a fixed communication term that
 does not shrink (Pope et al. [22] work this trade through for PaLM).
@@ -1084,21 +1084,21 @@ $q$: accept $x$ with probability $\min(1, p(x) / q(x))$; on rejection, sample fr
 residual $\mathrm{norm}\big((p - q)^+\big)$ and stop. If all $k$ drafts are accepted,
 sample a bonus token from $p_k$. The identity that makes this legitimate is
 
-$$
+```math
 \Pr[\text{output} = x]
 = q(x) \min\!\Big(1, \frac{p(x)}{q(x)}\Big)
 + \Big( 1 - \sum_y \min\big(p(y), q(y)\big) \Big)\, \frac{(p(x) - q(x))^+}{\sum_y (p(y) - q(y))^+}
 = p(x) ,
 \qquad (15)
-$$
+```
 
 and the written part asks you to prove it. The per-position acceptance probability is the
 overlap of the two distributions,
 
-$$
+```math
 \alpha = \sum_x \min\big(p(x), q(x)\big) = 1 - \tfrac{1}{2} \| p - q \|_1 ,
 \qquad (16)
-$$
+```
 
 which is the $\alpha$ of eq. 10. A deterministic draft like n-gram is the special case
 $q = \delta_x$: accept with probability $p(x)$, otherwise sample from $p$ with $x$ removed.
@@ -1411,7 +1411,7 @@ is the first thing people do when "the KV cache is too small".
 
 Static batching runs until the longest request finishes: 80 steps. The eight requests produce
 $10 + 20 + \dots + 80 = 360$ tokens, so the rate is $360 / 80 = 4.5$ tokens per step and the
-mean slot occupancy is $360 / (8 \cdot 80) = 56\%$. Continuous batching with a backlog refills
+mean slot occupancy is $`360 / (8 \cdot 80) = 56\%`$. Continuous batching with a backlog refills
 every slot the step after it empties, so every step carries 8 tokens: 8 tokens per step, a
 ratio of $8 / 4.5 = 1.8\times$. Since by eq. 7 the step costs the same $t$ either way, the
 ratio is the throughput gain; the gain is entirely the idle slots, which is why the
@@ -1451,7 +1451,7 @@ engines turn n-gram speculation on by default for structured workloads.
 Eq. 12 at $N_p = 8.03 \times 10^9$, $L = 32$, $T = 4096$, $H = 32$, $d_h = 128$:
 $F_\text{tok} = 2 \cdot 8.03 \times 10^9 + 4 \cdot 32 \cdot 4096 \cdot 32 \cdot 128 =
 16.06 \times 10^9 + 2.15 \times 10^9 = 18.2 \times 10^9$ FLOP. Bytes: weights $W = 16.06
-\times 10^9$ plus the cache $T\, b_\text{tok} = 4096 \cdot 131{,}072 = 0.54 \times 10^9$, so
+\times 10^9$ plus the cache $`T\, b_\text{tok} = 4096 \cdot 131{,}072 = 0.54 \times 10^9`$, so
 $16.6 \times 10^9$ B. Alone, the bytes take $16.6 \times 10^9 / 3.35 \times 10^{12} = 4.96$ ms
 and the FLOPs $18.2 \times 10^9 / 989 \times 10^{12} = 18.4$ µs: a ratio of 270. The intensity
 is $I(1) = 18.2 / 16.6 = 1.1$ FLOP/B against a ridge of $989 / 3.35 = 295$ FLOP/B.
@@ -1465,8 +1465,8 @@ is $I(1) = 18.2 / 16.6 = 1.1$ FLOP/B against a ridge of $989 / 3.35 = 295$ FLOP/
 | ratio (memory / compute) | 270 |
 | intensity vs ridge | 1.1 vs 295 FLOP/B |
 
-The asymptote of eq. 12 at this context is $F_\text{tok} / (T\, b_\text{tok}) = 18.2 \times 10^9
-/ 0.54 \times 10^9 = 34$ FLOP/B, nine times below the ridge: no batch size makes the step
+The asymptote of eq. 12 at this context is $`F_\text{tok} / (T\, b_\text{tok}) = 18.2 \times 10^9
+/ 0.54 \times 10^9 = 34`$ FLOP/B, nine times below the ridge: no batch size makes the step
 compute-bound, because every added sequence brings 0.54 GB of cache reads along with its 18
 GFLOP. At $T = 512$ the asymptote is 243 FLOP/B, still under the ridge; only shorter contexts,
 a smaller cache per token (GQA already gave 4× here; FP8 doubles the asymptote to 68 before scale bytes, 66 with them, Figure 3)
@@ -1479,10 +1479,10 @@ field's attention variants (Module 13, `modules/13_attn/README.md`) are all cach
 
 Eq. 13 at Llama-3-8B shapes: the fp8 payload is $2 \cdot 32 \cdot 8 \cdot 128 \cdot 1 = 65{,}536$
 B per token and the fp32 scales add $2 \cdot 32 \cdot 8 \cdot 4 = 2{,}048$ B, so
-$b_\text{tok}^{\,\text{fp8}} = 67{,}584$ B, a compression of $131{,}072 / 67{,}584 = 1.94\times$
+$`b_\text{tok}^{\,\text{fp8}} = 67{,}584`$ B, a compression of $131{,}072 / 67{,}584 = 1.94\times$
 against bf16; a per-tensor static scale stores one number per layer and tensor, so it reaches
-$2.0\times$. The overhead is $4 / d_h = 4 / 128 = 3.1\%$ of the payload and depends only on the
-head width: at $d_h = 64$ it is $6.3\%$ and the ratio drops to $1.88\times$. The engine's
+$2.0\times$. The overhead is $`4 / d_h = 4 / 128 = 3.1\%`$ of the payload and depends only on the
+head width: at $d_h = 64$ it is $`6.3\%`$ and the ratio drops to $1.88\times$. The engine's
 `KVPool.bytes_per_token()` computes exactly these two terms, which is what
 `test_fp8_pool_roundtrip_and_memory` compares against fp32.
 
@@ -1493,8 +1493,8 @@ head width: at $d_h = 64$ it is $6.3\%$ and the ratio drops to $1.88\times$. The
 Eq. 14: $t_\text{comm} = 2 \cdot 80 \cdot 10$ µs $= 1.6$ ms per decode step, independent of
 batch and of TP degree. Weights in bf16 are $2 \cdot 70.6 \times 10^9 = 141$ GB; at TP $= 8$
 each rank reads $141 / 8 = 17.7$ GB per step, $17.7 \times 10^9 / 3.35 \times 10^{12} = 5.3$
-ms, so communication is $1.6 / (5.3 + 1.6) = 23\%$ of the step. At TP $= 4$ each rank reads
-35.3 GB in 10.5 ms and the share falls to $1.6 / (10.5 + 1.6) = 13\%$ (TP $= 2$ would need 70.6
+ms, so communication is $`1.6 / (5.3 + 1.6) = 23\%`$ of the step. At TP $= 4$ each rank reads
+35.3 GB in 10.5 ms and the share falls to $`1.6 / (10.5 + 1.6) = 13\%`$ (TP $= 2$ would need 70.6
 GB per GPU and does not fit next to a cache on 80 GB). For rollout generation, where
 throughput matters and latency per token does not, the rule is the smallest TP that fits the
 weights and the cache you need, and more independent replicas; TP buys latency at a fixed
@@ -1511,10 +1511,10 @@ $\Pr[\text{accept}] = \sum_y \min(p(y), q(y))$ and $\Pr[\text{reject}] = 1 - \su
 $\sum_y p(y) = 1$. On rejection the output is drawn from the residual $r(x) = (p(x) -
 q(x))^+ / \sum_y (p(y) - q(y))^+$, so
 
-$$
+```math
 \Pr[\text{output} = x] = \min(p(x), q(x)) + \sum_y (p(y) - q(y))^+ \cdot
 \frac{(p(x) - q(x))^+}{\sum_y (p(y) - q(y))^+} = \min(p(x), q(x)) + (p(x) - q(x))^+ = p(x),
-$$
+```
 
 because $\min(a, b) + (a - b)^+ = a$ for any $a, b$. That is eq. 15, and nothing about $q$
 was used beyond its being a distribution, which is why any draft works.

@@ -172,25 +172,25 @@ and the one §8 trains.
 calls the tokens spacetime patches: cut each frame into $p \times p$ patches and lay them out
 $t$-major, then rows, then columns,
 
-$$
+```math
 N_v = T \cdot \frac{H}{p} \cdot \frac{W}{p}, \qquad
 n(t, h, w) = t \cdot \frac{H}{p}\frac{W}{p} + h \cdot \frac{W}{p} + w,
 \qquad (1)
-$$
+```
 
 with each token holding the $C p^2$ values of its patch. This is exactly what CogVideoX
 (`patch_size = 2` on latents) [2], Wan 2.1 and HunyuanVideo ($1 \times 2 \times 2$) [3, 4] do,
 SAME up to the fact that we patchify pixels instead of VAE latents (SIMPLIFIED, see §2).
 Positions are three integers $(t, h, w)$. A rotary embedding [19] rotates the $i$-th pair of
 coordinates of a query or key by an angle proportional to a position; a 3-D RoPE assigns each
-of the $d_h / 2$ pairs to one axis $a(i) \in \{t, h, w\}$ and rotates it by that axis's
+of the $d_h / 2$ pairs to one axis $`a(i) \in \{t, h, w\}`$ and rotates it by that axis's
 coordinate,
 
-$$
+```math
 \theta_i(t, h, w) = \text{pos}_{a(i)} \cdot \Theta^{-2i/d_h}, \qquad
 \big(R(\text{pos}_q)\, q\big) \cdot \big(R(\text{pos}_k)\, k\big) \text{ depends only on } \text{pos}_q - \text{pos}_k,
 \qquad (2)
-$$
+```
 
 so attention scores are translation-invariant along every axis separately. *Which
 frequencies* each axis gets is where the designs differ, and it matters:
@@ -212,10 +212,10 @@ frequencies* each axis gets is where the designs differ, and it matters:
    the same scheme with a different tie rule: pair $i$ goes to the axis with the largest
    fraction of its quota still unused,
 
-$$
+```math
 a(i) = \arg\max_{a \in \{t, h, w\}} \frac{s_a - u_a(i)}{s_a}, \qquad u_a(i) = \#\{\, j < i : a(j) = a \,\},
 \qquad (3)
-$$
+```
 
    ties to the lower axis index, so $(2, 3, 3)$ gives $t, h, w, h, w, t, h, w$ and every axis
    ends up with exactly $s_a$ pairs. Same resolution guarantee as scheme 2, and text tokens
@@ -306,10 +306,10 @@ a start position, a direction from the 8 compass directions, a speed in {1, 2} p
 and exact reflection off the walls: a step that overshoots a wall is mirrored back and the
 velocity component flips,
 
-$$
+```math
 y \leftarrow -y \;\; (y < 0), \qquad y \leftarrow 2\, y_{\max} - y \;\; (y > y_{\max}), \qquad y_{\max} = S - s_\text{digit},
 \qquad (4)
-$$
+```
 
 and the same for $x$. The caption is produced from the same parameters: *"a 3 moves up and
 right quickly and bounces, a 7 moves down slowly."* Starts are chosen so that no digit bounces
@@ -358,22 +358,22 @@ time embedding, and the modulation layer is **zero-initialised** (adaLN-Zero), s
 starts as the identity and the network starts by predicting zero velocity. The time enters
 through sinusoidal features in the DiT convention,
 
-$$
+```math
 e(t) = \big[\, \cos(1000\, t\, f_i) \;\big|\; \sin(1000\, t\, f_i) \,\big]_{i < 128}, \qquad f_i = 10000^{-i / 128},
 \qquad c = W_2\, \text{silu}(W_1\, e(t)),
 \qquad (5)
-$$
+```
 
 and each block computes
 
-$$
+```math
 \begin{aligned}
 (\beta_a, \gamma_a, g_a, \beta_f, \gamma_f, g_f) &= W_\text{ada}\, \text{silu}(c), \qquad W_\text{ada} = 0 \text{ at init}, \\
 x &\leftarrow x + g_a \odot \text{Attn}\big(\text{RMSNorm}(x)(1 + \gamma_a) + \beta_a\big), \\
 x &\leftarrow x + g_f \odot \text{SwiGLU}\big(\text{RMSNorm}(x)(1 + \gamma_f) + \beta_f\big).
 \end{aligned}
 \qquad (6)
-$$
+```
 
 Attention is bidirectional over the whole `[text ; video]` sequence, so text conditions the
 video *in context*, with no cross-attention module. That is CogVideoX's layout (text tokens in
@@ -388,13 +388,13 @@ concatenates the zero-padded conditioning latent with no mask, and Stable Video 
 no mask channel at all (noise-augmented latent concat plus a CLIP embedding).
 
 Inside attention, queries and keys are RMS-normalised per head before RoPE (QK-norm [11]).
-Because a rotation preserves norms and RMSNorm fixes $\|q\| = \sqrt{d_h}\, g_q$, the logits
+Because a rotation preserves norms and RMSNorm fixes $`\|q\| = \sqrt{d_h}\, g_q`$, the logits
 are bounded,
 
-$$
+```math
 \frac{|q \cdot k|}{\sqrt{d_h}} \;\le\; \frac{\|q\|\,\|k\|}{\sqrt{d_h}} \;=\; \sqrt{d_h}\; g_q\, g_k,
 \qquad (7)
-$$
+```
 
 with $g_q, g_k$ the learned RMSNorm gains (written as scalars; with per-dimension gains read
 $\max_i |g_{q,i}| \cdot \max_i |g_{k,i}|$), so no input scale can saturate the softmax.
@@ -402,11 +402,11 @@ $\max_i |g_{q,i}| \cdot \max_i |g_{k,i}|$), so no input scale can saturate the s
 **Attention cost.** With $N = L + N_v$ tokens and width $d$, the two matrix products of
 attention ($QK^\top$ and $PV$) cost, per block,
 
-$$
+```math
 \text{MACs}_\text{attn} = 2 N^2 d, \qquad \text{MACs}_\text{proj} = 4 N d^2, \qquad
 \text{MACs}_\text{ffn} = k\, N d\, d_\text{ff} \;\; (k = 2 \text{ for GELU}, 3 \text{ for SwiGLU}),
 \qquad (8)
-$$
+```
 
 and only the first term is quadratic in $N$. At our 1048 tokens it is a minority of the
 compute; at the tens of thousands of tokens a 5-second 480p latent produces it is the
@@ -466,7 +466,7 @@ diverged within 500 steps (smoothed loss 0.014 at step 10 000, 0.52 at 10 500, g
 290 by 10 700); resuming the healthy 10k checkpoint at a lower lr diverged the same way (gradient
 norm 1592 at step 10 600).
 Normalising q and k per head (Dehghani et al. 2023, *Scaling ViTs to 22B* [11]) caps the
-logits at $\sqrt{d_h}\, g_q g_k$ (eq. 7) and is now standard: CogVideoX uses LayerNorm QK-norm,
+logits at $`\sqrt{d_h}\, g_q g_k`$ (eq. 7) and is now standard: CogVideoX uses LayerNorm QK-norm,
 Wan 2.1 and HunyuanVideo RMSNorm (as here), SD3 RMSNorm. The test
 `test_attention_qk_norm_bounds_logits` scales the input by 1000 and checks the output does
 not blow up.
@@ -485,29 +485,29 @@ the bottom.
 **Background.** Rectified flow / flow matching [7, 8] draws a straight line from data to
 noise and trains the network to predict the constant velocity along it,
 
-$$
+```math
 x_t = (1 - t)\, x_0 + t\, \varepsilon, \qquad \frac{d x_t}{d t} = \varepsilon - x_0 = \frac{x_t - x_0}{t},
 \qquad (9)
-$$
+```
 
-$$
+```math
 \mathcal{L} = \mathbb{E}_{t, x_0, \varepsilon}\; \frac{1}{|\mathcal{G}|} \sum_{\tau \in \mathcal{G}}
 \big\| \hat v_\theta(x_t, t, \text{text})_\tau - (\varepsilon - x_0)_\tau \big\|^2_\text{mean over pixels},
 \qquad (10)
-$$
+```
 
 where $\mathcal{G}$ is the set of *generated* frames (clean conditioning frames enter $x_t$ as
 $x_0$ and are excluded from the sum). Sampling integrates $dx/dt = \hat v$ from $t = 1$ to $0$
 with any ODE solver; on the grid $t_0 = 1 > t_1 > \dots > t_K = 0$,
 
-$$
+```math
 \begin{aligned}
 \text{Euler:}\quad x_{k+1} &= x_k - \Delta t_k\, \hat v(x_k, t_k), \\
 \text{Heun:}\quad \tilde x_{k+1} &= x_k - \Delta t_k\, \hat v(x_k, t_k), \qquad
 x_{k+1} = x_k - \frac{\Delta t_k}{2}\Big(\hat v(x_k, t_k) + \hat v(\tilde x_{k+1}, t_{k+1})\Big),
 \end{aligned}
 \qquad (11)
-$$
+```
 
 with the clean frames re-imposed on $x_k$ and on $\tilde x_{k+1}$ before every model call.
 Heun [21] is second order and costs two model calls per step; the last step, into $t = 0$, is
@@ -516,10 +516,10 @@ $2K - 1$ calls. Compared with DDPM this is the same family with a different sche
 parameterisation, but the straight path makes few-step sampling work and the math fits in
 three lines. SD3 [9] samples $t$ from a logit-normal,
 
-$$
+```math
 t = \sigma(z), \;\; z \sim \mathcal{N}(0, 1), \qquad p(t) = \frac{\varphi(\mathrm{logit} t)}{t (1 - t)},
 \qquad (12)
-$$
+```
 
 so training concentrates on the middle noise levels where the problem is hardest. Fidelity:
 Wan 2.1 and HunyuanVideo train exactly this objective (`flow_prediction` /
@@ -597,16 +597,16 @@ mask channel, never noised, excluded from the loss, re-imposed at every sampling
 Dropping the caption with probability 0.1 during training gives the model an unconditional
 mode, which is what classifier-free guidance [10] needs:
 
-$$
+```math
 \hat v_g = \hat v_u + g\, (\hat v_c - \hat v_u), \qquad
 \hat v_u = \hat v_\theta(x_t, t, \varnothing), \;\; \hat v_c = \hat v_\theta(x_t, t, \text{text}),
 \qquad (13)
-$$
+```
 
 where $\varnothing$ masks every text token. With $g = 1$ this is exactly the conditional model;
 $g > 1$ extrapolates away from the unconditional prediction. Because the velocity of a Gaussian
 path is an affine function of the score, eq. 13 is the velocity of the sharpened distribution
-$p(x_t \mid c)^{g}\, p(x_t)^{1 - g} \propto p(x_t)\, p(c \mid x_t)^{g}$: guidance up-weights the
+$`p(x_t \mid c)^{g}\, p(x_t)^{1 - g} \propto p(x_t)\, p(c \mid x_t)^{g}`$: guidance up-weights the
 evidence for the caption by a power of $g$.
 
 **Spec.** `make_clean_mask(B, T, num_clean)` (provided). `apply_condition_dropout(text_mask,
@@ -652,26 +652,26 @@ single clip (SIMPLIFIED: we replace them with exact oracles, which only a synthe
 affords). In this world you can do better. Given the first frame and the caption the future is
 deterministic, so reconstruction metrics against the exact future are meaningful,
 
-$$
+```math
 \text{PSNR}(a, b) = 10 \log_{10} \frac{1}{\text{MSE}(a, b)} \;\; \text{dB}, \qquad a, b \in [0, 1],
 \qquad (14)
-$$
+```
 
-$$
+```math
 \text{SSIM}(a, b) = \Big\langle \frac{(2 \mu_a \mu_b + c_1)(2 \sigma_{ab} + c_2)}{(\mu_a^2 + \mu_b^2 + c_1)(\sigma_a^2 + \sigma_b^2 + c_2)} \Big\rangle_{\text{windows}},
 \qquad c_1 = 0.01^2,\; c_2 = 0.03^2,
 \qquad (15)
-$$
+```
 
 with means and (biased) variances over a uniform $7 \times 7$ window [18]. The intensity
 centroid of a single-digit clip,
 
-$$
+```math
 \bar y_\tau = \frac{\sum_{y, x} y\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
 \bar x_\tau = \frac{\sum_{y, x} x\, I_\tau(y, x)}{\sum_{y, x} I_\tau(y, x)}, \qquad
 \text{dir} = \mathrm{sign}_{\pm 0.5}\big(\bar{c}_{n_c - 1 + 3} - \bar{c}_{n_c - 1}\big),
 \qquad (16)
-$$
+```
 
 between the last given frame $n_c - 1$ and the third generated frame after it (frames 0 and 3
 when one frame is given) tells you whether the motion matched the expected direction (the sign
@@ -684,7 +684,7 @@ about motion.
 
 **Spec.** `psnr(a, b, frames)`: eq. 14 per clip over the selected frames. `ssim(a, b,
 window=7)`: eq. 15 per clip. `centroid(video)`: $(B, T, 2)$ as $(y, x)$. `motion_direction(video,
-k=3, dead_zone=0.5, start=0)`: $(B, 2)$ in $\{-1, 0, 1\}$ from frame `start` to frame `start + k`.
+k=3, dead_zone=0.5, start=0)`: $(B, 2)$ in $`\{-1, 0, 1\}`$ from frame `start` to frame `start + k`.
 `direction_accuracy(video, clips, k=3, num_cond=1, target=None)`: fraction of single-digit clips
 whose motion from frame `num_cond − 1` to frame `num_cond − 1 + k` (clamped to the clip) matches
 the caption's `(dy, dx)`, or, when the ground-truth clips are passed as `target`, their motion over
@@ -1132,8 +1132,8 @@ video tokens, plus 226 text tokens in the same sequence, $17{,}776$.
 (ii) Wan, $N = 32{,}760$, $d = 1536$, $d_\text{ff} = 8960$, per block:
 attention matrices $2 N^2 d = 2 \cdot 32{,}760^2 \cdot 1536 = 3.3 \times 10^{12}$ MACs;
 projections $4 N d^2 = 4 \cdot 32{,}760 \cdot 1536^2 = 3.1 \times 10^{11}$;
-FFN $2 N d\, d_\text{ff} = 2 \cdot 32{,}760 \cdot 1536 \cdot 8960 = 9.0 \times 10^{11}$.
-Share of the attention matrices: $3.3 / (3.3 + 0.31 + 0.90) = 73\%$ (about 70% once the
+FFN $`2 N d\, d_\text{ff} = 2 \cdot 32{,}760 \cdot 1536 \cdot 8960 = 9.0 \times 10^{11}`$.
+Share of the attention matrices: $`3.3 / (3.3 + 0.31 + 0.90) = 73\%`$ (about 70% once the
 cross-attention's $\approx 2 \times 10^{11}$ is included). Over 30 blocks the attention matrices
 alone cost $2 \times 3.3 \times 10^{12} \times 30 = 2.0 \times 10^{14}$ FLOPs per forward pass,
 200 TFLOPs; the whole forward is about $2.8 \times 10^{14}$, and 50 sampler steps with CFG (100
@@ -1144,8 +1144,8 @@ many; attention-matrix MACs grow by $(75{,}600 / 32{,}760)^2 = 5.3\times$ (to $1
 10^{13}$ per block at the same width), while the projections and FFN grow only $2.3\times$.
 
 (iv) Ours, $N = 1048$, $d = 384$, SwiGLU $d_\text{ff} = 1024$: attention $2 N^2 d = 8.4 \times
-10^{8}$, projections $4 N d^2 = 6.2 \times 10^{8}$, FFN $3 N d\, d_\text{ff} = 1.2 \times 10^{9}$;
-share $8.4 / (8.4 + 6.2 + 12.4) = 31\%$.
+10^{8}$, projections $4 N d^2 = 6.2 \times 10^{8}$, FFN $`3 N d\, d_\text{ff} = 1.2 \times 10^{9}`$;
+share $`8.4 / (8.4 + 6.2 + 12.4) = 31\%`$.
 
 The attention matrices are the only term quadratic in $N$, and $N$ is a product of three
 axes, so doubling the resolution or the clip length multiplies that term by four while every
@@ -1189,7 +1189,7 @@ $t = \sigma(z)$ is monotone with inverse $z = \mathrm{logit} t$ and $dz/dt = 1 /
 t))$, so $p(t) = \varphi(\mathrm{logit} t) \cdot \frac{1}{t (1 - t)}$ with $\varphi$ the
 standard normal density. At $t = 0.5$: $\mathrm{logit} = 0$, $\varphi(0) = 0.3989$,
 $p = 0.3989 / 0.25 = 1.60$. At $t = 0.1$: $\mathrm{logit} = \ln(1/9) = -2.197$,
-$\varphi(-2.197) = 0.3989\, e^{-2.414} = 0.0357$, $p = 0.0357 / 0.09 = 0.40$. Ratio $p(0.5) /
+$`\varphi(-2.197) = 0.3989\, e^{-2.414} = 0.0357`$, $p = 0.0357 / 0.09 = 0.40$. Ratio $p(0.5) /
 p(0.1) = 4.0$: the middle of the schedule is trained four times as often as $t = 0.1$ (and,
 by symmetry, as $t = 0.9$). The standard deviation is 0.21 against the uniform's $1 / \sqrt{12}
 = 0.29$, which is what the test pins.

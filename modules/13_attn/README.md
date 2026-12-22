@@ -154,22 +154,22 @@ against it.
 
 **Background.** The base model's causal attention computes, per head $h$ and query position $t$,
 
-$$
+```math
 o_{t,h} = \sum_{j \le t} \mathrm{softmax}_j\!\left(\frac{q_{t,h} \cdot k_{j,h}}{\sqrt{d_h}}\right) v_{j,h},
 \qquad q_{t,h} = W_{q,h} x_t,\; k_{j,h} = W_{k,h} x_j,\; v_{j,h} = W_{v,h} x_j,
 \qquad (1)
-$$
+```
 
 and at inference every $k_{j,h}, v_{j,h}$ of the prefix is cached, $2 H d_h$ numbers per token
 per layer. Multi-query attention [1] shares one K and one V head across all query heads;
 grouped-query attention [2] interpolates: $H_{kv}$ KV heads, each shared by $r = H / H_{kv}$
 query heads,
 
-$$
+```math
 k_{j,h} = k_{j,\lfloor h / r \rfloor}, \qquad v_{j,h} = v_{j,\lfloor h / r \rfloor},
 \qquad \text{cache per token per layer} = 2 H_{kv} d_h .
 \qquad (2)
-$$
+```
 
 Llama 3 (8 KV heads for 32–128 query heads) [16], Mistral [5], Qwen2/3, Gemma 2/3 [6, 7] and
 gpt-oss all use it; it is the default attention of 2024–2025 dense models. The quality cost
@@ -178,10 +178,10 @@ to look for; the keys mostly need to be distinguishable), and the cache shrinks 
 $H / H_{kv}$. Ainslie's second contribution matters as much as the first: an existing MHA
 checkpoint can be *converted* by mean-pooling the K/V projection heads of each group,
 
-$$
+```math
 W_{k,g}^{\text{GQA}} = \frac{1}{r} \sum_{i = 0}^{r-1} W_{k,\, g r + i}, \qquad g = 0, \dots, H_{kv} - 1,
 \qquad (3)
-$$
+```
 
 and the same for $W_v$, then "uptrained" for a few percent of the original compute.
 
@@ -239,39 +239,39 @@ shared head directly, which is where GQA's memory saving becomes a bandwidth sav
 "how many numbers per token". MLA compresses each token's K and V into one latent of
 dimension $d_c$ (512 in V2/V3, against $H d_h = 16{,}384$ for MHA) and up-projects per head:
 
-$$
+```math
 c_j = \mathrm{RMSNorm}(W_{dkv} x_j) \in \mathbb{R}^{d_c}, \qquad
 k^{\text{nope}}_{j,h} = W_{uk,h} c_j, \qquad v_{j,h} = W_{uv,h} c_j .
 \qquad (4)
-$$
+```
 
 Only $c_j$ is cached. The catch is RoPE [23]: it multiplies $k$ by a position-dependent rotation
 $R_j$, so if the whole key were rotated the up-projection could not be pulled out of the dot
 product. MLA therefore keeps a small *decoupled* rotated part: one shared rotated key of
 dimension $d_r$ (64 in V2/V3) that is cached alongside $c_j$, and a per-head rotated query part,
 
-$$
+```math
 k^{\text{rope}}_j = R_j W_{kr} x_j \in \mathbb{R}^{d_r}, \qquad
 q_{t,h} = \big[\, q^{\text{nope}}_{t,h} \,;\, R_t\, q^{\text{rope}}_{t,h} \,\big] = \big[\, W_{q,h} x_t \,\big]_{\text{split}},
 \qquad (5)
-$$
+```
 
-$$
+```math
 s_{t,j,h} = \frac{ q^{\text{nope}}_{t,h} \cdot W_{uk,h} c_j \;+\; (R_t q^{\text{rope}}_{t,h}) \cdot k^{\text{rope}}_j }{\sqrt{d_h + d_r}} .
 \qquad (6)
-$$
+```
 
 DeepSeek-V3, V3.1, V3.2 and Kimi K2 (1T parameters, 2025) [4, 17] all keep this layer unchanged.
 
 At inference the up-projections are **absorbed**. Because $W_{uk,h}$ does not depend on the
 position,
 
-$$
+```math
 q^{\text{nope}}_{t,h} \cdot W_{uk,h} c_j = \big(W_{uk,h}^{\!\top} q^{\text{nope}}_{t,h}\big) \cdot c_j
 \qquad\text{and}\qquad
 \sum_j p_{t,j,h}\, W_{uv,h} c_j = W_{uv,h} \Big(\sum_j p_{t,j,h}\, c_j\Big),
 \qquad (7)
-$$
+```
 
 so the query is mapped into latent space once per step and dotted with the cached latents,
 and attention runs over latents with $W_{uv}$ applied once to the result. Per-head K and V
@@ -332,10 +332,10 @@ per query, and the absorbed path attends over only those.
 so memory is $O(W)$ regardless of context. The mask is the only change to attention: query
 $t$ sees keys $j$ with
 
-$$
+```math
 0 \le t - j < W, \qquad \text{i.e. } j \in \{\, t - W + 1, \dots, t \,\}.
 \qquad (8)
-$$
+```
 
 Information still propagates: after $L$ layers a token has seen up to $L (W - 1) + 1$
 positions, through the hidden states. Gemma 2 alternates local ($W = 4096$) and global
@@ -384,27 +384,27 @@ swa,swa,swa,gqa`).
 ## §4 Gated DeltaNet
 
 **Background.** Linear attention [10] replaces the softmax with a running sum: a state
-$S_t = \sum_{j \le t} k_j v_j^{\!\top} \in \mathbb{R}^{d_k \times d_v}$ and an output
-$o_t = S_t^{\!\top} q_t$. Its problem is that writes only ever *add*: storing a new value under
+$`S_t = \sum_{j \le t} k_j v_j^{\!\top} \in \mathbb{R}^{d_k \times d_v}`$ and an output
+$`o_t = S_t^{\!\top} q_t`$. Its problem is that writes only ever *add*: storing a new value under
 an old key leaves the old value in the sum. DeltaNet [11] writes the *error* instead,
 
-$$
+```math
 S_t = \big(I - \beta_t k_t k_t^{\!\top}\big) S_{t-1} + \beta_t k_t v_t^{\!\top},
 \qquad (9)
-$$
+```
 
 which for $\beta_t = 1$ and unit-norm $k_t$ erases whatever was stored under $k_t$ and inserts
 $v_t$ (one step of online gradient descent on the key-value regression; with
-$S \in \mathbb{R}^{d_k \times d_v}$ and read-out $S^{\!\top} q$, the projector acts on the key side). Gated DeltaNet [12]
+$S \in \mathbb{R}^{d_k \times d_v}$ and read-out $`S^{\!\top} q`$, the projector acts on the key side). Gated DeltaNet [12]
 adds Mamba-2's scalar forget gate $\alpha_t \in (0, 1)$ [13] in front of the state. Writing
 $u_t$ for the error, the recurrence the layer runs is
 
-$$
+```math
 u_t = \beta_t\big(v_t - \alpha_t S_{t-1}^{\!\top} k_t\big), \qquad
 S_t = \alpha_t S_{t-1} + k_t u_t^{\!\top}, \qquad
 o_t = S_t^{\!\top} q_t .
 \qquad (10)
-$$
+```
 
 It is the linear layer Qwen3-Next (2025, 3 Gated DeltaNet layers per attention layer, 80B
 total / 3B active) [14] and Kimi Linear (2025, a DeltaNet variant with channel-wise gates)
@@ -412,20 +412,20 @@ total / 3B active) [14] and Kimi Linear (2025, a DeltaNet variant with channel-w
 choices and differ only in the write rule. With $g_t = \sum_{i \le t} \log \alpha_i$ the recurrence unrolls to
 *attention over errors with a decay mask*,
 
-$$
+```math
 o_t = e^{g_t}\, S_0^{\!\top} q_t + \sum_{j \le t} e^{\,g_t - g_j}\, (q_t \cdot k_j)\, u_j ,
 \qquad (11)
-$$
+```
 
 and the errors inside a chunk solve a unit lower-triangular linear system (the "WY
 representation" of a product of Householder-like factors [19]), because $u_t$ depends on the
 state after the earlier tokens of the same chunk:
 
-$$
+```math
 (I + A)\, u = \beta \odot V - \mathrm{diag}(\beta e^{g})\, K S_0, \qquad
 A_{tj} = \beta_t\, e^{\,g_t - g_j}\, (k_t \cdot k_j) \;\; (j < t), \; A_{tj} = 0 \;\; (j \ge t),
 \qquad (12)
-$$
+```
 
 where $u$, $V$ and $K$ stack the chunk's $u_t$, $v_t$ and $k_t$ as rows ($C \times d$). The right-hand
 side depends on $S_0$, so the solve is split into two state-free solves: $U = (I + A)^{-1} (\beta \odot V)$
@@ -433,13 +433,13 @@ and $W = (I + A)^{-1} \mathrm{diag}(\beta e^{g}) K$ (what `fla` calls the pseudo
 pseudo-keys), and $u = U - W S_0$ once $S_0$ is known. So the chunked algorithm is: build $A$,
 solve for $U$ and $W$ once per chunk, then sweep the chunks carrying the state,
 
-$$
+```math
 \begin{aligned}
 u &= U - W S_0, &\qquad O &= (e^{g} \odot Q)\, S_0 + (M \odot Q K^{\!\top})\, u, \\
 S_C &= e^{g_C} S_0 + K^{\!\top}\big(e^{\,g_C - g} \odot u\big), &\qquad M_{tj} &= e^{\,g_t - g_j}\,[j \le t] .
 \end{aligned}
 \qquad (13)
-$$
+```
 
 ![Figure 2](results/fig_chunked_delta.png)
 
@@ -449,8 +449,8 @@ arrives through the carried state $S$ (red arrows); the upper triangle is masked
 exponential so that no $e^{g_t - g_j}$ with $g_t > g_j$ is ever formed.*
 
 The rest of the block is Qwen3-Next's: one projection to $[q, k, v, z]$ and one to $[b, a]$, a
-short causal depthwise conv on $[q, k, v]$, L2-normalised $q$ and $k$ (so $k k^{\!\top}$ is a
-projector and $I - \beta k k^{\!\top}$ cannot blow up), keys grouped like GQA ($H_k$ key heads
+short causal depthwise conv on $[q, k, v]$, L2-normalised $q$ and $k$ (so $`k k^{\!\top}`$ is a
+projector and $`I - \beta k k^{\!\top}`$ cannot blow up), keys grouped like GQA ($H_k$ key heads
 repeated to $H_v$ value heads), $\beta = \sigma(b)$,
 $\log \alpha = -\exp(A_{\log}) \cdot \mathrm{softplus}(a + \text{dt\textunderscore bias})$, a per-head
 RMSNorm gated by $\mathrm{silu}(z)$, and an output projection. Inference keeps
@@ -488,9 +488,9 @@ prefill, `delta_rule_step` for a single token; gated per-head norm, `out_proj`.
 >
 > (b) *Written: erase and insert* (2 points). Take $\alpha_t = 1$, $\beta_t = 1$ and a unit
 > vector $k$. Starting from $S_0$, write $(k, v_1)$ then $(k, v_2)$ with eq. 9 (equivalently eq.
-> 10). Show that $S_2^{\!\top} k = v_2$ regardless of $S_0$ and $v_1$, and that for any $k'$
-> with $k' \cdot k = 0$, $S_2^{\!\top} k' = S_0^{\!\top} k'$. Then say in one sentence what the
-> same two writes leave in a plain linear-attention state ($S_t = S_{t-1} + k_t v_t^{\!\top}$).
+> 10). Show that $`S_2^{\!\top} k = v_2`$ regardless of $S_0$ and $v_1$, and that for any $k'$
+> with $k' \cdot k = 0$, $`S_2^{\!\top} k' = S_0^{\!\top} k'`$. Then say in one sentence what the
+> same two writes leave in a plain linear-attention state ($`S_t = S_{t-1} + k_t v_t^{\!\top}`$).
 > **Deliverable:** a derivation of at most ten lines plus the sentence.
 >
 > (c) *Written: state versus cache at Qwen3-Next shapes* (1 point). Qwen3-Next's Gated
@@ -520,11 +520,11 @@ linear-time layer with occasional full attention: the linear layers carry most o
 sequence cheaply and the attention layers give exact recall where it is needed. The cache is
 then a few attention layers' KV plus a fixed recurrent state,
 
-$$
+```math
 \text{numbers}(T) = \underbrace{n_{\text{attn}} \cdot 2 H_{kv} d_h T}_{\text{grows with } T}
 \;+\; \underbrace{n_{\text{lin}} \cdot \big(H_v d^2 + (d_{\text{conv}} - 1)(2 H_k d + H_v d)\big)}_{\text{constant}} .
 \qquad (14)
-$$
+```
 
 per sequence, times the bytes per number (4 in fp32, 2 in bf16); `cache_bytes` is this formula.
 
@@ -804,8 +804,8 @@ Where to read the real code, by section:
 - **Gated attention + partial RoPE** in the hybrid's attention layer (Qwen3-Next): a sigmoid
   output gate from the same input and RoPE on a quarter of the head dims; both are a few lines
   in `GroupedQueryAttention`.
-- **Mamba-2** as a second linear layer: replace the delta-rule write with $S_t = \alpha_t S_{t-1} +
-  k_t v_t^{\!\top}$ (no error term, so no triangular solve) and keep the chunk sweep; the
+- **Mamba-2** as a second linear layer: replace the delta-rule write with $`S_t = \alpha_t S_{t-1} +
+  k_t v_t^{\!\top}`$ (no error term, so no triangular solve) and keep the chunk sweep; the
   sequential-vs-chunked test carries over unchanged. Nemotron-H's layer (Jamba [20] uses the
   original Mamba).
 - **MLA from MHA** (TransMLA [21]): convert the base checkpoint's K/V projections into a
@@ -888,24 +888,24 @@ is the whole context after the first global layer; the local layers then only de
 
 <details><summary>Problem (gdn) part (b): erase and insert</summary>
 
-With $\alpha = \beta = 1$ and $\|k\| = 1$, eq. 9 reads $S_t = (I - k k^{\!\top}) S_{t-1} + k v_t^{\!\top}$.
+With $\alpha = \beta = 1$ and $`\|k\| = 1`$, eq. 9 reads $`S_t = (I - k k^{\!\top}) S_{t-1} + k v_t^{\!\top}`$.
 Transpose it and apply to $k$:
 
-$$
+```math
 S_t^{\!\top} k = S_{t-1}^{\!\top}(I - k k^{\!\top})\, k + v_t\,(k^{\!\top} k) = S_{t-1}^{\!\top}(k - k) + v_t = v_t .
-$$
+```
 
 So one write already makes the read-out under $k$ equal to the value just written, whatever
-the state held before; after $(k, v_1)$ then $(k, v_2)$, $S_2^{\!\top} k = v_2$ independently of
+the state held before; after $(k, v_1)$ then $(k, v_2)$, $`S_2^{\!\top} k = v_2`$ independently of
 $S_0$ and $v_1$ (erase and insert). For $k' \perp k$:
 
-$$
+```math
 S_t^{\!\top} k' = S_{t-1}^{\!\top}(I - k k^{\!\top})\, k' + v_t\,(k^{\!\top} k') = S_{t-1}^{\!\top} k' ,
-$$
+```
 
-so $S_2^{\!\top} k' = S_0^{\!\top} k'$: other keys are untouched (the write is rank one and lives
-in the span of $k$). Plain linear attention, $S_t = S_{t-1} + k v_t^{\!\top}$, leaves
-$S_2^{\!\top} k = S_0^{\!\top} k + v_1 + v_2$: both values superposed on top of whatever was there,
+so $`S_2^{\!\top} k' = S_0^{\!\top} k'`$: other keys are untouched (the write is rank one and lives
+in the span of $k$). Plain linear attention, $`S_t = S_{t-1} + k v_t^{\!\top}`$, leaves
+$`S_2^{\!\top} k = S_0^{\!\top} k + v_1 + v_2`$: both values superposed on top of whatever was there,
 which is the interference the delta rule removes.
 
 </details>

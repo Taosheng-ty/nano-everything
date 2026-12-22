@@ -148,10 +148,10 @@ for training. The only new module is a `BidirectionalAttention` subclass whose `
 drops the causal mask.
 
 **Notation.** $B$ batch, $T$ sequence length, $V$ the real vocabulary size
-(`vocab_size`), $m$ the `[MASK]` token (`mask_id = vocab_size`). $x_0 \in \{0..V-1\}^T$ a
+(`vocab_size`), $m$ the `[MASK]` token (`mask_id = vocab_size`). $`x_0 \in \{0..V-1\}^T`$ a
 clean sequence, $x_t$ its corruption at noise level $t \in (0, 1]$, where $t$ is the
 probability that a token is masked ($t = 0$ clean, $t = 1$ all masks; MDLM's $\alpha_t$ is
-$1 - t$). $\mathcal{M}(x_t) = \{\, i : x_t^i = m \,\}$ the masked positions,
+$1 - t$). $`\mathcal{M}(x_t) = \{\, i : x_t^i = m \,\}`$ the masked positions,
 $\mathrm{CE}_i(x_t) = -\log p_\theta(x_0^i \mid x_t)$ the denoiser's cross-entropy at
 position $i$. $n$ the number of *scored* positions (the sequence minus a prompt), $S$ a
 subset of them, $G$ the number of generated tokens, $L$ layers, $d$ the model width, $N$
@@ -167,21 +167,21 @@ so D3PM [1] defined discrete corruption processes, and the one that won is
 **absorbing-state** diffusion: each token is independently replaced by a special `[MASK]`
 token with probability $t$, and once masked it stays masked,
 
-$$
+```math
 q(x_t^i \mid x_0^i) = (1 - t)\, \delta_{x_0^i} + t\, \delta_{m}, \qquad
 q(x_t \mid x_0) = \prod_{i=1}^{T} q(x_t^i \mid x_0^i), \qquad t \in (0, 1] .
 \qquad (1)
-$$
+```
 
 At $t = 0$ the sequence is clean; at $t = 1$ it is all masks (Figure 1, top left). MDLM [2],
 MD4 [3] and LLaDA [5] all use exactly this, with $t$ continuous. One noise level is drawn
 per sequence. MDLM draws the batch's levels with a **low-discrepancy** (stratified)
 sampler: one uniform $u$ and
 
-$$
+```math
 t_b = \big(u + b / B\big) \bmod 1, \qquad b = 0, \dots, B - 1,
 \qquad (2)
-$$
+```
 
 whose sorted values are spaced exactly $1/B$ apart, so every batch covers the whole range
 of noise levels. The marginal of each $t_b$ is still uniform; only the joint changes.
@@ -225,11 +225,11 @@ theorem rather than an empirical shortcut. For the absorbing process the posteri
 clean token given the corrupted sequence depends only on *which tokens are visible*, not on
 the noise level that hid the others:
 
-$$
+```math
 q(x_0^i \mid x_t) = p_{\text{data}}\big(x_0^i \,\big|\, \{x_0^j : j \notin \mathcal{M}(x_t)\}\big)
 \qquad \text{for } i \in \mathcal{M}(x_t),
 \qquad (3)
-$$
+```
 
 so the optimal denoiser is the conditional distribution of clean data given the visible
 tokens and does not depend on $t$ at all (RADD [4], "your absorbing discrete diffusion
@@ -292,12 +292,12 @@ run needs to beat the from-scratch run's loss at the same step.
 a generative model because there is no density it bounds. The masked-diffusion ELBO [2, 3,
 4] turns out to be almost the same expression:
 
-$$
+```math
 -\log p_\theta(x_0) \;\le\; \mathcal{L}(x_0) \;=\;
 \mathbb{E}_{t \sim U(0,1)}\, \mathbb{E}_{x_t \sim q(\cdot \mid x_0, t)}
 \Big[\, \frac{1}{t} \sum_{i \in \mathcal{M}(x_t)} -\log p_\theta(x_0^i \mid x_t) \,\Big] .
 \qquad (4)
-$$
+```
 
 Dividing by the sequence length $T$ gives nats per token, and $\exp$ of that is a perplexity
 **upper bound**. The $1/t$ weight is what makes it a bound: at small $t$ few tokens are
@@ -315,14 +315,14 @@ conditional probability $(t - s)/t$). With the standard parameterisation $p_\the
 $\hat{x}_0 \sim p_\theta(\cdot \mid x_t)$, the two distributions share the "stay masked"
 mass and differ only in what they reveal, so the KL per masked position is
 
-$$
+```math
 \mathrm{KL}\big(q(x_s^i \mid x_t, x_0)\,\big\|\, p_\theta(x_s^i \mid x_t)\big)
 = \frac{t - s}{t}\, \big(-\log p_\theta(x_0^i \mid x_t)\big), \qquad i \in \mathcal{M}(x_t) .
 \qquad (5)
-$$
+```
 
-Summing eq. 5 over the $N$ steps with $t - s = 1/N$ is a Riemann sum of $\int_0^1 (1/t)\,
-\mathbb{E}[\sum_{\mathcal{M}} \mathrm{CE}_i]\, dt$, which is eq. 4 (Problem (elbo_loss) part
+Summing eq. 5 over the $N$ steps with $t - s = 1/N$ is a Riemann sum of $`\int_0^1 (1/t)\,
+\mathbb{E}[\sum_{\mathcal{M}} \mathrm{CE}_i]\, dt`$, which is eq. 4 (Problem (elbo_loss) part
 (b) asks you to write this out, and to show that any other masking schedule gives the same
 integral after a change of variable, which is why nobody tunes schedules for absorbing
 diffusion; MDLM §3.4, "Invariance to the noise schedule").
@@ -331,12 +331,12 @@ The integral over $t$ can also be done in closed form. For $n$ scored positions,
 probability that exactly the subset $S$ (with $|S| = k$) is masked at level $t$ is
 $t^k (1 - t)^{n - k}$, so
 
-$$
+```math
 \mathcal{L}(x_0) = \sum_{k = 1}^{n} \;\sum_{|S| = k}\; w_k \sum_{i \in S} \mathrm{CE}_i(x_0 \text{ with } S \text{ masked}),
 \qquad
 w_k = \int_0^1 t^{k - 1} (1 - t)^{n - k}\, dt = \frac{(k-1)!\,(n-k)!}{n!} = \frac{1}{k \binom{n}{k}} .
 \qquad (6)
-$$
+```
 
 Every subset size $k$ gets total weight $1/k$ shared equally among its $\binom{n}{k}$
 subsets. Eq. 6 is what `window_nll_bound` (§5) enumerates exactly for short windows, what
@@ -382,13 +382,13 @@ batch. `training_step_loss(model, x0, low_discrepancy, generator)` is one traini
 > reconstruction term at $t_1 = 1/N$ vanishes in the same limit: say why). (ii) Now let the
 > masking probability be an arbitrary strictly increasing $\mu(t)$ with $\mu(0) = 0$,
 > $\mu(1) = 1$ (MDLM's $1 - \alpha_t$); the posterior reveal probability becomes
-> $(\mu(t) - \mu(s)) / \mu(t)$. Show that the limit is $\int_0^1 \frac{\mu'(t)}{\mu(t)}
-> \mathbb{E}[\sum_{\mathcal{M}} \mathrm{CE}_i]\, dt$ and that the substitution $u = \mu(t)$
+> $(\mu(t) - \mu(s)) / \mu(t)$. Show that the limit is $`\int_0^1 \frac{\mu'(t)}{\mu(t)}
+> \mathbb{E}[\sum_{\mathcal{M}} \mathrm{CE}_i]\, dt`$ and that the substitution $u = \mu(t)$
 > turns it back into eq. 4. **Deliverable:** a derivation of at most ten lines.
 >
 > (c) *Written: the bound as a sum over mask subsets* (2 points). (i) Derive $w_k$ in
-> eq. 6 from $\int_0^1 \frac{1}{t}\, t^k (1 - t)^{n - k}\, dt$ using
-> $\int_0^1 t^{a-1}(1-t)^{b-1} dt = \frac{(a-1)!\,(b-1)!}{(a+b-1)!}$ for integers $a, b
+> eq. 6 from $`\int_0^1 \frac{1}{t}\, t^k (1 - t)^{n - k}\, dt`$ using
+> $`\int_0^1 t^{a-1}(1-t)^{b-1} dt = \frac{(a-1)!\,(b-1)!}{(a+b-1)!}`$ for integers $a, b
 > \ge 1$. (ii) Write out eq. 6 for $n = 2$ with the four conditionals
 > $\mathrm{CE}(x^1 \mid m, m)$, $\mathrm{CE}(x^2 \mid m, m)$, $\mathrm{CE}(x^1 \mid m, x^2)$,
 > $\mathrm{CE}(x^2 \mid x^1, m)$ and show it equals the average over the two generation
@@ -421,43 +421,43 @@ finishes each block before starting the next (Figure 1, bottom), which keeps the
 left-to-right structure the data has while still decoding several tokens per step. With
 $n$ masked positions in a block and `steps` steps, step $s$ reveals
 
-$$
+```math
 k_s = \Big\lfloor \frac{n}{\texttt{steps}} \Big\rfloor + \mathbb{1}\big[\, s < n \bmod \texttt{steps} \,\big],
 \qquad \sum_{s} k_s = n,
 \qquad (7)
-$$
+```
 
 the remainder going to the earliest steps (LLaDA's `get_num_transfer_tokens`).
 Classifier-free guidance [8] carries over from image diffusion: run the denoiser on the
 input and on the input with the prompt masked (the unconditional prediction) and
 extrapolate the logits,
 
-$$
+```math
 \ell = (1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}, \qquad
 \ell_{\text{uncond}} = f_\theta\big(x \text{ with the prompt positions set to } m\big) .
 \qquad (8)
-$$
+```
 
 What this costs is the subject of the written part. One denoiser forward over $S$ tokens of
 a model with $N$ parameters in its blocks and output head (the embedding lookup is free)
 costs
 
-$$
+```math
 F(S) = 2 N S + 4 L S^2 d \quad \text{FLOPs},
 \qquad (9)
-$$
+```
 
 two FLOPs per parameter per token plus the attention scores and values ($2 S^2 d$ each per
 layer). A diffusion sampler that takes `steps` total steps to produce $G$ tokens runs
 `steps` forwards over the whole $S = P + G$ sequence, while an autoregressive decoder with a
 KV cache runs one forward over one token per generated token:
 
-$$
+```math
 \text{FLOPs per generated token:}\qquad
 \text{diffusion} = \frac{\texttt{steps} \cdot F(S)}{G}, \qquad
 \text{AR} = 2 N + 4 L \bar{S} d \;\; (\bar{S} \text{ the mean cache length}) .
 \qquad (10)
-$$
+```
 
 ![Figure 3](samples/fig_sampling_cost.png)
 
@@ -509,7 +509,7 @@ gen_length)`; with `cfg_scale > 0` the prompt positions are the `cfg_keep` set.
 > (b) *Written: forward passes and FLOPs per generated token at LLaDA-8B shapes* (3
 > points). LLaDA-8B has $L = 32$ layers, $d = 4096$, SwiGLU FFN with $d_{ff} = 12288$
 > (three matrices), 32 attention heads with 32 KV heads, vocabulary $V = 126{,}464$, untied
-> embedding and output head. Its blocks hold $N_{\text{blocks}} = 32 \cdot (4 d^2 + 3 d\, d_{ff})$
+> embedding and output head. Its blocks hold $`N_{\text{blocks}} = 32 \cdot (4 d^2 + 3 d\, d_{ff})`$
 > parameters and the output head $N_{\text{head}} = V d$; in eq. 9 use the sum
 > $N = N_{\text{blocks}} + N_{\text{head}}$ (the embedding lookup costs no FLOPs). Generate
 > $G = 256$ tokens from an empty prompt, so $S = 256$ throughout. (i) Compute $N$ and
@@ -556,14 +556,14 @@ estimates $-\log p(\text{continuation} \mid \text{prompt})$, which is how LLaDA 
 multiple-choice benchmarks. Two Monte-Carlo estimators of that conditional bound share the
 expectation in eq. 6. The §3 training estimator draws $t$ and masks each of the $n$ scored
 positions independently (Bernoulli). LLaDA's evaluator (`get_log_likelihood.py`) instead
-draws the *count* $l$ uniformly from $\{1, \dots, n\}$, masks exactly $l$ scored positions
+draws the *count* $l$ uniformly from $`\{1, \dots, n\}`$, masks exactly $l$ scored positions
 chosen uniformly, and weights by $n / l$:
 
-$$
+```math
 \hat{\mathcal{L}}_{\text{fixed}}(x_0) = \frac{n}{l} \sum_{i \in S_l} \mathrm{CE}_i(x_0 \text{ with } S_l \text{ masked}),
 \qquad l \sim U\{1, \dots, n\}, \quad S_l \sim U\{S : |S| = l\} .
 \qquad (11)
-$$
+```
 
 Its expectation is eq. 6 (Problem (conditioning) part (c)), but the number of masked tokens
 no longer fluctuates for a given $l$, and a one-token continuation is scored *exactly* in a
@@ -586,8 +586,8 @@ with `keep = positions < prompt_len`; `scheme="fixed_count"` is eq. 11. Both ave
 > DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k "infill_only or nll_bound_conditional or cfg"
 > ```
 > `test_cfg_exact_oracle_one_step_greedy` pins the sign and scale of guidance exactly: with
-> one step and greedy decoding the output must be the argmax of $(1 + w)\, \ell_{\text{cond}}
-> - w\, \ell_{\text{uncond}}$. `test_nll_bound_conditional_llada_fixed_count_scheme`
+> one step and greedy decoding the output must be the argmax of $`(1 + w)\, \ell_{\text{cond}}
+> - w\, \ell_{\text{uncond}}`$. `test_nll_bound_conditional_llada_fixed_count_scheme`
 > requires the fixed-count bound of a one-token continuation to equal its exact conditional
 > NLL in a single round (to 1e-5), and the two-token case to converge to `window_nll_bound`
 > over 600 rounds. `test_nll_bound_conditional_shape_and_prompt_never_masked` gives the
@@ -1007,8 +1007,8 @@ system has a component with no counterpart here (why).
 | Variable-length training | none: fixed 256-token windows | LLaDA pretraining cuts 1% of documents to a random length; SFT pads responses with EOS to a fixed length so the model learns to stop | OMITTED (pretraining only; see the Try-it Notice) |
 | Initialisation | from scratch, or `--init-from-ar` with the AR weights loaded unchanged | LLaDA: scratch; Dream-7B: Qwen2.5-7B weights plus a one-position *shift* so the AR head's next-token alignment is reused | SIMPLIFIED (no shift; Appendix B) |
 | Sampler | iterative unmasking, low-confidence or random remasking, semi-AR blocks, `steps` **per block**, temperature + top-p sampling, confidence = probability of the sampled token under the sampled distribution (`denoise`, `predict_x0`, eq. 7) | LLaDA `generate.py` (Algorithm 5): same remasking rules; `steps` is the **total** split across blocks; temperature via Gumbel noise on the logits (equivalent to sampling), confidence from the untempered softmax, no top-p | SIMPLIFIED (steps unit, confidence definition) |
-| Classifier-free guidance | $(1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}$, uncond = prompt replaced by `[MASK]` (eq. 8) | LLaDA `generate.py` / `get_log_likelihood.py`, same formula (`cfg_scale`) | SAME |
-| Likelihood | `estimate_nll_bound(scheme="fixed_count")`: mask exactly $l \sim U\{1..n\}$ tokens, weight $n/l$ (eq. 11, reported); `"bernoulli"` for training logs | LLaDA `get_log_likelihood.py`: the fixed-count estimator with the counts $l$ stratified across the batch (as eq. 2 stratifies $t$), 128 MC samples | SAME (counts i.i.d. here) |
+| Classifier-free guidance | $`(1 + w)\, \ell_{\text{cond}} - w\, \ell_{\text{uncond}}`$, uncond = prompt replaced by `[MASK]` (eq. 8) | LLaDA `generate.py` / `get_log_likelihood.py`, same formula (`cfg_scale`) | SAME |
+| Likelihood | `estimate_nll_bound(scheme="fixed_count")`: mask exactly $`l \sim U\{1..n\}`$ tokens, weight $n/l$ (eq. 11, reported); `"bernoulli"` for training logs | LLaDA `get_log_likelihood.py`: the fixed-count estimator with the counts $l$ stratified across the batch (as eq. 2 stratifies $t$), 128 MC samples | SAME (counts i.i.d. here) |
 | Exact window bound | `window_nll_bound`: enumerate all mask subsets of a ≤ 10-token window with the weights of eq. 6 | not in any real system | n/a (pedagogical) |
 | Infilling | fixed-length `[MASK]` spans with context on both sides (`infill`); length search by likelihood (`infill_auto`) | LLaDA: the same fixed-length masking in its demos; no length search | SAME (search is ours) |
 | Recipe | AdamW, cosine (peak 1e-3 at 4 layers, 6e-4 at 8), warmup 1k, 60k–100k × 128 × 256 ≈ 2–3.3B tokens, bf16, one GPU | LLaDA: warmup-stable-decay schedule, 2.3T tokens, 0.13M H800-hours (paper §2.2) | SIMPLIFIED (scale, schedule) |
@@ -1072,15 +1072,15 @@ rounding (or a correct alternative derivation).
 <details><summary>Problem (elbo_loss) part (b): where the 1/t weight comes from</summary>
 
 (i) With $t_k = k/N$ and $s = t_k - 1/N$, eq. 5 gives for step $k$ the term
-$\frac{1/N}{t_k}\, \mathbb{E}_{x_{t_k}}\big[\sum_{i \in \mathcal{M}(x_{t_k})} \mathrm{CE}_i\big]$.
+$`\frac{1/N}{t_k}\, \mathbb{E}_{x_{t_k}}\big[\sum_{i \in \mathcal{M}(x_{t_k})} \mathrm{CE}_i\big]`$.
 The $k = 1$ term has $s = 0$ and reveal probability $1$: it is the reconstruction term
 $\mathbb{E}[-\log p_\theta(x_0 \mid x_{1/N})]$, treated below. Summing the other $N - 1$
 terms, $k = 2, \dots, N$,
 
-$$
+```math
 \sum_{k=2}^{N} \frac{1}{N} \cdot \frac{1}{t_k}\, g(t_k) \;\xrightarrow{N \to \infty}\; \int_0^1 \frac{1}{t}\, g(t)\, dt,
 \qquad g(t) = \mathbb{E}_{x_t}\Big[\sum_{i \in \mathcal{M}(x_t)} \mathrm{CE}_i(x_t)\Big],
-$$
+```
 
 which is eq. 4 (the integrand is bounded: $g(t) \le t \cdot n \cdot \max \mathrm{CE}$, since
 each of the $n$ positions is masked with probability $t$, so $g(t)/t \le n \max \mathrm{CE}$
@@ -1089,11 +1089,11 @@ $\mathbb{E}[-\log p_\theta(x_0 \mid x_{1/N})] = g(1/N) \le n \max \mathrm{CE} / 
 noise level $1/N$ almost nothing is masked, and the visible tokens are reconstructed exactly.
 
 (ii) With masking probability $\mu(t)$ the posterior reveal probability is $(\mu(t) -
-\mu(s)) / \mu(t)$, so step $k$ contributes $\frac{\mu(t_k) - \mu(t_{k-1})}{\mu(t_k)}\, g_\mu(t_k)$
+\mu(s)) / \mu(t)$, so step $k$ contributes $`\frac{\mu(t_k) - \mu(t_{k-1})}{\mu(t_k)}\, g_\mu(t_k)`$
 where $g_\mu(t)$ is the expected masked cross-entropy when each token is masked with
-probability $\mu(t)$. The sum tends to $\int_0^1 \frac{\mu'(t)}{\mu(t)}\, g_\mu(t)\, dt$.
-Substitute $u = \mu(t)$, $du = \mu'(t)\, dt$: the integral becomes $\int_0^1 \frac{1}{u}\,
-g(u)\, du$ because $g_\mu(t)$ depends on $t$ only through the masking probability $\mu(t) =
+probability $\mu(t)$. The sum tends to $`\int_0^1 \frac{\mu'(t)}{\mu(t)}\, g_\mu(t)\, dt`$.
+Substitute $u = \mu(t)$, $`du = \mu'(t)\, dt`$: the integral becomes $`\int_0^1 \frac{1}{u}\,
+g(u)\, du`$ because $g_\mu(t)$ depends on $t$ only through the masking probability $\mu(t) =
 u$. That is eq. 4 again: every strictly increasing schedule gives the same bound, the
 linear one is just the identity substitution, and the code uses it.
 
@@ -1104,24 +1104,24 @@ linear one is just the identity substitution, and the code uses it.
 (i) The probability that exactly the subset $S$ with $|S| = k$ is masked at level $t$ is
 $t^k (1 - t)^{n - k}$; multiplied by the weight $1/t$ and integrated,
 
-$$
+```math
 w_k = \int_0^1 t^{k-1} (1 - t)^{n-k}\, dt = \frac{(k-1)!\,(n-k)!}{n!}
 = \frac{1}{k} \cdot \frac{k!\,(n-k)!}{n!} = \frac{1}{k \binom{n}{k}} ,
-$$
+```
 
 using the identity with $a = k$, $b = n - k + 1$. The $\binom{n}{k}$ subsets of size $k$
 share total weight $1/k$.
 
 (ii) For $n = 2$: $w_1 = 1/2$ (two singletons) and $w_2 = 1/2$ (one pair), so
 
-$$
+```math
 \begin{aligned}
 \mathcal{L} &= \tfrac{1}{2}\,\mathrm{CE}(x^1 \mid m, x^2) + \tfrac{1}{2}\,\mathrm{CE}(x^2 \mid x^1, m)
 + \tfrac{1}{2}\big[\mathrm{CE}(x^1 \mid m, m) + \mathrm{CE}(x^2 \mid m, m)\big] \\
 &= \tfrac{1}{2}\big[\underbrace{\mathrm{CE}(x^1 \mid m, m) + \mathrm{CE}(x^2 \mid x^1, m)}_{\text{order } 1 \to 2}\big]
 + \tfrac{1}{2}\big[\underbrace{\mathrm{CE}(x^2 \mid m, m) + \mathrm{CE}(x^1 \mid m, x^2)}_{\text{order } 2 \to 1}\big],
 \end{aligned}
-$$
+```
 
 the average over the two generation orders of the chain-rule negative log-likelihood. This
 is exactly what `test_window_nll_bound_is_exact_for_one_and_two_tokens` computes by hand,
@@ -1165,8 +1165,8 @@ with the attention terms, 260 to two figures):
 $15.0 / 3350 = 4.5$ ms. One AR decode step moves 15 GB and does 15 GFLOPs (0.015 ms of
 arithmetic), so its floor is 4.5 ms: 220 tokens/s. One diffusion step over 256 tokens moves
 the same 15 GB and does $3.87 \times 10^{12} / 989 \times 10^{12} = 3.9$ ms of arithmetic,
-so its floor is $\max(4.5, 3.9) = 4.5$ ms as well. Tokens per second: $256 / (\texttt{steps}
-\cdot 4.5\,\text{ms})$ = 220 at 256 steps, 890 at 64, 7,100 at 8; guidance doubles the
+so its floor is $\max(4.5, 3.9) = 4.5$ ms as well. Tokens per second: $`256 / (\texttt{steps}
+\cdot 4.5\,\text{ms})`$ = 220 at 256 steps, 890 at 64, 7,100 at 8; guidance doubles the
 forwards (450 at 64 steps). A forward over $S$ tokens has arithmetic intensity $2 N S / 2 N
 = S$ FLOP per byte, so it becomes compute-bound at the machine balance $S^* = 989 / 3.35
 \approx 295$ tokens. At batch 1 the diffusion LM is faster than the AR decoder exactly when
@@ -1179,15 +1179,15 @@ table is no longer free.
 
 <details><summary>Problem (conditioning) part (c): two estimators, one expectation</summary>
 
-Fixed count: $l$ is uniform on $\{1, \dots, n\}$ and, given $l = k$, the subset is uniform
+Fixed count: $l$ is uniform on $`\{1, \dots, n\}`$ and, given $l = k$, the subset is uniform
 over the $\binom{n}{k}$ subsets of size $k$, so a particular $S$ with $|S| = k$ is masked with
 probability $\frac{1}{n} \cdot \frac{1}{\binom{n}{k}}$. Multiplied by the weight $n / k$ this
 gives $\frac{1}{k \binom{n}{k}} = w_k$, the weight of eq. 6, so
 $\mathbb{E}[\hat{\mathcal{L}}_{\text{fixed}}] = \sum_{S} w_{|S|} \sum_{i \in S} \mathrm{CE}_i = \mathcal{L}$.
 
 Bernoulli: the number of masked positions is $\mathrm{Bin}(n, t)$, and integrating over $t$,
-$\Pr[\text{count} = k] = \binom{n}{k} \int_0^1 t^k (1-t)^{n-k}\, dt = \binom{n}{k}
-\frac{k!\,(n-k)!}{(n+1)!} = \frac{1}{n+1}$ for every $k = 0, \dots, n$. So the Bernoulli
+$`\Pr[\text{count} = k] = \binom{n}{k} \int_0^1 t^k (1-t)^{n-k}\, dt = \binom{n}{k}
+\frac{k!\,(n-k)!}{(n+1)!} = \frac{1}{n+1}`$ for every $k = 0, \dots, n$. So the Bernoulli
 scheme also masks every count equally often (with $k = 0$ wasting one round in $n + 1$) and
 every subset of a given size equally often; the two schemes visit the same subsets with the
 same frequencies. The difference is in the weights: the fixed-count scheme applies the

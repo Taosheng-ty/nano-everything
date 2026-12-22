@@ -195,23 +195,23 @@ from-scratch model.
 The frame and token counts follow from the hop and the strides. With $N$ samples at 16 kHz
 and hop 160,
 
-$$
+```math
 T_m = 1 + \left\lfloor \frac{N}{160} \right\rfloor, \qquad
 T' = \left\lceil \frac{\lceil T_m / 2 \rceil}{2} \right\rceil, \qquad
 \text{rate} = \frac{100}{4} = 25 \text{ tokens per second},
 \qquad (1)
-$$
+```
 
 so 1 s of audio is 101 frames and 26 tokens, 10 s is 1,001 frames and 251 tokens (`audio_token_count`).
 The encoder up to the projector is **Module 6's ASR encoder without its CTC head**. Its stem
 is two stride-2 `Conv2d` over the time × mel plane with SiLU, channels × remaining bins
 flattened into a `Linear`,
 
-$$
+```math
 Z = W_p \, \mathrm{flatten}_{C, F'}\!\Big( \mathrm{SiLU}\big( \mathrm{Conv}_2 ( \mathrm{SiLU} ( \mathrm{Conv}_1 X ) ) \big) \Big)
 \in \mathbb{R}^{T' \times d_a}, \qquad X \in \mathbb{R}^{1 \times T_m \times F},
 \qquad (2)
-$$
+```
 
 which gives the same $4\times$ reduction as Whisper's two `Conv1d` plus Qwen2-Audio's pool.
 Keeping Module 6's stem means the *whole* trained Module 6 encoder can be copied in, which is
@@ -221,12 +221,12 @@ scale. Appendix A records the difference from Whisper's stem. The blocks are bid
 pre-norm blocks (RMSNorm, RoPE, SwiGLU) with a key-padding mask and no causal mask: for query
 frame $i$ of a row with $\ell'$ valid output frames,
 
-$$
+```math
 A_{ij} = \mathrm{softmax}_j \!\left( \frac{q_i \cdot k_j}{\sqrt{d_h}} + m_j \right), \qquad
 m_j = \begin{cases} 0 & j < \ell' \\
 -\infty & j \ge \ell' , \end{cases}
 \qquad (3)
-$$
+```
 
 followed by a final RMSNorm and a `Linear` into the LM width, the `ln_post → proj` tail of
 Qwen2.5-Omni's encoder.
@@ -312,7 +312,7 @@ by Module 2's `extend_vocab`, so the text checkpoint's logits over the old vocab
 untouched. With $E$ the embedding table, $a_{b,r}$ the $r$-th valid audio token of row $b$ and
 $v_{b,s}$ its $s$-th merged image token, the input to the first block at position $t$ is
 
-$$
+```math
 e_{b,t} =
 \begin{cases}
 a_{b,\, r_b(t)} & y_{b,t} = \texttt{<|audio\textunderscore pad|>} \\
@@ -320,17 +320,17 @@ v_{b,\, s_b(t)} & y_{b,t} = \texttt{<|image\textunderscore pad|>} \\
 E[y_{b,t}] & \text{otherwise},
 \end{cases}
 \qquad (4)
-$$
+```
 
 where $r_b(t)$ and $s_b(t)$ are the rank of position $t$ among row $b$'s pads of that kind, so
 the $r$-th audio pad of a row receives the $r$-th valid encoder frame. The loss covers the
 target and the final eos only:
 
-$$
+```math
 \mathcal{L} = -\frac{1}{\lvert \mathcal{T} \rvert} \sum_{(b,t) \in \mathcal{T}} \log p_\theta\big(y_{b,t+1} \mid e_{b, \le t}\big),
 \qquad \mathcal{T} = \{(b, t) : \text{label}_{b,t+1} \neq \texttt{IGNORE\textunderscore INDEX}\}.
 \qquad (5)
-$$
+```
 
 The one new difficulty is that audio runs are **ragged**: clips in a batch have different
 lengths, so each row has a different number of `<|audio_pad|>` tokens, and the encoder's
@@ -391,22 +391,22 @@ together, so M-RoPE on text is ordinary RoPE. Qwen2.5-Omni's **Time-aligned Mult
 [1] fixes what the temporal id *means*: one id is 40 ms of wall-clock time. With the running
 counter $c$,
 
-$$
+```math
 \begin{aligned}
 p(\text{text token}) &= (c,\; c,\; c), \qquad c \leftarrow c + 1, \\
 p(\text{audio token } i) &= (c + i,\; c + i,\; c + i), \\
 p(\text{image token } j) &= \big(c,\; c + \lfloor j / m_w \rfloor,\; c + (j \bmod m_w)\big),
 \end{aligned}
 \qquad (6)
-$$
+```
 
-$$
+```math
 \begin{aligned}
 p(\text{frame } k \text{ at } f \text{ fps, token } j) &= \Big(c + \big\lfloor 25\, k / f \big\rfloor,\; c + \lfloor j / m_w \rfloor,\; c + (j \bmod m_w)\Big), \\
 c &\leftarrow \max(\text{ids used so far}) + 1 \quad \text{after every block}.
 \end{aligned}
 \qquad (7)
-$$
+```
 
 An audio token advances the clock by one; a video frame sampled at $f$ frames per second sits
 at the id of its wall-clock time; an image is a single instant; text continues from the maximum
@@ -420,13 +420,13 @@ with video frames placed "based on the actual time corresponding to each frame" 
 
 Why does the id of a frame matter to attention at all? Because RoPE makes the score depend on
 the *difference* of positions. For a pair $k$ with angle $\theta_k$, rotating the query by
-$\theta_k p$ and the key by $\theta_k p'$ gives $(R(\theta_k p)\, q_k) \cdot (R(\theta_k p')\, k_k) = q_k \cdot R(\theta_k (p' - p))\, k_k$,
+$\theta_k p$ and the key by $\theta_k p'$ gives $`(R(\theta_k p)\, q_k) \cdot (R(\theta_k p')\, k_k) = q_k \cdot R(\theta_k (p' - p))\, k_k`$,
 and with the pairs split into the three sections $S_t, S_h, S_w$ of M-RoPE the whole score is
 
-$$
+```math
 s(q_p, k_{p'}) = \sum_{\sigma \in \{t, h, w\}} \; \sum_{k \in S_\sigma} q_k \cdot R\big(\theta_k\, (p'_\sigma - p_\sigma)\big)\, k_k ,
 \qquad (8)
-$$
+```
 
 a function of the three per-stream offsets only. TMRoPE therefore puts a sound and the frame
 it belongs to at temporal offset zero, and leaves the spatial offsets to say *where* in the
@@ -469,7 +469,7 @@ rows: RoPE has no weights, so the first 256 rows equal the old ones and the LM's
 > temporal ids. **Deliverable:** the six quantities with the arithmetic.
 >
 > (c) *Written: why synchronous tokens get the same temporal id* (2 points). Starting from the
-> rotation of one pair, $R(\alpha)$ with $R(\alpha)^{\!\top} R(\beta) = R(\beta - \alpha)$, derive
+> rotation of one pair, $R(\alpha)$ with $`R(\alpha)^{\!\top} R(\beta) = R(\beta - \alpha)`$, derive
 > eq. 8 for M-RoPE's three sections, and conclude: (i) what the temporal offset between an audio
 > token and the frame recorded at the same instant is under TMRoPE, independent of the chunk
 > layout; (ii) what it would be under ordinary sequential positions for the sequence of part (b),
@@ -497,7 +497,7 @@ embeddings at the pad positions (eq. 4) and the rotation (eqs. 6 to 8). Everythi
 LM's own weights, so the forward runs the LM's blocks from the outside with an external table
 of cosines and sines, `cos, sin = mrope(position_ids)` of shape $(B, T, d_h / 2)$:
 
-$$
+```math
 \begin{aligned}
 h^{(0)} &= e, \\
 \tilde h^{(l)} &= h^{(l)} + \mathrm{Attn}_l\big(\mathrm{RMSNorm}_1(h^{(l)});\; \cos, \sin\big), \\
@@ -505,7 +505,7 @@ h^{(l+1)} &= \tilde h^{(l)} + \mathrm{FFN}_l\big(\mathrm{RMSNorm}_2(\tilde h^{(l
 \text{logits} &= W_{\text{head}} \mathrm{RMSNorm}(h^{(L)}),
 \end{aligned}
 \qquad (9)
-$$
+```
 
 with a causal mask and the rotation applied to $q$ and $k$ (never $v$). With text-only input all
 three position streams equal $\mathrm{arange}(T)$, every column of the table comes from
@@ -513,11 +513,11 @@ the same row, and eq. 9 is `TransformerLM.forward` to float precision. That is t
 the module. A yes/no question is answered without decoding, from the two candidate
 log-probabilities at each row's own last prefix position $\ell_b - 1$ (rows are right-padded):
 
-$$
+```math
 P(\text{yes} \mid \text{speech}, \text{picture}) = \frac{e^{\log p_{\ell_b - 1}(\texttt{yes})}}{e^{\log p_{\ell_b - 1}(\texttt{yes})} + e^{\log p_{\ell_b - 1}(\texttt{no})}}
 = \sigma\big( \log p(\texttt{yes}) - \log p(\texttt{no}) \big),
 \qquad (10)
-$$
+```
 
 which is what every `P(yes)` in §6 and Try it reports. Generation after ragged prefixes is a
 buffer padded with eos and one full forward per step; Module 1 (`modules/01_engine/README.md`)
@@ -606,12 +606,12 @@ statistics from the same checkpoint. This is Qwen2.5-Omni's initialisation (LLM 
 vision from Qwen2.5-VL, audio from Whisper-large-v3) [1] at our scale. Total 56.3M parameters.
 The training objective is eq. 5 on every task, mixed by sampling the task of each step:
 
-$$
+```math
 \mathbb{E}[\mathcal{L}] = \sum_{\tau} w_\tau \, \mathcal{L}_\tau, \qquad
 \sum_\tau w_\tau = 1, \qquad
 \tau \in \{\text{lj}, \text{f8k\textunderscore asr}, \text{coco}, \text{match}, \text{match\textunderscore text}, \text{text}\}.
 \qquad (11)
-$$
+```
 
 **Stage A: alignment (LM frozen).** Only the encoders and projectors train: audio → text on
 LJSpeech and Flickr8k, image → text on COCO. The LM cannot drift; the encoders learn to speak
@@ -1071,7 +1071,7 @@ tokens. Sequence length $3 + 100 + 80 + 2 = 185$. After the 3 text tokens the co
 $c = 3$. Chunks are 2 s: chunk 0 holds frames 0 to 9 (timestamps $k / 5 < 2$) and audio tokens
 0 to 49 ($i / 25 < 2$), in that order (40 frame tokens, then 50 audio tokens); chunk 1 holds
 frames 10 to 19, then audio tokens 50 to 99. By eq. 7 frame $k$ has temporal id
-$3 + \lfloor 25 k / 5 \rfloor = 3 + 5k$ (3, 8, …, 98) with spatial ids in $\{3, 4\}$; by eq. 6 audio
+$3 + \lfloor 25 k / 5 \rfloor = 3 + 5k$ (3, 8, …, 98) with spatial ids in $`\{3, 4\}`$; by eq. 6 audio
 token $i$ has $(3 + i, 3 + i, 3 + i)$ (3 to 102). The maximum id used is $3 + 99 = 102$, so the
 final text resumes at 103 and ends at 104. Frame 10 (2.0 s) has $t = 3 + 50 = 53$; audio token
 50 (2.0 s) has $t = 53$: temporal distance 0. In the sequence, frame 10's first token is at index
@@ -1083,12 +1083,12 @@ the 10 frames of chunk 1 that sit between them.
 <details><summary>Problem (tmrope) part (c): why synchronous tokens get the same temporal id</summary>
 
 1. RoPE rotates pair $k$ of a vector at position $p$ by $R(\theta_k p)$; rotations in the plane
-   commute and $R(\alpha)^{\!\top} = R(-\alpha)$, so $R(\alpha)^{\!\top} R(\beta) = R(\beta - \alpha)$.
-2. For one pair, $(R(\theta_k p)\, q_k)^{\!\top} (R(\theta_k p')\, k_k) = q_k^{\!\top} R(\theta_k p)^{\!\top} R(\theta_k p')\, k_k = q_k^{\!\top} R\big(\theta_k (p' - p)\big)\, k_k$.
-3. M-RoPE assigns each pair to one section $\sigma \in \{t, h, w\}$ and rotates it by
+   commute and $`R(\alpha)^{\!\top} = R(-\alpha)`$, so $`R(\alpha)^{\!\top} R(\beta) = R(\beta - \alpha)`$.
+2. For one pair, $`(R(\theta_k p)\, q_k)^{\!\top} (R(\theta_k p')\, k_k) = q_k^{\!\top} R(\theta_k p)^{\!\top} R(\theta_k p')\, k_k = q_k^{\!\top} R\big(\theta_k (p' - p)\big)\, k_k`$.
+3. M-RoPE assigns each pair to one section $`\sigma \in \{t, h, w\}`$ and rotates it by
    $\theta_k p_\sigma$, the position of its own stream.
 4. The score is the sum over pairs, so grouping by section gives eq. 8:
-   $s = \sum_\sigma \sum_{k \in S_\sigma} q_k^{\!\top} R(\theta_k (p'_\sigma - p_\sigma))\, k_k$.
+   $`s = \sum_\sigma \sum_{k \in S_\sigma} q_k^{\!\top} R(\theta_k (p'_\sigma - p_\sigma))\, k_k`$.
 5. Hence attention sees only the three offsets $(\Delta_t, \Delta_h, \Delta_w)$, never the
    absolute ids and never the sequence index.
 6. (i) Under TMRoPE an audio token at wall-clock time $\tau$ has $p_t = c + 25\tau$ and the frame

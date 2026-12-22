@@ -189,12 +189,12 @@ counts for them (eq. 5 and Problem (formats) part (b)).
 **Background.** A quantized weight is a small integer $u$ plus a few floats that turn it back
 into a real number. Quantization and dequantization are
 
-$$
+```math
 u = \mathrm{clamp}\!\left(\mathrm{round}\!\left(\frac{w}{s}\right) + z,\; 0,\; 2^{b} - 1\right),
 \qquad
 \hat w = (u - z)\, s ,
 \qquad (1)
-$$
+```
 
 and the rounding error $|\hat w - w| \le s / 2$ for every weight inside the range. The **scale**
 $s$ and **zero point** $z$ are shared by a group of weights; the choice of group is the whole
@@ -206,24 +206,24 @@ and cost more bits for scales. **Symmetric** grids fix the zero point at the mid
 and set the scale from the largest magnitude; **asymmetric** grids use the min–max range with
 an integer zero point, so a one-sided group does not waste half its levels:
 
-$$
+```math
 \begin{aligned}
 \text{symmetric:}\quad & s = \frac{\mathrm{amax}}{2^{b-1} - 1},\; z = 2^{b-1}; \\
 \text{asymmetric:}\quad & s = \frac{\max w - \min w}{2^{b} - 1},\; z = \mathrm{round}\!\left(-\frac{\min w}{s}\right),
 \end{aligned}
 \qquad (2)
-$$
+```
 
 with the asymmetric range widened to contain 0 so that a zero weight is always representable.
 At 8 bits nobody bothers (symmetric); at 4 bits everybody uses asymmetric (GPTQ `sym=False`,
 AWQ, `Q4_1` / `Q4_K`). Under the usual model of a rounding error uniform on $[-s/2, s/2]$ the
 mean squared error per weight is
 
-$$
+```math
 \mathbb{E}\big[(\hat w - w)^2\big] = \frac{s^{2}}{12},
 \qquad\text{so for symmetric int4}\quad \frac{s^{2}}{12} = \frac{\mathrm{amax}^{2}}{12 \cdot 7^{2}} = \frac{\mathrm{amax}^{2}}{588},
 \qquad (3)
-$$
+```
 
 which is why a single large weight in a group hurts all of its neighbours (Problem (awq) part
 (b)) and why group size matters so much at 4 bits [20].
@@ -231,16 +231,16 @@ which is why a single large weight in a group hurts all of its neighbours (Probl
 Three floating-point grids matter too. **fp8** [8] (`e4m3` with 3 mantissa bits, range ±448;
 `e5m2` with 2 and a wider range) has a *relative* error that is the same at every magnitude,
 
-$$
+```math
 s = \frac{\mathrm{amax}}{448},
 \qquad
 \frac{|\hat w - w|}{|w|} \le 2^{-(m+1)} = 2^{-4}\ \text{for e4m3 (normal range)},
 \qquad (4)
-$$
+```
 
 so it needs only a coarse per-tensor or per-channel scale and no zero point; it is the format
 of §5 and of the KV cache in §8. **e2m1** (4 bits: sign, 2 exponent bits, 1 mantissa bit;
-magnitudes $\{0, \tfrac12, 1, 1\tfrac12, 2, 3, 4, 6\}$) is the element of the two
+magnitudes $`\{0, \tfrac12, 1, 1\tfrac12, 2, 3, 4, 6\}`$) is the element of the two
 **block-scaled** formats that Blackwell tensor cores read natively: **MXFP4** (OCP
 Microscaling, 2023 [9]) shares one `e8m0` scale, a pure power of two, per block of 32, and
 **NVFP4** (NVIDIA, 2025 [11]) shares one `e4m3` scale per block of 16 under a per-tensor fp32
@@ -252,29 +252,29 @@ block; it is the storage format QLoRA fine-tunes on top of (§9).
 
 The bits a weight costs on disk follow from the group layout (Figure 1, right):
 
-$$
+```math
 \begin{aligned}
 \text{bits per weight} &= b + \frac{\text{bits}(s) + \text{bits}(z)}{g}
 \;=\; 4 + \frac{32 + 8}{g}\ \text{(int4 here)}, \\
-&\phantom{=}\; 4 + \frac{8}{32} = 4.25\ \text{(MXFP4)},
+&\hspace{1.6em} 4 + \frac{8}{32} = 4.25\ \text{(MXFP4)},
 \qquad
 4 + \frac{8}{16} = 4.5\ \text{(NVFP4)} .
 \end{aligned}
 \qquad (5)
-$$
+```
 
 The block-float scales are defined by their specs. MXFP4's is the largest power of two that
 keeps the block inside the e2m1 range; NVFP4's is a real number rounded to e4m3 under a
 per-tensor fp32 scale chosen so the largest block scale lands exactly on e4m3's maximum:
 
-$$
+```math
 s_{\text{MX}} = 2^{\lfloor \log_2 \mathrm{amax} \rfloor - 2},
 \qquad
 s_{t} = \frac{\mathrm{amax}_{W}}{448 \cdot 6},
 \qquad
 s_{\text{NV}} = \mathrm{e4m3}\!\left(\frac{\mathrm{amax}}{6\, s_{t}}\right) s_{t} .
 \qquad (6)
-$$
+```
 
 Because $s_{\text{MX}}$ is a power of two, $\mathrm{amax} / s_{\text{MX}} \in [4, 8)$ and
 the top of that range saturates at 6 (Figure 2, Problem (mx)).
@@ -352,12 +352,12 @@ The reason to quantize weights at all is the decode step. At batch 1 every Linea
 matrix-vector product whose time is the time to read its weight once from HBM, so with
 $B_{\text{tok}}$ bytes of weights touched per token and memory bandwidth $\beta$,
 
-$$
+```math
 \text{tokens / s} \;\le\; \frac{\beta}{B_{\text{tok}}},
 \qquad
 B_{\text{tok}} = \sum_{\text{Linears}} \frac{\text{bits per weight} \cdot N K}{8} \;+\; \text{one embedding row},
 \qquad (7)
-$$
+```
 
 and halving the bits per weight doubles the ceiling. The KV cache adds its own term at long
 context (§8). Problem (rtn) part (b) works eq. 7 out at Llama-3-8B shapes.
@@ -413,24 +413,24 @@ method: the baseline was mis-set.
 for the inputs $X$ it actually sees, and the error that matters is the layer output error,
 whose Hessian with respect to one row $w \in \mathbb{R}^{K}$ of $W$ is the same for every row:
 
-$$
+```math
 E(\hat W) = \big\| X W^{\top} - X \hat W^{\top} \big\|_{F}^{2},
 \qquad
 H = \frac{\partial^{2} E}{\partial w\, \partial w^{\top}} = \frac{2}{n} X^{\top} X .
 \qquad (8)
-$$
+```
 
 Optimal Brain Surgeon [3] and its quantization form OBQ [2] quantize one weight at a time and
 update all remaining weights of the row to cancel the error through $H^{-1}$. Pushing weight
 $q$ of a row onto the grid, $w_q \to \mathrm{q}(w_q)$, with the remaining weights free,
 the optimal perturbation $\delta$ of the row and the error it leaves are
 
-$$
+```math
 \delta = -\,\frac{w_q - \mathrm{q}(w_q)}{[H^{-1}]_{qq}}\; H^{-1}_{:,\,q},
 \qquad
 \Delta E = \frac{\big(w_q - \mathrm{q}(w_q)\big)^{2}}{2\,[H^{-1}]_{qq}}
 \qquad (9)
-$$
+```
 
 (Problem (gptq) part (b) derives it). GPTQ [1] made that run on billion-parameter matrices
 with three tricks: quantize *columns* in a fixed order for all rows at once (so the per-row
@@ -439,12 +439,12 @@ columns, and read the needed entries of the successive inverse Hessians from the
 Cholesky factor $U$ of $H^{-1}$, which is numerically stable where the explicit inverses are
 not. With $U$ in hand the update for column $i$ reads
 
-$$
+```math
 \text{err} = \frac{w_i - \mathrm{q}(w_i)}{U_{ii}},
 \qquad
 W_{:,\, i:} \;\leftarrow\; W_{:,\, i:} - \text{err} \otimes U_{i,\, i:} ,
 \qquad (10)
-$$
+```
 
 which is eq. 9 restricted to the not-yet-quantized columns, for every row at once. A damping
 term $\lambda = 0.01 \cdot \mathrm{mean}(\mathrm{diag} H)$ on the diagonal handles
@@ -505,7 +505,7 @@ by the **activations**, not the weights: a channel whose inputs are large magnif
 rounding error. Keeping those channels in fp16 works but is unfriendly to kernels. AWQ's trick
 is mathematically free. For any positive diagonal $S = \mathrm{diag}(s)$,
 
-$$
+```math
 \begin{aligned}
 W x &= (W S)\,(S^{-1} x),
 \qquad
@@ -514,7 +514,7 @@ s_j = \frac{\big(\mathrm{mean}|x_j|\big)^{\alpha}}{\sqrt{\max_j s_j \cdot \min_j
 \big\| X W^{\top} - (X S^{-1})\, \mathrm{fq}(W S)^{\top} \big\|^{2} ,
 \end{aligned}
 \qquad (11)
-$$
+```
 
 so scaling input column $j$ of $W$ by $s_j > 1$ and the corresponding input by $1 / s_j$ leaves
 the product unchanged while the quantization error of the salient columns shrinks, because
@@ -552,7 +552,7 @@ calibration sample.
 > layer's output error as a function of $\mathbb{E}[x_j^{2}]$ and $s$, and conclude which column
 > dominates. (ii) Scale column $j$ by $s_j > 1$ and its input by $1/s_j$. Assuming the group's
 > amax does not change, by what factor does column $j$'s contribution fall? (iii) If instead the
-> scaled column becomes the new group maximum, $\mathrm{amax}' = s_j\, |w_j|$, by what
+> scaled column becomes the new group maximum, $`\mathrm{amax}' = s_j\, |w_j|`$, by what
 > factor does the error of *every other* column in the group grow? **Deliverable:** a
 > derivation of at most eight lines ending in the two factors, and one sentence on why that
 > trade-off is why $\alpha$ is searched rather than set to 1.
@@ -581,12 +581,12 @@ exponent. So FP8 W8A8 needs no calibration, no smoothing and no zero points. Wit
 scale $s_w$ per output channel (or per tensor) computed once and the activation scale $s_x$
 per token (or per tensor) computed on the fly,
 
-$$
+```math
 s_x = \frac{\max_k |x_k|}{448},
 \qquad
 y = \big(\mathrm{e4m3}(x / s_x)\big)\,\big(\mathrm{e4m3}(W / s_w)\big)^{\top} \cdot s_x\, s_w^{\top},
 \qquad (12)
-$$
+```
 
 one GEMM takes both scale vectors. This is what vLLM does with `--quantization fp8` on
 Hopper, what TensorRT-LLM's FP8 recipe does, and what the `-FP8` checkpoints on the Hub
@@ -664,23 +664,23 @@ token (per-token dynamic) helps, but the outlier channels are the same in every 
 only partly helps. SmoothQuant [5] uses the identity of eq. 11 in the other direction: divide
 activation channel $j$ by $s_j$ and multiply the weight column by $s_j$, with
 
-$$
+```math
 s_j = \frac{\big(\max |X_{:,j}|\big)^{\alpha}}{\big(\max_i |W_{ij}|\big)^{1-\alpha}},
 \qquad \alpha = 0.5 ,
 \qquad (13)
-$$
+```
 
 splitting the difficulty evenly. The outliers migrate from the activations, where they are
 hard, into the weights, where they are easy. The $1/s$ is folded into the previous op exactly
 as in §4, and the Linear then runs as an integer matmul with the scales applied afterwards:
 
-$$
+```math
 s_x = \frac{\max_k |x_k|}{127},\qquad
 s_w = \frac{\max_k |W_{n k}|}{127},\qquad
 y = \big(x_q\, W_q^{\top}\big) \cdot s_x\, s_w^{\top},
 \quad x_q, W_q \in \{-128, \dots, 127\} .
 \qquad (14)
-$$
+```
 
 **Spec.** `smooth_scale(act_absmax, weights, alpha)` is eq. 13 with the weight maximum taken
 over every Linear sharing the input. `quantize_activations_int8(x, per_token)` returns
@@ -699,7 +699,7 @@ ablations.
 > QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k smoothquant
 > ```
 > `test_smoothquant_scale_formula` checks eq. 13 on a three-channel example at
-> $\alpha \in \{0, 0.5, 1\}$.
+> $`\alpha \in \{0, 0.5, 1\}`$.
 > `test_smoothquant_per_tensor_activation_quant_fails_on_outliers_and_smoothing_rescues_it`
 > builds inputs with two channels 50× larger than the rest: per-tensor int8 error must be more
 > than 3× per-token's, and after smoothing the per-tensor W8A8 output error must fall below a
@@ -736,7 +736,7 @@ partway; one per-tensor int8 grid still cannot hold them (§11, the W8A8 rows).*
 **Background.** The 4-bit formats of 2025 are floating point. OpenAI shipped gpt-oss-120b and
 -20b (August 2025) [10] with their MoE weights in **MXFP4**, and NVIDIA's Blackwell tensor
 cores read **MXFP4** and **NVFP4** natively at twice the fp8 rate. The element is `e2m1` (§1):
-eight magnitudes $\{0, \tfrac12, 1, 1\tfrac12, 2, 3, 4, 6\}$ and a sign, so 15 distinct values
+eight magnitudes $`\{0, \tfrac12, 1, 1\tfrac12, 2, 3, 4, 6\}`$ and a sign, so 15 distinct values
 against int4's 16, but spaced like a Gaussian's quantiles (dense near zero, sparse at the
 tails), the same argument as NF4 made in hardware. The scale is the difference between the two
 (eq. 6, Figure 2). MXFP4 (OCP Microscaling spec [9]) shares one **e8m0** scale, a pure power
@@ -793,14 +793,14 @@ quantization toolkit three years on.
 online and cheap. The standard choice is one scale per (token, head) over the $d_h$ dimension,
 in int8 or fp8,
 
-$$
+```math
 \begin{aligned}
 s_{t,h} &= \frac{\max_{d} |k_{t,h,d}|}{q_{\max}},
 \qquad q_{\max} = 127\ (\text{int8}),\; 7\ (\text{int4}),\; 448\ (\text{fp8 e4m3}), \\
 \text{bytes / token} &= 2 L H_{kv} \Big( d_h \tfrac{b}{8} + 4 \Big),
 \end{aligned}
 \qquad (15)
-$$
+```
 
 where the $+4$ is the fp32 scale per (token, head). vLLM's `--kv-cache-dtype fp8` uses a
 static per-layer scale instead. KIVI [12] showed that K should be quantized per *channel* and V
@@ -860,12 +860,12 @@ training *through* the quantizer: the forward pass uses the quantized weight, th
 pass pretends the rounding was the identity, the **straight-through estimator** [13] (Jacob
 et al. [14] for int8 CNNs; LLM-QAT [15] for LLMs),
 
-$$
+```math
 \tilde w = w + \mathrm{sg}\big(\mathrm{fq}(w) - w\big),
 \qquad
 \frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial \tilde w},
 \qquad (16)
-$$
+```
 
 which in code is one line: `w + (fake_quant(w) − w).detach()`. The scale is recomputed from
 the current weights every step, so weights can migrate across grid boundaries. QAT is current
@@ -877,11 +877,11 @@ cheaper cousin and the reason NF4 exists: freeze the base in NF4 (here: the `int
 model, or `nf4-g64`), train fp16 low-rank adapters next to it, and keep them unmerged at
 inference,
 
-$$
+```math
 y = \hat W x + \frac{\alpha}{r}\, B\, (A x),
 \qquad A \in \mathbb{R}^{r \times K},\; B \in \mathbb{R}^{N \times r},\; B_0 = 0 .
 \qquad (17)
-$$
+```
 
 **Spec.** `FakeQuantLinear.quantized_weight` is eq. 16; `export_fake_quant` turns the
 trained module into a `QuantLinear` with identical outputs (same `quant_params`, so the codes
@@ -953,10 +953,10 @@ registers, and multiplies with the fp16 activation tile without ever materialisi
 weight (Figure 3). Per output $n$ and scale group $\mathcal{G}$ of 128 columns, the zero point
 factors out of the sum,
 
-$$
+```math
 y_n = \sum_{\mathcal{G}} s_{n,\mathcal{G}} \Big( \sum_{k \in \mathcal{G}} u_{n k}\, x_k \;-\; z_{n,\mathcal{G}} \sum_{k \in \mathcal{G}} x_k \Big),
 \qquad (18)
-$$
+```
 
 so it costs one multiply per row and group, not one per weight. That is the structure of
 exllama's and Marlin's kernels [16] and of llama.cpp's `mul_mat_vec_q`.
@@ -987,8 +987,8 @@ int4 weights with at most 64 rows on CUDA when `use_kernel` is set.
 > ```bash
 > QUANT_IMPL=skeleton python -m pytest modules/16_quant/test_quant.py -k kernel
 > ```
-> Checked against `x @ dequantize(W)ᵀ` for $M \in \{1, 5, 16, 33\}$ (so both kernels),
-> $g \in \{32, 128\}$, symmetric and asymmetric, including $K = 1344$ whose last group is
+> Checked against `x @ dequantize(W)ᵀ` for $`M \in \{1, 5, 16, 33\}`$ (so both kernels),
+> $`g \in \{32, 128\}`$, symmetric and asymmetric, including $K = 1344$ whose last group is
 > half-width; the second test checks that `QuantLinear(use_kernel=True)` takes the kernel path
 > for 3 rows and falls back to dequantize-then-matmul for 200.
 >
@@ -1031,7 +1031,7 @@ bytes-per-token column of §11's table is what would set the rate at 7B scale.
 
 *Figure 7. The W4A16 microbenchmark on one H200 (reference run, `bench`): device time per call
 and achieved bandwidth for the fp16 GEMV, dequantize-then-GEMV and the Triton kernel, at
-$n = 512 \dots 16384$ and $M \in \{1, 8\}$. cuBLAS saturates HBM; the kernel moves fewer bytes
+$n = 512 \dots 16384$ and $`M \in \{1, 8\}`$. cuBLAS saturates HBM; the kernel moves fewer bytes
 but is bound by its dequantization arithmetic.*
 
 ---
@@ -1421,13 +1421,13 @@ bandwidth is worth.
 <details><summary>Problem (gptq) part (b): the OBS update, and why the column order is free</summary>
 
 (i) Minimise $\tfrac12 \delta^{\top} H \delta$ subject to $e_q^{\top} \delta = \mathrm{q}(w_q) - w_q$.
-Lagrangian $\mathcal{L} = \tfrac12 \delta^{\top} H \delta + \lambda\,(e_q^{\top} \delta - \mathrm{q}(w_q) + w_q)$.
+Lagrangian $`\mathcal{L} = \tfrac12 \delta^{\top} H \delta + \lambda\,(e_q^{\top} \delta - \mathrm{q}(w_q) + w_q)`$.
 Stationarity: $H \delta + \lambda e_q = 0 \Rightarrow \delta = -\lambda H^{-1} e_q = -\lambda H^{-1}_{:,q}$.
 Constraint: $e_q^{\top} \delta = -\lambda [H^{-1}]_{qq} = \mathrm{q}(w_q) - w_q \Rightarrow
 \lambda = (w_q - \mathrm{q}(w_q)) / [H^{-1}]_{qq}$.
-Hence $\delta = -\dfrac{w_q - \mathrm{q}(w_q)}{[H^{-1}]_{qq}}\, H^{-1}_{:,q}$ and
-$\Delta E = \tfrac12 \delta^{\top} H \delta = \tfrac12 \lambda^{2}\, e_q^{\top} H^{-1} H H^{-1} e_q
-= \tfrac12 \lambda^{2} [H^{-1}]_{qq} = \dfrac{(w_q - \mathrm{q}(w_q))^{2}}{2\,[H^{-1}]_{qq}}$, eq. 9.
+Hence $`\delta = -\dfrac{w_q - \mathrm{q}(w_q)}{[H^{-1}]_{qq}}\, H^{-1}_{:,q}`$ and
+$`\Delta E = \tfrac12 \delta^{\top} H \delta = \tfrac12 \lambda^{2}\, e_q^{\top} H^{-1} H H^{-1} e_q
+= \tfrac12 \lambda^{2} [H^{-1}]_{qq} = \dfrac{(w_q - \mathrm{q}(w_q))^{2}}{2\,[H^{-1}]_{qq}}`$, eq. 9.
 After fixing $w_q$ the inverse Hessian of the remaining weights is
 $H^{-1} - H^{-1}_{:,q} H^{-1}_{q,:} / [H^{-1}]_{qq}$ (one step of Gaussian elimination); applying
 these steps in column order $0, 1, \dots$ produces exactly the rows of the upper Cholesky
@@ -1449,14 +1449,14 @@ to absorb their error, at the price of a `g_idx` permutation in the stored layou
 <details><summary>Problem (awq) part (b): why the salient column is decided by $x$, and what scaling costs</summary>
 
 (i) The output error of a row from input column $j$ is $x_j (\hat w_j - w_j)$, so its expected
-squared contribution is $\mathbb{E}[x_j^{2}]\; \mathbb{E}[(\hat w_j - w_j)^{2}] = \mathbb{E}[x_j^{2}]\, s^{2} / 12$
+squared contribution is $`\mathbb{E}[x_j^{2}]\; \mathbb{E}[(\hat w_j - w_j)^{2}] = \mathbb{E}[x_j^{2}]\, s^{2} / 12`$
 by eq. 3, with $s$ shared by the whole group. The weights' own magnitudes do not appear: the
 column with the largest $\mathbb{E}[x_j^{2}]$ dominates, which is AWQ's "salient channels are
 decided by the activations".
 
 (ii) Replace $w_j \to s_j w_j$ and $x_j \to x_j / s_j$. If the group's amax is unchanged, $s$ is
 unchanged, the quantization error of the stored weight is still $s^{2}/12$, and the output sees
-it through $x_j / s_j$: contribution $\mathbb{E}[x_j^{2}]\, s^{2} / (12\, s_j^{2})$, a factor
+it through $x_j / s_j$: contribution $`\mathbb{E}[x_j^{2}]\, s^{2} / (12\, s_j^{2})`$, a factor
 $s_j^{2}$ smaller.
 
 (iii) If $s_j |w_j|$ becomes the new amax, the group scale becomes $s' = s_j |w_j| / 7$ and every
@@ -1494,10 +1494,10 @@ so $\mathrm{amax} / s_{\text{MX}} \in [4, 8)$.
 
 (ii) $\mathrm{amax} = 7 \cdot 2^{k}$: $\lfloor \log_2 7 \rfloor = 2$, so $s_{\text{MX}} = 2^{k}$ and
 $\mathrm{amax} / s = 7$, above e2m1's largest magnitude 6; the maximum is stored as
-$6 \cdot 2^{k}$, an error of $2^{k} = 1/7 = 14\%$ of amax (every element in $(5, 7] \cdot 2^{k}$
-collapses onto 6). NVFP4: $s_{\text{NV}} = \mathrm{e4m3}(7 \cdot 2^{k} / (6 s_t))\, s_t$, so
+$6 \cdot 2^{k}$, an error of $`2^{k} = 1/7 = 14\%`$ of amax (every element in $(5, 7] \cdot 2^{k}$
+collapses onto 6). NVFP4: $`s_{\text{NV}} = \mathrm{e4m3}(7 \cdot 2^{k} / (6 s_t))\, s_t`$, so
 $\mathrm{amax} / s_{\text{NV}} = 6$ up to the e4m3 rounding of the scale, a relative error
-of at most $2^{-4} = 6.25\%$ and typically half that, applied to the whole block's grid rather
+of at most $`2^{-4} = 6.25\%`$ and typically half that, applied to the whole block's grid rather
 than clipping its top.
 
 (iii) The maximum is clipped when $\mathrm{amax} / s \in (6, 8)$, i.e. when the fractional

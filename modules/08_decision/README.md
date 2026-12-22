@@ -169,8 +169,8 @@ produces offline data. Nothing in the module is allowed to call `transition` or
 `shortest_path` at *decision time* except the oracles, and the tests are arranged so you
 would notice if you did.
 
-**Notation.** $s_t \in \{0, \dots, 255\}^{3 \times 64 \times 64}$ the frame at environment
-step $t$, $g$ the goal image, $a_t \in \{0, \dots, A - 1\}$ with $A = 5$ actions
+**Notation.** $`s_t \in \{0, \dots, 255\}^{3 \times 64 \times 64}`$ the frame at environment
+step $t$, $g$ the goal image, $`a_t \in \{0, \dots, A - 1\}`$ with $A = 5$ actions
 (`stay, up, down, left, right`), $T = 16$ the length of a collected episode, $n$ the length
 of a hindsight window and $L = 12$ the longest one, $\hat R_t$ the return-to-go, $K$ the
 number of steps in a Decision Transformer window ($K = L$ in training), $H$ the action-chunk
@@ -207,10 +207,10 @@ and perfectly good data for the goal of "get to wherever you ended up". `relabel
 cuts each episode into windows $[s, g]$, declares `frames[g]` the goal, and with reward
 $r_t = -1$ per step assigns every step $j$ of an $n$-step window the return-to-go
 
-$$
+```math
 \hat R_j = \sum_{i = j}^{n - 1} r_i = -(n - j), \qquad j = 0, \dots, n - 1,
 \qquad (1)
-$$
+```
 
 so the first step of a window carries $-n$ and the last $-1$. Every window is a valid
 demonstration of *some* goal; a long wandering window is a valid demonstration with a low
@@ -220,10 +220,10 @@ supervised learning on relabeled data alone is already an algorithm, GCSL [8].
 The protocol is the other half. A `Policy` (`reset(obs, goal)`, `act(obs) -> int`) is run on
 each held-out pair for at most
 
-$$
+```math
 B(s, g) = \max\!\big(4,\; \lceil 2 \cdot d_\text{BFS}(s, g) \rceil\big)
 \qquad (2)
-$$
+```
 
 actions; reaching the goal on or before step $B$ is a success, and the length ratio
 $\text{steps} / d_\text{BFS}$ over successes separates "gets there" from "gets there
@@ -234,7 +234,7 @@ efficiently".
 `STAY` away from the goal; `[STAY]` at the goal; `dist` is an optional precomputed
 `distance_map`), `relabel_hindsight(episodes, rng, segments_per_episode, max_len)` returning padded `obs
 (N, L, 3, 64, 64)`, `goal (N, 3, 64, 64)`, `actions (N, L)`, `rtg (N, L)`, `timesteps (N, L)`,
-`mask (N, L)` (window $[s, g]$ with $s \sim U\{0..T-1\}$ then $g \sim U\{s+1..T\}$, two
+`mask (N, L)` (window $[s, g]$ with $`s \sim U\{0..T-1\}`$ then $`g \sim U\{s+1..T\}`$, two
 `rng.integers` draws in that order, truncated to `max_len`; eq. 1 for `rtg`; **timesteps
 count from the window start**, $0..n-1$), and `evaluate_policy(policy, env, pairs,
 budget_ratio=2.0)`, which applies eq. 2 and reports the success rate, the mean steps/BFS
@@ -256,7 +256,7 @@ policy), `eval_pairs` (the held-out pairs), `RandomPolicy` and `BFSPolicy` (the 
 > not, and `steps` must never exceed the budget.
 >
 > (b) *Written: how much data does relabeling make, and from what?* (1 point). Episodes have
-> $T = 16$ steps; a window draws $s \sim U\{0, \dots, 15\}$, then $g \sim U\{s + 1, \dots, 16\}$,
+> $T = 16$ steps; a window draws $`s \sim U\{0, \dots, 15\}`$, then $`g \sim U\{s + 1, \dots, 16\}`$,
 > and is truncated to $n = \min(g - s, 12)$. Compute (i) the probability that a window is
 > truncated, (ii) the expected window length $\mathbb{E}[n]$, (iii) the expected number of
 > `(frame, action)` training pairs from 3,000 episodes with 4 windows each, and (iv) the
@@ -315,18 +315,18 @@ Action **chunking**, predicting the next $H$ actions at once, is standard in rob
 commit. With $H$ heads and the mask $m_{i,k}$ marking the chunk steps that lie inside the
 window, the loss is
 
-$$
+```math
 \mathcal{L}_\text{BC} = -\frac{1}{\sum_{i,k} m_{i,k}} \sum_{i} \sum_{k = 0}^{H - 1} m_{i,k}\,
 \log p_k\!\left(a_{i, t + k} \mid s_{i, t}, g_i\right),
 \qquad (3)
-$$
+```
 
 and the naive way to chunk is $H$ *independent* softmax heads,
 
-$$
+```math
 p\!\left(a_{t}, \dots, a_{t + H - 1} \mid s_t, g\right) = \prod_{k = 0}^{H - 1} p_k\!\left(a_{t + k} \mid s_t, g\right).
 \qquad (4)
-$$
+```
 
 That factorisation is exactly wrong for multimodal data: step 1 may come from route A and
 step 2 from route B, and the model assigns probability to sequences nobody demonstrated.
@@ -376,11 +376,11 @@ between camera frames, and the gap is the price of latency.
 $(\hat R_t, s_t, a_t)$ for each step, a causal transformer, cross-entropy on actions, and at
 test time you *tell* the model the return you want. The model learns the data's conditional
 
-$$
+```math
 \pi(a \mid s, g, \hat R) = p_{\mathcal D}(a \mid s, g, \hat R)
 = \frac{p_{\mathcal D}(a, \hat R \mid s, g)}{p_{\mathcal D}(\hat R \mid s, g)},
 \qquad (5)
-$$
+```
 
 so conditioning on a return that only the efficient trajectories carry at state $s$ selects
 their actions. If the data contains both efficient and wasteful trajectories toward the same
@@ -394,21 +394,21 @@ $-(\text{steps remaining})$ of eq. 1, and the LM blocks are the base model's `Tr
 With the goal at position 0, step $t$ occupies three consecutive positions and the logits are
 read from the **state** token, which has seen $\hat R_t$ and $s_t$ but not $a_t$:
 
-$$
+```math
 \text{pos}(\hat R_t) = 1 + 3t, \qquad \text{pos}(s_t) = 2 + 3t, \qquad \text{pos}(a_t) = 3 + 3t,
 \qquad \text{logits}_t = W_\text{head}\, \mathrm{LN}\!\big(x_{2 + 3t}\big),
 \qquad (6)
-$$
+```
 
 which is also where the real DT reads them (`predict_action(x[:, 1])` in
 `models/decision_transformer.py`). Training is teacher-forced masked cross-entropy over the
 $K$ steps of a window,
 
-$$
+```math
 \mathcal{L}_\text{DT} = -\frac{1}{\sum_{i,t} m_{i,t}} \sum_{i} \sum_{t = 0}^{K - 1} m_{i,t}\,
 \log \mathrm{softmax}(\text{logits}_{i,t})_{a_{i,t}} .
 \qquad (7)
-$$
+```
 
 Padding needs no attention mask of its own: `relabel_hindsight` right-pads every window, so
 the padded steps sit *after* the valid ones and the causal mask already keeps every valid
@@ -561,35 +561,35 @@ matching [16, 17] over a 50-step continuous chunk, integrated with 10 Euler step
 "action expert" attached to a pretrained VLM. Either way the chunk is generated **jointly**,
 so a multimodal expert produces a multimodal policy that commits to one route instead of
 averaging two. We take the π0 route: relax the discrete actions to centred one-hot vectors
-$x_0 \in \{-1, +1\}^{H \times A}$, run rectified flow on $\mathbb{R}^{H \times A}$ with $H = 4$,
+$`x_0 \in \{-1, +1\}^{H \times A}`$, run rectified flow on $\mathbb{R}^{H \times A}$ with $H = 4$,
 and take the argmax at the end.
 
 The direction convention is fixed and graded. With $\tau = 0$ data and $\tau = 1$ noise,
 the straight path from a demonstrated chunk $x_0$ to Gaussian noise $\epsilon$ and its
 constant velocity are
 
-$$
+```math
 x_\tau = (1 - \tau)\, x_0 + \tau\, \epsilon, \qquad v^\star = \frac{d x_\tau}{d\tau} = \epsilon - x_0,
 \qquad (8)
-$$
+```
 
 the network $v_\theta(x_\tau, \tau \mid s, g)$ regresses that velocity on the valid steps of
 the chunk,
 
-$$
+```math
 \mathcal{L}_\text{flow} = \frac{1}{\sum_{i,k} m_{i,k}} \sum_{i} \sum_{k = 0}^{H - 1} m_{i,k}\,
 \frac{1}{A} \big\| v_\theta(x_{\tau_i}, \tau_i \mid s_i, g_i)_k - (\epsilon_i - x_{0,i})_k \big\|^2,
 \qquad \epsilon_i \sim \mathcal N(0, I),\; \tau_i \sim U(0, 1),
 \qquad (9)
-$$
+```
 
 and sampling integrates *against* the velocity from noise to data with $S$ Euler steps,
 
-$$
+```math
 x \leftarrow x - \frac{1}{S}\, v_\theta(x, \tau \mid s, g), \qquad
 \tau = 1,\; 1 - \tfrac{1}{S},\; \dots,\; \tfrac{1}{S}, \qquad x_{\tau = 1} \sim \mathcal N(0, I).
 \qquad (10)
-$$
+```
 
 With the exact velocity a single step from *any* noise lands on $x_0$, which is the test.
 
@@ -689,41 +689,41 @@ The fallback world model here is a small encoder with a residual MLP for the dyn
 pixel decoder so the latent cannot collapse. Latents are kept on a sphere of radius
 $\sqrt{d_z}$ so that squared distances have a usable scale,
 
-$$
+```math
 z = \sqrt{d_z}\, \frac{e(s)}{\|e(s)\|}, \qquad
 z' = \sqrt{d_z}\, \frac{z + f_\theta([\,z;\, E_a(a)\,])}{\big\| z + f_\theta([\,z;\, E_a(a)\,]) \big\|},
 \qquad (11)
-$$
+```
 
 and the loss is pixel reconstruction of the current and predicted frames plus a latent
 consistency term whose target is detached. Every term is a *mean* squared error over all
 entries of its arguments (`F.mse_loss`), and the latent term is divided by $d_z$ once more,
 
-$$
+```math
 \mathcal{L}_\text{WM} = \mathrm{MSE}\big(D(z), s\big) + \mathrm{MSE}\big(D(z'), s'\big)
 + \frac{1}{d_z}\, \mathrm{MSE}\big(z', \mathrm{sg}[z_{s'}]\big),
 \qquad (12)
-$$
+```
 
 where $z_{s'}$ is the encoding of the true next frame and $\mathrm{sg}$ stops the
-gradient. Per sample the latent term is $\|z' - \mathrm{sg}[z_{s'}]\|^2 / d_z^2$ against
-$\|D(z) - s\|^2 / (3 \cdot 64 \cdot 64)$ for a pixel term: latent coordinates are $O(1)$ on the
+gradient. Per sample the latent term is $`\|z' - \mathrm{sg}[z_{s'}]\|^2 / d_z^2`$ against
+$`\|D(z) - s\|^2 / (3 \cdot 64 \cdot 64)`$ for a pixel term: latent coordinates are $O(1)$ on the
 $\sqrt{d_z}$ sphere while pixels lie in $[0, 1]$, and the extra $1/d_z$ keeps the two on a
 comparable scale. The planner scores an action sequence by the **sum** over the horizon of the latent
 distance to the goal,
 
-$$
+```math
 J(a_{1:H_p}) = \sum_{t = 1}^{H_p} \big\| z_t - z_g \big\|^2, \qquad z_t = f(z_{t - 1}, a_t),\; z_0 = e(s),
 \qquad (13)
-$$
+```
 
 and refits per-step categorical distributions to the elites with a little smoothing,
 
-$$
+```math
 p_t(a) \leftarrow 0.9 \cdot \frac{1}{|\mathcal E|} \sum_{\sigma \in \mathcal E} [\sigma_t = a] + \frac{0.1}{A},
 \qquad \mathcal E = \text{the } 64 \text{ cheapest of } S = 512 \text{ samples}.
 \qquad (14)
-$$
+```
 
 Two things make it work or not. The **latent geometry**: the planner's cost is a distance
 in latent space, so a latent that does not know about walls makes a goal just across a
@@ -777,7 +777,7 @@ frames with the goal cell drawn, so it is evaluated in a `BlockWorld(draw_goal=T
 > **Deliverable:** the four counts and one sentence.
 >
 > (c) *Written: sum versus min* (1 point). Suppose the cost in eq. 13 is replaced by
-> $\min_{t \le H_p} \|z_t - z_g\|^2$. Show, in at most five lines, that every sampled
+> $`\min_{t \le H_p} \|z_t - z_g\|^2`$. Show, in at most five lines, that every sampled
 > sequence that visits the goal at *any* step within the horizon then has the same cost
 > regardless of its first action, and therefore that MPC's executed action is a draw from
 > the elites' first actions rather than the one that reaches the goal soonest; then say what
@@ -1184,7 +1184,7 @@ points by matching Appendix D within rounding (or a correct alternative derivati
 
 <details><summary>Problem (data_protocol) part (b): how much data relabeling makes</summary>
 
-For a start $s$, the window length $g - s$ is uniform on $\{1, \dots, 16 - s\}$.
+For a start $s$, the window length $g - s$ is uniform on $`\{1, \dots, 16 - s\}`$.
 
 (i) A window is truncated when $g - s > 12$, which needs $16 - s \ge 13$, i.e. $s \le 3$:
 $P = \frac{1}{16}\left(\frac{4}{16} + \frac{3}{15} + \frac{2}{14} + \frac{1}{13}\right)
@@ -1216,9 +1216,9 @@ $u_k$ or $w_k$ at each step the probability $\prod_k 1/2 = 2^{-H}$, and there ar
 sequences. Only two of them were demonstrated, so the demonstrated mass is $2 \cdot 2^{-H} =
 2^{1 - H}$ and the mass on never-demonstrated sequences is
 
-$$
+```math
 1 - 2^{1 - H}: \qquad H = 2:\; 1 - \tfrac{1}{2} = 0.5, \qquad H = 4:\; 1 - \tfrac{1}{8} = 0.875 .
-$$
+```
 
 Sampling from the independent heads therefore produces a mixed route most of the time (for
 $H = 2$, half the samples are "first step of A, second step of B" or the reverse, which in
@@ -1332,14 +1332,14 @@ the trade every model-based method makes.
 <details><summary>Problem (planning) part (c): sum versus min</summary>
 
 With a min cost, any sampled sequence $\sigma$ whose rollout satisfies $z_t = z_g$ for some
-$t \le H_p$ has $\min_t \|z_t - z_g\|^2 = 0$, the global minimum, whatever $\sigma_1$ is: a
+$t \le H_p$ has $`\min_t \|z_t - z_g\|^2 = 0`$, the global minimum, whatever $\sigma_1$ is: a
 sequence that steps away from the goal first and arrives at step $H_p$ scores the same as one
 that arrives at step $d_\text{BFS}$. All such sequences are elites, eq. 14 refits $p_1$ to the
 *mixture* of their first actions, and MPC executes a draw from that mixture (or the first
 action of whichever zero-cost sequence happened to be sorted first), so the controller
 wanders and the length ratio grows. With the sum cost of eq. 13 a sequence that reaches
 $z_g$ at step $k$ and then plays `stay` (a no-op at the goal, so $z_t = z_g$ for $t \ge k$)
-has cost $\sum_{t < k} \|z_t - z_g\|^2$, which strictly decreases as $k$ decreases: arriving
+has cost $`\sum_{t < k} \|z_t - z_g\|^2`$, which strictly decreases as $k$ decreases: arriving
 one step earlier removes one positive term. The cheapest sequences are therefore the ones
 that arrive soonest and park, and their first actions are the distance-reducing ones.
 

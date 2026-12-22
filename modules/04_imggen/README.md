@@ -154,9 +154,9 @@ transformer block over $N$ tokens of width $d$ with a 4× MLP costs, in multiply
 (MACs), $4 N d^2$ for the four attention projections, $2 N^2 d$ for scores and values, and
 $8 N d^2$ for the MLP; at 2 FLOPs per MAC
 
-$$
+```math
 F_\text{block}(N, d) \;=\; 2\,\big(12\, N d^2 + 2\, N^2 d\big) \;=\; 24\, N d^2 + 4\, N^2 d ,
-$$
+```
 
 which the §2 written problem evaluates at SD3-Medium shapes (this module's SwiGLU has three
 matrices of $d \times d_\text{ff}$ with $d_\text{ff} = 8d/3$, the same MLP cost).
@@ -168,71 +168,71 @@ matrices of $d \times d_\text{ff}$ with $d_\text{ff} = 8d/3$, the same MLP cost)
 **Background.** Rectified flow [1] and flow matching [2] replace the DDPM variance schedule
 [16] with a straight line between a data point and a noise sample,
 
-$$
+```math
 x_t = (1 - t)\, x_0 + t\, \varepsilon, \qquad x_0 \sim p_\text{data},\; \varepsilon \sim \mathcal N(0, I),\; t \in [0, 1].
 \qquad (1)
-$$
+```
 
 Its time derivative is constant along the path,
 
-$$
+```math
 v = \frac{d x_t}{d t} = \varepsilon - x_0 ,
 \qquad (2)
-$$
+```
 
 so a network $v_\theta(x_t, t)$ trained to regress $v$ from $(x_t, t)$ learns a vector field.
 Sampling integrates the ODE from noise at $t = 1$ to data at $t = 0$; the Euler step from $t$
 to $t' < t$ is
 
-$$
+```math
 \frac{d x}{d t} = v_\theta(x, t), \qquad x_{t'} = x_t + (t' - t)\, v_\theta(x_t, t).
 \qquad (3)
-$$
+```
 
 Predicting $v$, $\varepsilon$, $x_0$ or the score are reparameterisations of each other: from
 eq. 1 and eq. 2,
 
-$$
+```math
 x_0 = x_t - t\, v, \qquad \varepsilon = x_t + (1 - t)\, v, \qquad
 \nabla_{x_t} \log p_t(x_t \mid x_0) = -\frac{x_t - (1-t) x_0}{t^2} = -\frac{\varepsilon}{t} ,
 \qquad (4)
-$$
+```
 
 the last because $p_t(x_t \mid x_0) = \mathcal N((1 - t) x_0, t^2 I)$; this is the bridge to
 score matching [17]. SD3 and FLUX regress $v$ because it is well conditioned at both ends of
 the path. The conditional flow-matching loss is a plain mean squared error, optionally
 restricted by a mask to the positions that count:
 
-$$
+```math
 \mathcal L(\theta) = \mathbb E_{x_0, \varepsilon, t}\, \big\| v_\theta(x_t, t) - (\varepsilon - x_0) \big\|^2 .
 \qquad (5)
-$$
+```
 
 The minimiser of eq. 5 is the posterior mean $\mathbb E[v \mid x_t, t] = \mathbb E[\varepsilon \mid x_t] -
 \mathbb E[x_0 \mid x_t]$. For one data distribution it is known in closed form, and the tests
 use it as an oracle: when $x_0 \sim \mathcal N(0, I)$, $x_t$ is Gaussian with variance
 $\sigma_t^2 = (1-t)^2 + t^2$ and
 
-$$
+```math
 \mathbb E[v \mid x_t] = \frac{2t - 1}{(1 - t)^2 + t^2}\; x_t .
 \qquad (6)
-$$
+```
 
 Which $t$ to train on matters. SD3 [3, §3.1] draws $t$ logit-normally,
 
-$$
+```math
 t = \sigma(z), \qquad z \sim \mathcal N(m, s^2), \qquad \sigma(z) = \frac{1}{1 + e^{-z}} ,
 \qquad (7)
-$$
+```
 
 which concentrates the batch on intermediate noise levels (the Notice says why). Finally,
 Heun's method [19] uses two evaluations per step to get second-order accuracy,
 
-$$
+```math
 \tilde x = x_t + (t' - t)\, v_\theta(x_t, t), \qquad
 x_{t'} = x_t + (t' - t)\, \tfrac{1}{2}\big( v_\theta(x_t, t) + v_\theta(\tilde x, t') \big),
 \qquad (8)
-$$
+```
 
 with a plain Euler step at the end (nothing to evaluate at $t = 0$).
 
@@ -269,7 +269,7 @@ expanded to the error's shape and the mean taken over counted elements.
 > `test_path_and_velocity_identities` checks eq. 4 to 1e-5 (the score to 1e-4) and the finite
 > difference of eq. 1 against eq. 2 to 1e-3. `test_gaussian_oracle_and_samplers` is the one to think about: a
 > least-squares fit of $v$ on $x_t$ over 200k Gaussian samples must land within 0.02 of eq. 6
-> at $t \in \{0.2, 0.5, 0.8\}$, integrating eq. 6 from noise must give unit-variance samples
+> at $`t \in \{0.2, 0.5, 0.8\}`$, integrating eq. 6 from noise must give unit-variance samples
 > with both solvers, and Heun with 10 steps must beat Euler with 20 against a 2000-step
 > reference. `test_samplers_are_exact_for_linear_velocity` is exact.
 >
@@ -306,30 +306,30 @@ $t$ destroys less information; at 64x64 the unshifted schedule is fine.
 
 **Background.** A diffusion transformer [4] treats an image as a sequence of patch tokens:
 
-$$
+```math
 \text{patchify}: (B, C, H, W) \;\to\; \Big(B,\; \tfrac{H}{p}\tfrac{W}{p},\; p^2 C\Big), \qquad
 \text{token } n = r \tfrac{W}{p} + c \text{ holds patch } (r, c),
 \qquad (9)
-$$
+```
 
 flattened with the channel moving fastest inside a patch. Two things then distinguish the
 DiT from the LM blocks you already have. The **timestep** enters through a sinusoidal
-embedding of $1000\, t$ (DiT's convention, so $t \in [0, 1]$ spans the same range as DDPM's
+embedding of $`1000\, t`$ (DiT's convention, so $t \in [0, 1]$ spans the same range as DDPM's
 integer timesteps) followed by a two-layer MLP,
 
-$$
+```math
 \phi(t) = \big[\, \cos(1000\, t\, \omega_i) \,\big|\, \sin(1000\, t\, \omega_i) \,\big]_{i < d_f / 2}, \qquad
 \omega_i = 10000^{-2i / d_f}, \qquad c = W_2\, \mathrm{silu}(W_1 \phi(t)),
 \qquad (10)
-$$
+```
 
 and **positions** are two-dimensional. Modern models handle this by giving different rotary
 pairs different position axes. Pair $k$ of a head rotates by
 
-$$
+```math
 \theta_k = \mathrm{pos}[\mathrm{axis}(k)] \cdot \Theta^{-2k / d_h}, \qquad k = 0, \dots, d_h / 2 - 1 ,
 \qquad (11)
-$$
+```
 
 with the same frequencies and the same interleaved-pair convention as the base model's RoPE
 [22], so a token whose three position ids are equal gets exactly 1-D RoPE. There are two
@@ -344,7 +344,7 @@ The third ingredient is **adaLN-Zero**: a linear map from the timestep embedding
 per-block shift, scale and gate for each branch, with the gate zero-initialised so every
 block starts as the identity,
 
-$$
+```math
 \begin{aligned}
 (\beta_a, \gamma_a, g_a, \beta_f, \gamma_f, g_f) &= W_\text{ada}\, \mathrm{silu}(c), \qquad
 \mathrm{modulate}(x, \beta, \gamma) = x\,(1 + \gamma) + \beta, \\
@@ -353,7 +353,7 @@ x &\leftarrow x + g_f \odot \mathrm{FFN}\big(\mathrm{modulate}(\mathrm{RMSNorm}(
 \qquad W_\text{ada} = 0 \text{ at init.}
 \end{aligned}
 \qquad (12)
-$$
+```
 
 SIMPLIFIED at this point: we patchify *pixels* of a 64x64 image (256 tokens of $4 \times 4 \times 3$).
 SD3 and FLUX patchify 16-channel VAE latents [18] at 8× spatial compression, so a 1024x1024
@@ -454,12 +454,12 @@ text tokens, clean reference-image patches and noisy target patches all go throu
 blocks; only the target positions get a loss. The model tells modalities apart by a type
 embedding and by their position ids,
 
-$$
+```math
 \text{text } i \mapsto (i, i, i), \qquad
 \text{reference } (r, c) \mapsto (L,\; L + r,\; L + c), \qquad
 \text{target } (r, c) \mapsto (L + G,\; L + G + r,\; L + G + c).
 \qquad (13)
-$$
+```
 
 The reference and target share spatial coordinates up to the offset $G$, which is what lets
 attention line up pixel $(r, c)$ of the reference with pixel $(r, c)$ of the target, while the
@@ -574,10 +574,10 @@ them apart.
 unconditional inputs by randomly dropping the condition, then at sampling time
 extrapolate,
 
-$$
+```math
 \tilde v = v_\theta(x_t, t, \varnothing) + s\, \big( v_\theta(x_t, t, c) - v_\theta(x_t, t, \varnothing) \big),
 \qquad (14)
-$$
+```
 
 where $c$ is the condition (caption, reference, or both) and $\varnothing$ the learned null
 condition. With $s > 1$ the sample moves toward regions where the condition is more
@@ -611,8 +611,8 @@ as `drop_ref_cond`, and clamps to $[-1, 1]$.
 > (b) *Written: which distribution does guidance sample from?* (1 point). Using eq. 4,
 > write the score $\nabla \log p_t(x_t \mid c)$ as an affine function of $v_\theta(x_t, t, c)$
 > and show that the guided velocity of eq. 14 is the velocity whose score is
-> $(1 - s)\, \nabla \log p_t(x_t) + s\, \nabla \log p_t(x_t \mid c)$. Name the (unnormalised)
-> density that score belongs to, and rewrite it with Bayes' rule as $p_t(x_t)\, p(c \mid x_t)^s$
+> $`(1 - s)\, \nabla \log p_t(x_t) + s\, \nabla \log p_t(x_t \mid c)`$. Name the (unnormalised)
+> density that score belongs to, and rewrite it with Bayes' rule as $`p_t(x_t)\, p(c \mid x_t)^s`$
 > up to a constant. **Deliverable:** a derivation of at most ten lines and one sentence on
 > what $s > 1$ does to that density.
 
@@ -675,19 +675,19 @@ baseline), and there the model wins on every metric.
 per image. The structural similarity index [15], computed from local Gaussian-weighted
 statistics,
 
-$$
+```math
 \mathrm{SSIM}(a, b) = \frac{(2 \mu_a \mu_b + c_1)(2 \sigma_{ab} + c_2)}{(\mu_a^2 + \mu_b^2 + c_1)(\sigma_a^2 + \sigma_b^2 + c_2)},
 \qquad c_1 = 0.01^2,\; c_2 = 0.03^2,
 \qquad (15)
-$$
+```
 
 averaged over channels and positions. And the Fréchet distance between Gaussians fitted to
 two feature sets, the formula behind FID [14],
 
-$$
+```math
 d^2 = \| \mu_a - \mu_b \|^2 + \mathrm{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big),
 \qquad (16)
-$$
+```
 
 where the matrix square root is taken through the eigendecomposition of the symmetric
 product $\Sigma_a^{1/2} \Sigma_b \Sigma_a^{1/2}$ (same trace, and PSD, so the eigenvalues can be
@@ -1007,7 +1007,7 @@ real one is); OMITTED = the real system has a component with no counterpart here
 | Noising path / objective | eq. 1, velocity eq. 2, MSE eq. 5 (§1) | SD3 §3 rectified flow; FLUX, Qwen-Image, OmniGen, Bagel all the same | SAME |
 | $t$ sampling | logit-normal $(0, 1)$, eq. 7 (§1) | SD3 §3.1 logit-normal, used by FLUX and Qwen-Image | SAME |
 | Timestep shift | none | SD3 paper §5.3.2 and FLUX: resolution-dependent shift $t' = s t / (1 + (s - 1) t)$ | OMITTED: no effect at 64x64; one formula in §1 |
-| Timestep embedding | sinusoid of $1000\,t$ → MLP, eq. 10 | DiT `TimestepEmbedder`; FLUX `timestep_embedding` with the same 1000 scale; SD3 adds pooled CLIP to $c$ | SAME (no pooled text in $c$) |
+| Timestep embedding | sinusoid of $`1000\,t`$ → MLP, eq. 10 | DiT `TimestepEmbedder`; FLUX `timestep_embedding` with the same 1000 scale; SD3 adds pooled CLIP to $c$ | SAME (no pooled text in $c$) |
 | Backbone block | adaLN-Zero with RMSNorm and SwiGLU, eq. 12 (§2) | DiT `models.py` `DiTBlock` (LayerNorm without affine, GELU MLP); FLUX single blocks use RMSNorm and QK-norm; SD3 adds QK-RMSNorm | SIMPLIFIED: norm and MLP from the base model; no QK-norm (the §7 loss spike is what it prevents) |
 | Position encoding | one shared ladder split into interleaved sections, eq. 11 (§2) | Qwen2-VL `apply_multimodal_rotary_pos_emb` with `mrope_section`; Qwen3-VL interleaved; FLUX `EmbedND` per-axis ladders `axes_dim=(16,56,56)` (`flux/modules/layers.py`); CogVideoX / Wan / HunyuanVideo per-axis | SAME as Qwen3-VL; FLUX layout available as `per_axis=True` |
 | Text path | in-context tokens, one weight stream, type embedding (§3) | OmniGen single transformer; FLUX single-stream blocks; SD3 / FLUX MMDiT dual-stream double blocks (`DoubleStreamBlock`), Qwen-Image MMDiT; Bagel Mixture-of-Transformers experts | SAME as OmniGen; dual-stream is the optional §3b |
@@ -1081,9 +1081,9 @@ Differentiate eq. 1 in $t$: $\frac{d}{dt}\big[(1 - t) x_0 + t \varepsilon\big] =
 which is eq. 2 and contains no $t$, so the velocity is the same vector everywhere on the
 path. One Euler step of eq. 3 from $t = 1$ to $t' = 0$ with the exact velocity:
 
-$$
+```math
 x_0' = x_1 + (0 - 1)\, v = \varepsilon - (\varepsilon - x_0) = x_0 .
-$$
+```
 
 More generally $x_t - t v = (1 - t) x_0 + t \varepsilon - t \varepsilon + t x_0 = x_0$ for every
 $t$, which is the first identity of eq. 4. A trained model does not know which $x_0$ the
@@ -1103,11 +1103,11 @@ Gaussian with $\mathrm{Var}(x_t) = (1 - t)^2 + t^2 =: \sigma_t^2$,
 $\mathrm{Cov}(x_0, x_t) = (1 - t)$ and $\mathrm{Cov}(\varepsilon, x_t) = t$ (per
 coordinate). Jointly Gaussian conditioning gives
 
-$$
+```math
 \mathbb E[x_0 \mid x_t] = \frac{1 - t}{\sigma_t^2}\, x_t, \qquad
 \mathbb E[\varepsilon \mid x_t] = \frac{t}{\sigma_t^2}\, x_t, \qquad
 \mathbb E[v \mid x_t] = \mathbb E[\varepsilon \mid x_t] - \mathbb E[x_0 \mid x_t] = \frac{2t - 1}{(1 - t)^2 + t^2}\, x_t ,
-$$
+```
 
 which is eq. 6 (as a check, $\mathbb E[x_0 \mid x_t]$ and $\mathbb E[\varepsilon \mid x_t]$ recombine
 to $x_t$ under eq. 1). Values of the coefficient: $t = 0.2$: $-0.6 / (0.64 + 0.04) = -0.88$;
@@ -1128,11 +1128,11 @@ $N = 4096 + 333 = 4429$ tokens, $d = 1536$, 24 blocks, 2 FLOPs per MAC. Per bloc
 | attention MACs (scores + values) | $2 N^2 d = 2 \cdot 4429^2 \cdot 1536$ | $6.0 \times 10^{10}$ |
 | MLP MACs | $8 N d^2$ | $8.4 \times 10^{10}$ |
 | FLOPs per block | $2 \times$ (sum) $= 24 N d^2 + 4 N^2 d$ | $3.7 \times 10^{11}$ |
-| FLOPs per forward | $\times\, 24$ blocks | $8.9 \times 10^{12}$ |
-| FLOPs per guided step | $\times\, 2$ (conditional + unconditional) | $1.8 \times 10^{13}$ |
-| FLOPs per 28-step sample | $\times\, 28$ | $5.0 \times 10^{14}$ |
+| FLOPs per forward | $`\times\, 24`$ blocks | $8.9 \times 10^{12}$ |
+| FLOPs per guided step | $`\times\, 2`$ (conditional + unconditional) | $1.8 \times 10^{13}$ |
+| FLOPs per 28-step sample | $`\times\, 28`$ | $5.0 \times 10^{14}$ |
 
-Attention is $6.0 / (4.2 + 6.0 + 8.4) = 32\%$ of the block FLOPs at this sequence length
+Attention is $`6.0 / (4.2 + 6.0 + 8.4) = 32\%`$ of the block FLOPs at this sequence length
 (the $N^2$ term is comparable to the $N d^2$ terms because $N \approx 2.9 d$). At
 $10^{15}$ FLOP/s the 28 guided steps take about 0.5 s of pure compute; a real H100 at
 30–40% utilisation on this shape lands around 1.2–1.7 s, which is the order of the
@@ -1149,7 +1149,7 @@ $1024^2 / 4^2 = 65{,}536$ image tokens instead of 4096, a factor of 16 in image 
 FLOPs scale with $N^2$: $2 N^2 d = 2 \cdot 65{,}869^2 \cdot 1536 = 1.33 \times 10^{13}$ MACs per
 block against $6.0 \times 10^{10}$, a factor of 221 (256 for the image-only term, $16^2$). The
 projection and MLP terms grow only 14.9×, to $12 N d^2 = 1.86 \times 10^{12}$ MACs, so
-attention becomes $1.33 / (1.33 + 0.19) = 88\%$ of the block and the block costs
+attention becomes $`1.33 / (1.33 + 0.19) = 88\%`$ of the block and the block costs
 $3.0 \times 10^{13}$ FLOPs, 82× the latent-space block. A pixel-space SD3-Medium would spend
 about 41 PFLOP per 28-step guided sample, which is why every production model pays for a
 VAE: at equal patch size the 8× spatial compression is a 64× reduction in tokens and a
@@ -1178,7 +1178,7 @@ editing.
 <details><summary>Problem (cfg) part (b): which distribution does guidance sample from?</summary>
 
 From eq. 4, $\nabla \log p_t(x_t \mid c) = -\varepsilon_\theta / t$ with
-$\varepsilon_\theta = x_t + (1 - t)\, v_\theta(x_t, t, c)$ (eq. 4 is stated for $p_t(x_t \mid x_0)$;
+$`\varepsilon_\theta = x_t + (1 - t)\, v_\theta(x_t, t, c)`$ (eq. 4 is stated for $p_t(x_t \mid x_0)$;
 averaging it over $x_0 \sim p(x_0 \mid x_t, c)$, which is what the minimiser of eq. 5 does, gives
 the marginal score with $\varepsilon$ replaced by $\varepsilon_\theta = \mathbb E[\varepsilon \mid x_t, c]$),
 so the score is affine in $v$:
@@ -1187,14 +1187,14 @@ with $\varnothing$ for the unconditional score. Because the map $v \mapsto$ scor
 with the same offset and slope for both branches, applying it to the guided velocity of
 eq. 14 gives
 
-$$
+```math
 \text{score}(\tilde v) = \text{score}(v_\varnothing) + s\,\big(\text{score}(v_c) - \text{score}(v_\varnothing)\big)
 = (1 - s)\, \nabla \log p_t(x_t) + s\, \nabla \log p_t(x_t \mid c),
-$$
+```
 
-which is the gradient of $\log\big[\, p_t(x_t)^{1 - s}\, p_t(x_t \mid c)^s \,\big]$. By Bayes'
-rule $p_t(x_t \mid c) = p_t(x_t)\, p(c \mid x_t) / p(c)$, so the density is proportional to
-$p_t(x_t)\, p(c \mid x_t)^s$: the unconditional prior re-weighted by the $s$-th power of an
+which is the gradient of $`\log\big[\, p_t(x_t)^{1 - s}\, p_t(x_t \mid c)^s \,\big]`$. By Bayes'
+rule $`p_t(x_t \mid c) = p_t(x_t)\, p(c \mid x_t) / p(c)`$, so the density is proportional to
+$`p_t(x_t)\, p(c \mid x_t)^s`$: the unconditional prior re-weighted by the $s$-th power of an
 implicit classifier. For $s > 1$ the classifier term is sharpened, mass moves toward
 points where the caption is unambiguously recognisable (saturated colours, canonical
 layouts) and away from the typical but less "captionable" samples, which is the
@@ -1208,11 +1208,11 @@ pixel-FD worsens 0.93 → 1.11 at $s = 2$).
 With equal means the first term of eq. 16 vanishes. Diagonal matrices commute, so
 $(\Sigma_a \Sigma_b)^{1/2} = \mathrm{diag}(\sigma_{a,i} \sigma_{b,i})$ and
 
-$$
+```math
 d^2 = \mathrm{Tr}\big( \Sigma_a + \Sigma_b - 2 (\Sigma_a \Sigma_b)^{1/2} \big)
 = \sum_i \big( \sigma_{a,i}^2 + \sigma_{b,i}^2 - 2\, \sigma_{a,i} \sigma_{b,i} \big)
 = \sum_i (\sigma_{a,i} - \sigma_{b,i})^2 .
-$$
+```
 
 For the test's case, $d = 8$, $\sigma_a = 1$, $\sigma_b = 3$: $8 \cdot (1 - 3)^2 = 32$. A constant
 error of 0.2 in $[-1, 1]$ units is 0.1 on the $[0, 1]$ scale, so $\text{MSE} = 0.01$ and

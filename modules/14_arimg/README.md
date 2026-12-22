@@ -148,7 +148,7 @@ factor (4); $g = H / f$ the code grid side (16); $T = g^2$ image tokens per imag
 codebook size (1,024); $D$ the code dimension (8); $L$ caption slots in the generation prefix
 (32); $d$ the LM width ($d_\text{model} = 512$); $V$ the text vocabulary (10,000 BPE ids + 6
 specials); $s$ the guidance scale. $z \in \mathbb{R}^{D}$ is an encoder output vector and
-$z_n = z / \|z\|$ its direction; $e_k$ is row $k$ of the codebook $E \in \mathbb{R}^{K \times D}$,
+$`z_n = z / \|z\|`$ its direction; $e_k$ is row $k$ of the codebook $E \in \mathbb{R}^{K \times D}$,
 $q = e_{k^*}$ the chosen entry; $\mathrm{sg}(\cdot)$ is stop-gradient; $\gamma$ the EMA
 decay; $\beta$ the commitment weight. Images are float tensors in $[-1, 1]$ of shape
 `(B, 3, H, W)`; codes are `long` tensors `(B, g, g)`, flattened to `(B, T)` in raster order
@@ -173,46 +173,46 @@ of an autoencoder. The encoder output $z$ is replaced by its nearest entry, and 
 module keeps both $z_n$ and every $e_k$ on the unit sphere (ViT-VQGAN [3], LlamaGen [4]), the
 nearest entry is the one with the largest cosine:
 
-$$
+```math
 k^* = \arg\min_k \| z_n - e_k \|^2 = \arg\max_k\; z_n \cdot e_k,
 \qquad \|z_n\| = \|e_k\| = 1,
 \qquad (1)
-$$
+```
 
-since $\| z_n - e_k \|^2 = 2 - 2\, z_n \cdot e_k$ on the sphere. The decoder sees $q = e_{k^*}$.
+since $`\| z_n - e_k \|^2 = 2 - 2\, z_n \cdot e_k`$ on the sphere. The decoder sees $q = e_{k^*}$.
 The $\arg\min$ has no gradient, so the encoder is trained through the *straight-through
 estimator* [23]: the forward pass uses $q$, the backward pass copies the decoder's gradient
 onto $z_n$,
 
-$$
+```math
 q_{\text{st}} = z_n + \mathrm{sg}(q - z_n), \qquad
 \frac{\partial q_{\text{st}}}{\partial z_n} = I
 \;\;\Rightarrow\;\;
 \frac{\partial \mathcal{L}}{\partial z_n} = \frac{\partial \mathcal{L}}{\partial q_{\text{st}}} .
 \qquad (2)
-$$
+```
 
 A *commitment loss* keeps $z_n$ from drifting away from the entry it was assigned to, and the
 tokenizer's total loss is
 
-$$
+```math
 \mathcal{L} = \mathcal{L}_{\text{rec}}(\hat x, x) + \beta\, \big\| z_n - \mathrm{sg}(q) \big\|^2,
 \qquad \beta = 0.25 .
 \qquad (3)
-$$
+```
 
-The codebook itself can be trained by gradient (the original VQ-VAE's $\|\mathrm{sg}(z) - e\|^2$
+The codebook itself can be trained by gradient (the original VQ-VAE's $`\|\mathrm{sg}(z) - e\|^2`$
 term, VQGAN [2], LlamaGen) or by exponential moving averages of the vectors assigned to each
 entry (VQ-VAE [1] Appendix A.1, VQ-VAE-2 [17], EnCodec [18], Module 11
 (`modules/11_audio/README.md`)). This module uses EMA:
 with $n_k$ the number of batch vectors assigned to entry $k$ and $\sum_{i : k_i = k} z_{n,i}$ their sum,
 
-$$
+```math
 N_k \leftarrow \gamma N_k + (1 - \gamma)\, n_k, \qquad
 m_k \leftarrow \gamma m_k + (1 - \gamma) \sum_{i : k_i = k} z_{n,i}, \qquad
 e_k = \frac{m_k / N_k}{\| m_k / N_k \|},
 \qquad (4)
-$$
+```
 
 with $N_k$ Laplace-smoothed by $\varepsilon$ before the division and $\gamma = 0.99$. Two
 details separate a modern image codebook from the 2017 one, and both target the same failure:
@@ -225,11 +225,11 @@ dimension 8, with reconstruction FID improving from 9.21 to 2.19. The third tool
 running size $N_k$ drops below a threshold is replaced by a random vector from the current
 batch. The health metric is the perplexity of the empirical code distribution $p_k = n_k / \sum_j n_j$,
 
-$$
+```math
 \text{usage} = \frac{|\{ k : n_k > 0 \}|}{K}, \qquad
 \text{perplexity} = \exp\Big( - \sum_k p_k \log p_k \Big) \le K,
 \qquad (5)
-$$
+```
 
 which equals $K$ only when every code is used equally often; $\log_2$ of it is the number of
 bits a token actually carries.
@@ -265,7 +265,7 @@ are replaced by random batch vectors, their sums reset to that vector and their 
 > with $\beta > 0$. (i) Show that $\partial \mathcal{L} / \partial z_n$ is the decoder's gradient
 > at $q$ plus $2\beta (z_n - q)$, and that neither term of eq. 3 sends any gradient to the
 > codebook. (ii) Show that the minimiser of the per-entry codebook loss
-> $\sum_{i : k_i = k} \| \mathrm{sg}(z_{n,i}) - e_k \|^2$ over $e_k$ is the mean of the vectors
+> $`\sum_{i : k_i = k} \| \mathrm{sg}(z_{n,i}) - e_k \|^2`$ over $e_k$ is the mean of the vectors
 > assigned to $k$, and that eq. 4 (before normalisation) is an exponentially weighted estimate
 > of that mean with an effective window of $1 / (1 - \gamma)$ batches. **Deliverable:** a
 > derivation of at most ten lines.
@@ -296,21 +296,21 @@ residual blocks and stride-2 downsamples, the quantiser, and a mirror-image deco
 nearest-neighbour upsamples. The downsampling factor $f$ sets the token budget and the
 codebook size sets the bits per token,
 
-$$
+```math
 T = \Big( \frac{H}{f} \Big)^2, \qquad
 \text{bits per image} = T \log_2 K, \qquad
 \text{compression} = \frac{24\, H W}{T \log_2 K} \;\; (\text{8-bit RGB}).
 \qquad (6)
-$$
+```
 
 VQGAN and LlamaGen use $f = 16$ on 256x256 images (256 tokens); SD's VAE uses $f = 8$. At 64x64
 the same 256 tokens come from $f = 4$, so each token codes a 4x4x3 patch (48 numbers) with
 $\log_2 K = 10$ bits (Figure 1). The reconstruction loss is the plain pixel distance,
 
-$$
+```math
 \mathcal{L}_{\text{rec}}(\hat x, x) = \mathrm{mean} | \hat x - x | + \mathrm{mean} (\hat x - x)^2 .
 \qquad (7)
-$$
+```
 
 SIMPLIFIED at this point: the real tokenizers add a self-attention block at the bottleneck and
 train with a perceptual loss (LPIPS [24], a VGG feature distance) plus a PatchGAN
@@ -367,14 +367,14 @@ is why FID, not PSNR, is how tokenizers are compared in papers.
 
 ## §3 One sequence: caption, start token, 256 image codes
 
-**Background.** The generation sequence is $[\, c_1 \dots c_L \,;\, \texttt{<|gen\textunderscore start|>} \,;\,
-x_1 \dots x_T \,]$: caption tokens, a special token that says "image follows", then the codes in
+**Background.** The generation sequence is $`[\, c_1 \dots c_L \,;\, \texttt{<|gen\textunderscore start|>} \,;\,
+x_1 \dots x_T \,]`$: caption tokens, a special token that says "image follows", then the codes in
 raster order. The loss is next-token cross-entropy on the image codes only,
 
-$$
+```math
 \mathcal{L}_{\text{gen}} = - \frac{1}{T} \sum_{k = 1}^{T} \log p_\theta\big( x_k \,\big|\, x_{<k},\, c \big),
 \qquad (8)
-$$
+```
 
 where the state at `<|gen_start|>` predicts $x_1$ and the state at $x_k$ predicts $x_{k+1}$;
 the caption is context, never a target. This is LlamaGen's text-conditional layout and Janus's
@@ -385,22 +385,22 @@ gets 2-D positions so the model can learn "the token above me" as easily as "the
 me". LlamaGen adds a 2-D RoPE to the image block [4]; this module reuses Module 2's M-RoPE
 (Qwen2-VL's [19]), which splits the rotary pairs into $(t, h, w)$ sections and assigns
 
-$$
+```math
 \text{text } i \mapsto (i, i, i), \qquad
 \texttt{<|gen\textunderscore start|>} \mapsto (L, L, L), \qquad
 x_k \mapsto \big( L + 1,\; L + 1 + \lfloor k / g \rfloor,\; L + 1 + (k \bmod g) \big),
 \qquad (9)
-$$
+```
 
 with $k$ the raster index from 0. Equal streams on text mean the M-RoPE equals the base
 model's 1-D RoPE bit for bit, so the text path is the pretrained LM unchanged; on the image
 block the height and width sections rotate by row and column. The attention mask for query
 position $t$ and key position $j$, with $\kappa_j = 1$ on real keys and 0 on padding, is
 
-$$
+```math
 M_{tj} = [\, j \le t \,] \;\wedge\; \big( \kappa_j \,\vee\, [\, j = t \,] \big),
 \qquad (10)
-$$
+```
 
 causal AND key-not-padding, with the diagonal always allowed (Figure 2).
 
@@ -414,9 +414,9 @@ columns stay masked.*
 
 The understanding direction has its own layout,
 
-$$
+```math
 [\, \texttt{<|und\textunderscore start|>} \,;\, 64 \text{ image features} \,;\, \texttt{<|und\textunderscore end|>} \,;\, \text{caption} \,;\, \texttt{<|endoftext|>} \,],
-$$
+```
 
 with the loss on the caption (Module 2's layout, with different special tokens so the model can tell
 "an image I must describe" from "an image I am drawing"); its image block gets the same 2-D
@@ -565,12 +565,12 @@ models (LlamaGen [4], Janus [5]) trains with the caption replaced by a null toke
 time, and at sampling time runs the conditional and unconditional sequences in one doubled
 batch and extrapolates the *logits*:
 
-$$
+```math
 l = l_u + s\,(l_c - l_u)
 \quad\Longleftrightarrow\quad
 p_s(x) \;\propto\; p_c(x)^{\,s}\, p_u(x)^{\,1 - s},
 \qquad (11)
-$$
+```
 
 a tempered likelihood ratio: larger $s$ pushes the sample toward codes that the caption makes
 more likely than the prior does; too large and the distribution collapses onto a few
@@ -578,11 +578,11 @@ high-contrast codes. Janus samples at $s = 5$; LlamaGen's class-conditional FID 
 $s = 2$ [4, 5]. Top-k and top-p [8] filtering are the LM's: with the probabilities sorted in
 descending order, nucleus sampling keeps the smallest prefix whose mass reaches $p$,
 
-$$
+```math
 \mathcal{V}_p = \{\, x_{(1)}, \dots, x_{(m)} \,\}, \qquad
 m = \min\Big\{ m : \sum_{i \le m} p_{(i)} \ge p \Big\},
 \qquad (12)
-$$
+```
 
 so the most likely token is always kept.
 
@@ -633,30 +633,30 @@ diversity, same trade as Module 4, same knob a KL penalty turns in RL.
 **Background.** Three measurements, each with its own baseline. The generation NLL is reported
 in bits per image token,
 
-$$
+```math
 \text{bits/token} = \frac{\mathcal{L}_{\text{gen}}}{\ln 2}, \qquad
 \text{uniform} = \log_2 K = 10,
 \qquad (13)
-$$
+```
 
 against a *unigram* baseline, the NLL of held-out codes under the Laplace-smoothed training
 code frequencies,
 
-$$
+```math
 \mathcal{L}_{\text{unigram}} = - \frac{1}{N} \sum_{i = 1}^{N} \log \hat p\,(x_i), \qquad
 \hat p\,(k) = \frac{n_k + 1}{\sum_j n_j + K},
 \qquad (14)
-$$
+```
 
 which an AR model beats only by learning *where* codes go. Sample quality is read off a caption
 of the sample written by Module 2's VLM, scored against the prompt, and every judge number is
 reported next to a ceiling (the judge on the real photo) and a chance level (the judge on the
 real photo scored against a shifted prompt), so that a model's score can be normalised,
 
-$$
+```math
 \tilde s = \frac{s - s_{\text{chance}}}{s_{\text{ceiling}} - s_{\text{chance}}} .
 \qquad (15)
-$$
+```
 
 The third check is mechanical: for prompts of the form "a red bus", whether the circular-mean
 hue of the saturated central pixels lies within 35° of the named colour.
@@ -1075,7 +1075,7 @@ Where to read the real code, by section:
 
 - **Perceptual and adversarial losses.** VQGAN and LlamaGen train the tokenizer with
   L2 + LPIPS + GAN: LPIPS [24] (a VGG feature distance) and a PatchGAN discriminator (hinge
-  loss, VQGAN's adaptive weight $\lambda = \|\nabla \mathcal{L}_{\text{rec}}\| / \|\nabla \mathcal{L}_{\text{GAN}}\|$
+  loss, VQGAN's adaptive weight $`\lambda = \|\nabla \mathcal{L}_{\text{rec}}\| / \|\nabla \mathcal{L}_{\text{GAN}}\|`$
   on the decoder's last layer) are what make reconstructions sharp at the same PSNR. LPIPS
   needs pretrained VGG weights, which this project does not use; Module 2's ViT features would
   be an in-repo substitute, and the discriminator is forty lines. Both are the obvious first
@@ -1115,20 +1115,20 @@ by matching Appendix D within rounding (or a correct alternative derivation).
 
 <details><summary>Problem (vq) part (b): the straight-through estimator and the EMA fixed point</summary>
 
-(i) Write $\mathcal{L} = \mathcal{L}_{\text{rec}}(\text{dec}(q_{\text{st}}), x) + \beta \| z_n - \mathrm{sg}(q) \|^2$.
+(i) Write $`\mathcal{L} = \mathcal{L}_{\text{rec}}(\text{dec}(q_{\text{st}}), x) + \beta \| z_n - \mathrm{sg}(q) \|^2`$.
 From eq. 2, $q_{\text{st}} = z_n + \mathrm{sg}(q - z_n)$ has value $q$ and Jacobian
 $\partial q_{\text{st}} / \partial z_n = I$ (the stop-gradient term is a constant for autograd),
 so the chain rule gives $\partial \mathcal{L}_{\text{rec}} / \partial z_n = \partial \mathcal{L}_{\text{rec}} / \partial q$,
 the decoder's gradient evaluated at the codebook entry, copied onto the encoder output. The
-commitment term is $\beta \| z_n - \mathrm{sg}(q) \|^2$ with $q$ held constant, so its gradient
+commitment term is $`\beta \| z_n - \mathrm{sg}(q) \|^2`$ with $q$ held constant, so its gradient
 is $2 \beta (z_n - q)$: a pull of $z_n$ toward its entry. The codebook enters only through
 $\mathrm{sg}(\cdot)$ in both terms (in $q_{\text{st}}$ as $\mathrm{sg}(q - z_n)$, in the
 commitment loss as $\mathrm{sg}(q)$), so $\partial \mathcal{L} / \partial E = 0$: the codebook
 receives no gradient, which is what `test_tokenizer_encoder_gets_gradient_through_the_quantiser`
 checks when it requires `codebook.grad is None`.
 
-(ii) For entry $k$ with assigned vectors $\{ z_{n,i} : k_i = k \}$,
-$\partial / \partial e_k \sum_i \| z_{n,i} - e_k \|^2 = -2 \sum_i (z_{n,i} - e_k) = 0$ gives
+(ii) For entry $k$ with assigned vectors $`\{ z_{n,i} : k_i = k \}`$,
+$`\partial / \partial e_k \sum_i \| z_{n,i} - e_k \|^2 = -2 \sum_i (z_{n,i} - e_k) = 0`$ gives
 $e_k^* = \frac{1}{n_k} \sum_{i : k_i = k} z_{n,i}$, the mean of the assigned vectors (k-means'
 centroid step). Eq. 4 keeps $N_k$ and $m_k$ as exponential moving averages of $n_k$ and of
 $\sum_i z_{n,i}$ over batches; their ratio $m_k / N_k$ is the ratio of two EMAs with the same

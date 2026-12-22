@@ -177,9 +177,9 @@ TTS and speech LMs start from the base checkpoint `data/base/ckpt/tinystories.pt
 
 **Bit-rate accounting used throughout.** A codec's token stream carries
 
-$$
+```math
 R = f \cdot K \cdot \log_2 V \ \text{bits/s}
-$$
+```
 
 (eq. 6 below), against $f_s \cdot 16$ bits/s for 16-bit PCM. At this module's settings that is
 $50 \cdot 8 \cdot 10 = 4000$ bps against 256,000 bps, a 64× reduction; the written part of §2
@@ -204,21 +204,21 @@ easier, frames.
 A convolution with kernel $k$, dilation $d$ and stride $s$ is causal when its input is padded
 on the left by
 
-$$
+```math
 p = d\,(k - 1) - (s - 1), \qquad N_\text{out} = \frac{N_\text{in}}{s}, \qquad
 \text{output } t \text{ depends on inputs } \le t\,s + s - 1 .
 \qquad (1)
-$$
+```
 
 The transposed convolution of the decoder (kernel $2s$, stride $s$) produces $N_\text{in} s + s$
 samples, and trimming the trailing $s$ makes output sample $n$ depend on input frames
 $\le \lfloor n / s \rfloor$. Stacking causal layers, the receptive field of one output frame
 in input samples is
 
-$$
+```math
 \text{RF} = 1 + \sum_{\text{layers } i} (k_i - 1)\, d_i \prod_{j < i} s_j ,
 \qquad (2)
-$$
+```
 
 the product being the cumulative stride before layer $i$. The algorithmic latency of a causal
 codec is one frame (the encoder cannot emit frame $t$ before sample $320 t + 319$ has arrived),
@@ -247,7 +247,7 @@ doubles the channels), `ELU`, `conv3(16C→D)`; output `(B, T, D)`. `Decoder` mi
 > samples → 50 frames and that the whole encoder is causal (to 1e-5).
 >
 > (b) *Written: receptive field and latency* (1 point). The encoder is `conv7(1→C)`, then for
-> each stride $s \in \{2, 4, 5, 8\}$ three residual units (a kernel-7 conv with dilation 1, 3,
+> each stride $`s \in \{2, 4, 5, 8\}`$ three residual units (a kernel-7 conv with dilation 1, 3,
 > 9 respectively, plus a 1×1 conv) and a strided conv with kernel $2s$, then `conv3(16C→D)`.
 > Using eq. 2, how many input samples (and milliseconds at 16 kHz) can one latent frame depend
 > on? What is the algorithmic latency of this codec, of SoundStream/EnCodec (stride 320 at
@@ -273,11 +273,11 @@ Making the codebook larger is exponential in cost. RVQ (SoundStream §III-C [1])
 *additive*: quantizer 0 codes the latent, quantizer 1 codes the residual left by quantizer 0,
 and so on; the reconstruction is the sum of the chosen entries,
 
-$$
+```math
 r_0 = z_t, \qquad c_k = \arg\min_{c} \lVert r_k - C_k[c] \rVert^2, \qquad q_k = C_k[c_k], \qquad
 r_{k+1} = r_k - q_k, \qquad \hat z_t = \sum_{k=0}^{K-1} q_k = z_t - r_K .
 \qquad (3)
-$$
+```
 
 The last equality is the *residual identity*: the quantisation error after $K$ stages is
 exactly the last residual, and each stage can only shrink it when its codebook contains the
@@ -290,35 +290,35 @@ latents assigned to it (van den Oord et al. [4], Appendix A.1; EnCodec and Mimi 
 with decay 0.99): with $n_i$ the count and $m_i$ the sum of the latents assigned to entry $i$
 in this batch,
 
-$$
+```math
 N_i \leftarrow \gamma N_i + (1 - \gamma)\, n_i, \qquad
 M_i \leftarrow \gamma M_i + (1 - \gamma)\, m_i, \qquad
 C[i] = \frac{M_i}{\tilde N_i}, \quad
 \tilde N_i = \frac{N_i + \epsilon}{\sum_j N_j + V \epsilon} \sum_j N_j .
 \qquad (4)
-$$
+```
 
 The encoder is trained through the straight-through estimator [12] (the decoder sees the
 quantised vector, the encoder gets the identity gradient) plus a *commitment loss* that pulls
 each residual toward the entry it chose (EnCodec's per-layer form, eq. 3 of [2]; the mean is
 over the $B T D$ elements, as `F.mse_loss` takes it):
 
-$$
+```math
 \hat z^{\text{st}} = z + \mathrm{sg}\!\big(\hat z - z\big), \qquad
 \mathcal{L}_w = \frac{1}{K} \sum_{k=0}^{K-1} \mathrm{mean}\big( r_k - \mathrm{sg}(q_k) \big)^2 ,
 \qquad (5)
-$$
+```
 
 Two tricks keep this alive. **Dead-code reset** (EnCodec): any entry whose running cluster size
 $N_i$ falls below a threshold is replaced by a random latent from the current batch, so no
 entry can stay unused. **Quantizer dropout** (SoundStream): train each batch with a random
-number of codebooks $n_q \in \{1, \dots, K\}$, so the first codebooks learn to carry the most
+number of codebooks $`n_q \in \{1, \dots, K\}`$, so the first codebooks learn to carry the most
 and one model serves every bit rate,
 
-$$
+```math
 R(n_q) = f \cdot n_q \cdot \log_2 V \quad \text{bits/s} .
 \qquad (6)
-$$
+```
 
 Mimi adds one more idea: the first codebook should be *semantic*. Its **split RVQ** quantises
 the latent twice in parallel, with a one-level semantic quantizer and a $K - 1$-level acoustic
@@ -383,22 +383,22 @@ other, so an L1 loss on samples teaches the decoder to hedge toward silence. EnC
 objective [2] is a **multi-scale log-mel loss**: with $L_s(x)$ the log-mel spectrogram at
 window $2^s$ (hop $2^s / 4$, $\min(64, 2^s / 4)$ bins), $\Delta_s = L_s(x) - L_s(\hat x)$,
 
-$$
+```math
 \mathcal{L}_f = \frac{1}{|\mathcal{S}|} \sum_{s \in \mathcal{S}}
 \Big( \mathrm{mean} \lvert \Delta_s \rvert + \sqrt{\mathrm{mean} \Delta_s^2} \Big),
 \qquad \mathcal{S} = \{7, \dots, 11\} ,
 \qquad (7)
-$$
+```
 
 an L1 and an L2 term at each of five scales (8 to 128 ms at 16 kHz; EnCodec uses $2^5$ to
 $2^{11}$ at 24 kHz): short windows see onsets and long windows see pitch. The codec's total
 loss adds a small time-domain L1 and the commitment loss,
 
-$$
+```math
 \mathcal{L} = \lambda_t \, \lVert x - \hat x \rVert_1 + \lambda_f \, \mathcal{L}_f + \lambda_w \, \mathcal{L}_w,
 \qquad (\lambda_t, \lambda_f, \lambda_w) = (0.1, 1, 1) .
 \qquad (8)
-$$
+```
 
 Real codecs add a multi-scale STFT *discriminator* with an adversarial and a feature-matching
 loss; that is what makes EnCodec sound clean rather than slightly breathy. **This module omits
@@ -410,11 +410,11 @@ Mimi's **semantic distillation** [3, 10]: the semantic codebook's output is proj
 to match a frozen speech encoder's features (WavLM [14] in Mimi) by cosine distance,
 time-averaged to the teacher's frame rate. With $r = T / T'$ codec frames per teacher frame,
 
-$$
+```math
 \mathcal{L}_d = \frac{1}{T'} \sum_{u=1}^{T'} \Big( 1 - \cos\big( P\, \bar q_u,\ e_u \big) \Big),
 \qquad \bar q_u = \frac{1}{r} \sum_{i=0}^{r-1} q^{\text{sem}}_{r u + i} .
 \qquad (9)
-$$
+```
 
 Our teacher is Module 6's CTC encoder (25 Hz, 384-d, so $r = 2$): a supervised model that knows
 the phonetic content of a frame and nothing about its timbre.
@@ -467,12 +467,12 @@ codebook 0 and a non-autoregressive one for codebooks 1–7. Moshi [3] uses an
 conditioned on the big *temporal* Transformer's state. MusicGen [5] found a simpler third
 option that we use: the **delay pattern**. Shift codebook $k$ right by $k$ steps,
 
-$$
+```math
 D[k, s] = \begin{cases} C[k, s - k] & 0 \le s - k < T \\
 \texttt{PAD} & \text{otherwise} \end{cases},
 \qquad s = 0, \dots, T + K - 2 ,
 \qquad (10)
-$$
+```
 
 so the decoder sequence has $T + K - 1$ steps instead of $K T$. At step $s$ the model emits
 codebook 0 of frame $s$, codebook 1 of frame $s - 1$, …, codebook 7 of frame $s - 7$, all from
@@ -527,11 +527,11 @@ delay pattern makes a 10-second clip about sixty times cheaper to attend over th
 converged on: the decoder's input at step $s$ is the **sum** of a text embedding and $K$ audio
 embeddings (one table per codebook), and its output is a text head plus $K$ audio heads,
 
-$$
+```math
 x_s = E_\text{text}[t_s] + \sum_{k=0}^{K-1} E_k[a_{k,s}], \qquad
 p(t_{s+1}, a_{\cdot, s+1} \mid x_{\le s}) = p(t_{s+1} \mid h_s) \prod_{k=0}^{K-1} p(a_{k, s+1} \mid h_s) ,
 \qquad (11)
-$$
+```
 
 with $h_s$ the final hidden state. Nothing else about the Transformer changes: the blocks are
 the base model's `TransformerBlock`, and the TTS and speech LMs start from the TinyStories
@@ -539,11 +539,11 @@ checkpoint (CosyVoice 2 [19] starts from the Qwen2.5-0.5B text LLM for the same 
 stream arrives already understood). The loss is next-step cross-entropy on each stream, averaged over the
 positions a mask selects, and over the $K$ codebooks for audio,
 
-$$
+```math
 \mathcal{L}_\text{text} = \frac{\sum_s m^\text{t}_s\, \ell(t_{s+1} \mid h_s)}{\sum_s m^\text{t}_s}, \qquad
 \mathcal{L}_\text{audio} = \frac{\sum_s \sum_k m^\text{a}_s\, w_k\, \ell(a_{k, s+1} \mid h_s)}{\sum_s \sum_k m^\text{a}_s\, w_k} ,
 \qquad (12)
-$$
+```
 
 where $\ell$ is the cross-entropy and $w_k$ optional per-codebook weights with mean 1 (MusicGen
 uses $w_k = 1$). The two models of this module are the *same class*; they differ only in what
@@ -602,10 +602,10 @@ frames = 200 ms; Moshi puts text first inside each step via its depth Transforme
 a 2-second offset for its streaming TTS and ASR variants). Delayed column $s$ of the audio
 therefore sits at decoder step
 
-$$
+```math
 \sigma(s) = 1 + \texttt{text\textunderscore lead} + s, \qquad S = 1 + \max\big(T,\ \texttt{text\textunderscore lead} + T + K - 1\big),
 \qquad (13)
-$$
+```
 
 the leading step being `BOS`. Loss on both streams. The model thereby decides *what word comes
 next* before it produces the sound of it, and Moshi showed this alone is worth a large gain in
@@ -626,10 +626,10 @@ Viterbi version of Module 6's forward algorithm over the known transcript [17], 
 at which each character is emitted; the first letter of each word is its start. Over the
 extended label sequence $l' = (\varnothing, l_1, \varnothing, l_2, \dots, l_S, \varnothing)$,
 
-$$
+```math
 \alpha_t(s) = \log p_t(l'_s) + \max\big( \alpha_{t-1}(s),\ \alpha_{t-1}(s-1),\ [\,l'_s \ne \varnothing,\ l'_s \ne l'_{s-2}\,]\ \alpha_{t-1}(s-2) \big),
 \qquad (14)
-$$
+```
 
 with back-pointers, ending in state $2S$ or $2S - 1$; the forward algorithm has
 $\mathrm{logsumexp}$ where eq. 14 has $\max$.
@@ -681,10 +681,10 @@ For a prefix model trained with the text replaced by a null token part of the ti
 classifier-free guidance [9] (MusicGen §3.1 uses it with condition dropout 0.2 and scale 3)
 sharpens the dependence on the text at sampling time:
 
-$$
+```math
 \ell_\text{guided} = \ell_u + g\,(\ell_c - \ell_u) ,
 \qquad (15)
-$$
+```
 
 where $\ell_c$ are the audio logits given the text prefix, $\ell_u$ those given the null
 prefix over the same audio so far, and $g = 1$ is plain sampling.
@@ -1175,7 +1175,7 @@ output conv sees stride 320. Each block's three residual units contribute
 $6 \cdot (1 + 3 + 9) = 78$ times the cumulative stride (the 1×1 convs contribute nothing); its
 strided conv of kernel $2s$ contributes $(2s - 1)$ times the cumulative stride.
 
-| layer | $(k - 1)\, d \cdot$ stride | samples |
+| layer | $`(k - 1)\, d \cdot`$ stride | samples |
 |---|---|---|
 | `conv7(1→C)` | $6 \cdot 1$ | 6 |
 | block, stride 2 | $78 \cdot 1 + 3 \cdot 1$ | 81 |
@@ -1235,10 +1235,10 @@ codes are computed from a detached copy of $z$ and $q_k$ is a table lookup, so $
 \partial z = 0$ for every $j$ and $\partial r_k / \partial z = I$ (because $r_k = z - \sum_{j<k}
 q_j$). Hence
 
-$$
+```math
 \frac{\partial \mathcal{L}_w}{\partial z} = \frac{2}{K n} \sum_{k=0}^{K-1} (r_k - q_k)
 = \frac{2}{K n} \sum_{k=1}^{K} r_k :
-$$
+```
 
 the latent is pulled by the *sum of all later residuals*, i.e. toward the point the cascade
 would have coded exactly. The commitment *value* (not its gradient) is what the same test

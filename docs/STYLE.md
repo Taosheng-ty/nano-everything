@@ -71,14 +71,18 @@ for every graded item, written questions beside the coding ones, a reference lis
 5. "Files" block listing skeleton / reference / train / play / tests / results.
 6. "How to work" (tests + `<TRACK>_IMPL=skeleton|reference` + the `-k` convention).
 7. Numbered sections §1…§n, each with:
-   - **Background**: the mechanism, with its math as LaTeX display equations numbered
-     continuously through the handout by ending the display with `\qquad (n)`
-     (`$$ ... \qquad (3) $$`; `build_pdfs.py` turns it into a real `\tag{3}` for the PDF),
-     notation introduced at first use, citations as `[n]`. GitHub's math renderer is the
-     binding constraint: no `\tag` (Chrome collapses the equation into a column), no
-     `\operatorname` (blocked: "macros are not allowed"; use `\mathrm`), no `\_` inside
-     `\text{}` / `\texttt{}` (use `\textunderscore ` or `\mathtt{a\_b}`), and a `\\` row
-     break must end its line (a mid-line one is eaten). The gate checks all four.
+   - **Background**: the mechanism, with its math as LaTeX display equations in
+     ```` ```math ```` fences, numbered continuously through the handout by ending the
+     display with `\qquad (n)` (`build_pdfs.py` turns the fence back into `$$ … \tag{3} $$`
+     for the PDF), notation introduced at first use, citations as `[n]`. GitHub's math
+     renderer is the binding constraint. Markdown runs first and strips the backslash of
+     `\{ \, \; \! \# \| \_` inside bare `$$ … $$` and `$ … $` (`\,` prints as a comma,
+     `\{` vanishes), so display math is always a fence and an inline span containing any
+     backslash-escaped punctuation uses the ``$`…`$`` form. Inside math: no `\tag` (Chrome
+     collapses the equation into a column), no `\operatorname` / `\phantom` (blocked:
+     "macros are not allowed"; use `\mathrm`, `\hspace{1.6em}`), no `\_` inside `\text{}` /
+     `\texttt{}` (use `\textunderscore ` or `\mathtt{a\_b}`), and a `\\` row break ends its
+     line. `scripts/check_module.py` fails on every one of these.
    - **A figure** whenever shapes or data flow are involved (PNG under `samples/` or
      `results/`, produced by a script in the module folder, with a caption "Figure k: …").
    - **Spec**: the interface the student implements (class / function signatures with
