@@ -316,7 +316,7 @@ row of the batch, and the loss is the next-token
 cross-entropy on the $K$ action slots only,
 
 ```math
-\mathcal L_{\text{tok}} = -\frac{1}{B K} \sum_{b} \sum_{j=1}^{K} \log p_\theta\!\left(a_j^{(b)} \,\middle|\, \text{image}, w_{1:L}, \texttt{<|action|>}, a_{<j}\right),
+\mathcal L_{\text{tok}} = -\frac{1}{B K} \sum_{b} \sum_{j=1}^{K} \log p_\theta\!\left(a_j^{(b)} \,\middle|\, \text{image}, w_{1:L}, \texttt{<|action|>}, a_{< j}\right),
 \qquad (4)
 ```
 

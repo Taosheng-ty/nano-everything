@@ -355,7 +355,7 @@ update). `ResidualVQ(n_q, …)`: `forward(z, n_q) → (q, codes (B, n_q, T), com
 > ratio, rounded to two significant figures. **Deliverable:** the table.
 >
 > (c) *Written: the residual identity and the two gradients* (2 points). From eq. 3, (i) show
-> that $z - \sum_{k<K} q_k = r_K$, and that $\lVert r_{k+1} \rVert \le \lVert r_k \rVert$
+> that $z - \sum_{k< K} q_k = r_K$, and that $\lVert r_{k+1} \rVert \le \lVert r_k \rVert$
 > whenever $C_k$ contains the zero vector; (ii) from eq. 5, compute $\partial \hat z^{\text{st}}
 > / \partial z$ and the gradient of $\mathcal{L}_w$ with respect to $z$ (write $\mathcal{L}_w$
 > as a mean over the $n = B T D$ elements, as `F.mse_loss` does), expressing the latter in
@@ -1219,7 +1219,7 @@ SoundStream's ten-bit ones because its frame rate is six times lower.
 <details><summary>Problem (rvq) part (c): the residual identity and the two gradients</summary>
 
 (i) From $r_{k+1} = r_k - q_k$, summing over $k = 0, \dots, K - 1$ telescopes:
-$r_K = r_0 - \sum_{k<K} q_k = z - \hat z$. So the reconstruction error is the last residual.
+$r_K = r_0 - \sum_{k< K} q_k = z - \hat z$. So the reconstruction error is the last residual.
 If $0 \in C_k$ then $\lVert r_{k+1} \rVert = \min_c \lVert r_k - C_k[c] \rVert \le
 \lVert r_k - 0 \rVert = \lVert r_k \rVert$: each stage can only shrink the residual (the test
 plants a codebook containing the zero vector and asserts $e_2 < e_1$). Without a zero entry a
@@ -1232,7 +1232,7 @@ encoder unchanged (`test_rvq_residual_arithmetic` asserts `z.grad == ones` after
 `q_st.sum().backward()`). For the commitment loss write $\mathcal{L}_w = \frac{1}{K} \sum_k
 \frac{1}{n} \lVert r_k - \mathrm{sg}(q_k) \rVert^2$ with $n$ the number of elements. The
 codes are computed from a detached copy of $z$ and $q_k$ is a table lookup, so $\partial q_j /
-\partial z = 0$ for every $j$ and $\partial r_k / \partial z = I$ (because $r_k = z - \sum_{j<k}
+\partial z = 0$ for every $j$ and $\partial r_k / \partial z = I$ (because $r_k = z - \sum_{j< k}
 q_j$). Hence
 
 ```math

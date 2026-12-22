@@ -81,8 +81,9 @@ for every graded item, written questions beside the coding ones, a reference lis
      backslash-escaped punctuation uses the ``$`…`$`` form. Inside math: no `\tag` (Chrome
      collapses the equation into a column), no `\operatorname` / `\phantom` (blocked:
      "macros are not allowed"; use `\mathrm`, `\hspace{1.6em}`), no `\_` inside `\text{}` /
-     `\texttt{}` (use `\textunderscore ` or `\mathtt{a\_b}`), and a `\\` row break ends its
-     line. `scripts/check_module.py` fails on every one of these.
+     `\texttt{}` (use `\textunderscore ` or `\mathtt{a\_b}`), a `\\` row break ends its
+     line, and `<` is never directly followed by a letter (`x_{< t}`, not `x_{<t}`: the
+     HTML sanitizer reads `<t` as a tag). `scripts/check_module.py` fails on every one of these.
    - **A figure** whenever shapes or data flow are involved (PNG under `samples/` or
      `results/`, produced by a script in the module folder, with a caption "Figure k: …").
    - **Spec**: the interface the student implements (class / function signatures with

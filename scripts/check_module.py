@@ -33,6 +33,27 @@ class Report:
         return ok
 
 
+def strip_fences(md: str, keep_math: bool = False) -> str:
+    """Drop fenced code blocks (a line-walk, so a closing fence is never mistaken for an
+    opening one); ```math fences are kept when keep_math is set."""
+    out, fence, keep = [], None, False
+    for ln in md.split("\n"):
+        st = ln.strip()
+        if fence is None and st.startswith("```"):
+            fence, keep = st[:3], keep_math and st[3:].strip() == "math"
+            if keep:
+                out.append(ln)
+            continue
+        if fence is not None and st == fence:
+            if keep:
+                out.append(ln)
+            fence = None
+            continue
+        if fence is None or keep:
+            out.append(ln)
+    return "\n".join(out)
+
+
 def problem_blocks(md: str) -> list[tuple[str, str]]:
     """(name, text) for every ``> **Problem (name): ...`` blockquote."""
     out = []
@@ -102,7 +123,7 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     # is eaten. Worse, Markdown strips the backslash of \{ \, \; \! \# \| inside bare $$…$$ and
     # $…$ (\, becomes a comma), so display math is a ```math fence and an inline span that
     # contains a backslash-escaped punctuation character uses the $`…`$ form.
-    prose = re.sub(r"```(?!math).*?```", "", md, flags=re.S)          # keep ```math fences, drop code
+    prose = strip_fences(md, keep_math=True)                          # keep ```math fences, drop code
     r.check("\\operatorname" not in prose, "no \\operatorname (GitHub: 'macros are not allowed'); use \\mathrm")
     r.check("\\phantom" not in prose and "\\hphantom" not in prose, "no \\phantom/\\hphantom (GitHub blocks them); use \\hspace{1.6em}")
     r.check("\\tag{" not in prose, "no \\tag{n} (GitHub collapses the equation); number with '\\qquad (n)'")
@@ -117,6 +138,9 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     esc = [t for t in re.findall(r"(?<![$`\\])\$(?!`)([^$\n]*(?:\n[^$\n]*)?)\$", inline_src)
            if re.search(r"\\[!-/:-@\[\]^_`{|}~]", t.replace("\\\\", ""))]
     r.check(not esc, "inline math with \\{ \\, \\; \\! \\# \\| \\_ uses the $`…`$ form (bare $…$ loses the backslash on GitHub)" + (f" ({len(esc)}: {esc[0][:40]!r})" if esc else ""))
+    math_src = "\n".join(fences) + "\n".join(re.findall(r"\$`(.+?)`\$", prose, re.S)) + "\n".join(re.findall(r"(?<![$`\\])\$(?!`)([^$\n]*(?:\n[^$\n]*)?)\$", inline_src))
+    lt = re.findall(r"<[A-Za-z]\w*", math_src)
+    r.check(not lt, "no '<' directly followed by a letter inside math (GitHub's sanitizer reads '<a' as an HTML tag and truncates the equation); write '< a'" + (f" ({lt[:3]})" if lt else ""))
     figs = re.findall(r"^\*Figure (\d+)\.", md, flags=re.M)
     r.check(len(figs) >= 1, f"≥ 1 captioned figure (found {len(figs)})")
     imgs = re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", md) + re.findall(r'<img[^>]*src="([^"]+)"', md)
@@ -170,7 +194,7 @@ def check_readme(mod: pathlib.Path, r: Report) -> None:
     r.check(pos == sorted(pos), "appendices in order A, B, C, D, References")
     refs = re.findall(r"^\d+\. .+", md[pos[-1]:] if pos[-1] >= 0 else "", flags=re.M)
     r.check(len(refs) >= 5, f"≥ 5 numbered references (found {len(refs)})")
-    prose = re.sub(r"```.*?```", "", md[: pos[-1] if pos[-1] >= 0 else len(md)], flags=re.S)   # citations are counted in prose only,
+    prose = strip_fences(md[: pos[-1] if pos[-1] >= 0 else len(md)])                           # citations are counted in prose only,
     prose = re.sub(r"`[^`\n]*`", "", prose)                                                       # not inside code spans or blocks
     cites = {int(c) for grp in re.findall(r"\[(\d+(?:, ?\d+)*)\]", prose) for c in re.split(r", ?", grp)}
     r.check(bool(cites) and max(cites, default=0) <= len(refs), f"citations [n] all ≤ number of references ({len(cites)} distinct)")

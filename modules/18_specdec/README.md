@@ -529,7 +529,7 @@ the same pattern). The loss is cross-entropy on the mask positions with weights 
 along the block,
 
 ```math
-\mathcal{L}_\text{DFlash} = \frac{\sum_{k=1}^{B-1} w_k \, \mathrm{CE}\big(p_\theta(x_{a+k} \mid x_a, H_{<a}),\, x_{a+k}\big)}{\sum_{k} w_k},
+\mathcal{L}_\text{DFlash} = \frac{\sum_{k=1}^{B-1} w_k \, \mathrm{CE}\big(p_\theta(x_{a+k} \mid x_a, H_{< a}),\, x_{a+k}\big)}{\sum_{k} w_k},
 \qquad
 w_k = \exp\!\Big(-\frac{k - 1}{\gamma_w}\Big),
 \qquad (11)

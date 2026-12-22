@@ -421,7 +421,7 @@ targets, which also changes the padded action *inputs*, and the loss must not mo
 embedding per step is added to all three of its tokens, the goal is a single projected
 encoder token, and the action logits are read from the state tokens at positions
 $2 + 3t$ (eq. 6); reading `x[:, 1::3]` would take the return tokens, which have not seen
-$s_t$, and the model would act at step $t$ from $s_{<t}$. Right: the causal mask over the
+$s_t$, and the model would act at step $t$ from $s_{< t}$. Right: the causal mask over the
 $1 + 3K$ tokens, with the state-token rows framed: $s_t$ attends to the goal, every earlier
 step's three tokens, and $\hat R_t$.*
 

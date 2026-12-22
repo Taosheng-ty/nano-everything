@@ -372,7 +372,7 @@ x_1 \dots x_T \,]`$: caption tokens, a special token that says "image follows", 
 raster order. The loss is next-token cross-entropy on the image codes only,
 
 ```math
-\mathcal{L}_{\text{gen}} = - \frac{1}{T} \sum_{k = 1}^{T} \log p_\theta\big( x_k \,\big|\, x_{<k},\, c \big),
+\mathcal{L}_{\text{gen}} = - \frac{1}{T} \sum_{k = 1}^{T} \log p_\theta\big( x_k \,\big|\, x_{< k},\, c \big),
 \qquad (8)
 ```
 
