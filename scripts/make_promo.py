@@ -410,20 +410,44 @@ class Cascade(Scene):
 
 
 class EndCard(Scene):
+    """Closing line, name + URL on the left, a scannable QR code on the right (held long enough to scan)."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.qr: Image.Image | None = None
+
     def render(self, t, W, H, bd):
         img = bd.render(self.start + t, 0.6)
         s = W / 1920
         k = ramp(t, 0.0, 0.8)
-        line = text_layer("After CS336, build everything.", font("display", int(110 * s)), FG, glow=AMBER)
-        place(img, line, W / 2, H * 0.36 - (1 - k) * 20 * s, alpha=k, scale=0.95 + 0.05 * k)
-        k2 = ramp(t, 0.8, 0.8)
-        name = text_layer("nano-everything", font("display", int(72 * s)), (88, 166, 255))
-        place(img, name, W / 2, H * 0.56, alpha=k2)
-        url = text_layer("github.com/Taosheng-ty/nano-everything", font("mono", int(44 * s)), FG)
-        place(img, url, W / 2, H * 0.66, alpha=k2)
-        k3 = ramp(t, 1.6, 0.8)
-        foot = text_layer("handouts · skeletons · tests · checkpoints · MIT", font("regular", int(30 * s)), DIM)
-        place(img, foot, W / 2, H * 0.80, alpha=k3)
+        line = text_layer("After CS336, build everything.", font("display", int(104 * s)), FG, glow=AMBER)
+        place(img, line, W / 2, H * 0.21 - (1 - k) * 20 * s, alpha=k, scale=0.95 + 0.05 * k)
+        k2 = ramp(t, 0.7, 0.8)
+        lx = W * 0.36
+        name = text_layer("nano-everything", font("display", int(78 * s)), (88, 166, 255))
+        place(img, name, lx, H * 0.47, alpha=k2)
+        url = text_layer("github.com/Taosheng-ty/nano-everything", font("mono", int(36 * s)), FG)
+        place(img, url, lx, H * 0.575, alpha=k2)
+        k3 = ramp(t, 1.4, 0.8)
+        foot = text_layer("18 handouts · skeletons · 501 tests · checkpoints · MIT", font("regular", int(30 * s)), DIM)
+        place(img, foot, lx, H * 0.67, alpha=k3)
+        # QR tile
+        if self.qr is None:
+            qp = OUT_DIR / "qr_repo.png"
+            self.qr = Image.open(qp).convert("RGB") if qp.exists() else None
+        if self.qr is not None:
+            kq = ramp(t, 1.0, 0.8)
+            side = int(470 * s)
+            tile = Image.new("RGBA", (side + int(60 * s), side + int(60 * s)), (0, 0, 0, 0))
+            ImageDraw.Draw(tile).rounded_rectangle([0, 0, tile.width - 1, tile.height - 1], radius=int(26 * s), fill=(255, 255, 255, 255))
+            q = self.qr.resize((side, side), Image.NEAREST)
+            tile.paste(q, (int(30 * s), int(30 * s)))
+            qx, qy = W * 0.745, H * 0.555
+            glow = rounded_card(tile.width, tile.height, (88, 166, 255), radius=int(26 * s), glow=int(44 * s))
+            place(img, glow, qx, qy, alpha=kq * 0.9, scale=0.96 + 0.04 * kq)
+            place(img, tile, qx, qy, alpha=kq, scale=0.96 + 0.04 * kq)
+            lab = text_layer("scan to open the repo", font("regular", int(28 * s)), DIM)
+            place(img, lab, qx, qy + tile.height / 2 + int(44 * s), alpha=kq)
         return img
 
 
@@ -443,7 +467,7 @@ def build_timeline() -> list[Scene]:
         dict(items=[dict(path="04_imggen/samples/bear_denoise.gif", speed=2.2, label="04 · image generation")],
              headline="Generate images with a flow-matching DiT", caption="text + a masked photo → the hole is painted in over 50 Euler steps", accent=ACCENTS[3]),
         dict(items=[dict(path="03_dlm/samples/denoise.gif", speed=5.0, start=0.12, label="03 · diffusion LM")],
-             headline="Write text by denoising, not left to right", caption="a masked diffusion language model reveals 64 tokens in 32 parallel steps", accent=ACCENTS[2]),
+             headline="Write text with a diffusion model, not left to right", caption="a masked diffusion language model generates all 64 tokens in 32 parallel steps", accent=ACCENTS[2]),
         dict(items=[dict(path="05_video/samples/play_37_labelled.gif", speed=1.2, label="05 · video", accent=ACCENTS[4]),
                     dict(path="17_rvideo/samples/showcase_0.gif", speed=3.0, label="17 · real video", accent=ACCENTS[16])],
              headline="Generate video, from digits to real clips", caption="a video DiT on Moving-MNIST, then the same model on UCF-101 in a 3-D causal VAE latent", accent=ACCENTS[4]),
@@ -460,7 +484,7 @@ def build_timeline() -> list[Scene]:
         add(Showcase(t, 4.6, **c))
     add(Stats(t, 7.2))
     add(Cascade(t, 5.6))
-    add(EndCard(t, 5.0, fade_out=1.0))
+    add(EndCard(t, 8.0, fade_out=1.0))
     return scenes
 
 
