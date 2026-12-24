@@ -11,7 +11,7 @@
 
 <img src="docs/hero.gif" alt="the base model and the seventeen modules, each tile playing a real run of its released checkpoint" width="920">
 
-*Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.* Share-ready 6×3 and 3×6 versions (PNG, GIF, MP4) are in [docs/share](docs/share).
+*Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.* Share-ready 6×3 and 3×6 versions (PNG, GIF, MP4) and a 50-second promo video ([promo.mp4](docs/share/promo.mp4), rendered by `scripts/make_promo.py` from these same clips) are in [docs/share](docs/share).
 
 </div>
 
