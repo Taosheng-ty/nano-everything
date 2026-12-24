@@ -147,3 +147,123 @@ github.com/Taosheng-ty/nano-everything
 - 学完 CS336 的下一步：18 个现代 AI 系统，同一个 Transformer 长出来，每个几百行、一张卡几小时、测试打分、模型能玩。
 - 不是"看懂了"，是"写出来、训出来、玩起来"：nano-everything。
 - 从 CS336 到 DFlash，18 份带评分的作业，全部开源。
+
+---
+
+## 五、小红书版（短句、分段、带 emoji）
+
+**标题备选（20 字内）**
+
+- 学完 CS336 之后，我把 18 个 AI 系统全造了一遍
+- 几百行代码｜一张卡几小时｜18 个 AI 模型从零训
+- 别再只读论文了，这 18 个系统你能自己写出来
+- CS336 的下一步，我做好了（开源）
+
+**正文 A：讲故事**
+
+学完 CS336 那天我特别兴奋 🎉
+亲手写出一个 Transformer，太爽了
+
+然后我愣住了
+……然后呢？
+
+vLLM 的推理引擎
+LLaDA 的扩散语言模型
+DiT 的图像生成、视频生成
+Whisper 的语音识别
+π0 的机器人 VLA
+DeepSeek 的 MoE 和 MLA
+Medusa / EAGLE / DFlash 的投机解码
+
+论文一篇篇读
+每一篇都像一座孤岛 🏝️
+
+所以我花了几个月
+把这 18 个系统
+全部从 CS336 那个 400 行的 Transformer 出发
+一个一个"长"出来 🌱
+
+每个模块都是一份作业：
+📄 handout（公式、推导、带分值的题）
+🧩 骨架代码，TODO 等你填
+✅ 测试，直接给你的代码打分
+🎮 训练好的模型，下载就能玩
+
+核心只有 300–600 行
+一张 GPU 几小时从零训练
+501 个测试，CPU 一分钟跑完
+
+README 里每个 GIF
+都是真实 checkpoint 跑出来的
+不挑样本
+
+开源 MIT，链接放评论区 👇
+刚学完 CS336 的你，这就是下一步
+
+#CS336 #LLM #从零实现 #深度学习 #开源项目 #AI学习 #Transformer #扩散模型 #程序员 #研究生日常
+
+**正文 B：清单体**
+
+学完 CS336，然后呢？🤔
+我做了一套"后 CS336"课程，18 个模块，全开源
+
+你会亲手写出 👇
+
+1️⃣ LLM 推理引擎：paged KV cache、Triton kernel，快 5.4 倍
+2️⃣ 视觉语言模型：给它你的照片，它写 caption
+3️⃣ 扩散语言模型：不是从左到右，是整段一起"浮现"出来
+4️⃣ 图像生成：flow matching + DiT，上色、修补、文生图
+5️⃣ 视频生成：3D RoPE 的视频 DiT
+6️⃣ 语音：从零写 CTC，WER 5.7%，还能让它说话
+7️⃣ JEPA 世界模型：看它在脑子里想好路再走
+8️⃣ 决策模型：Decision Transformer、flow policy 一张表对比
+9️⃣ MoE：DeepSeek 的无辅助损失均衡
+🔟 全模态：一个模型又听又看
+1️⃣1️⃣ 神经音频编解码 + 音频 LM
+1️⃣2️⃣ CLIP / SigLIP
+1️⃣3️⃣ 注意力变体：MLA、Gated DeltaNet、Qwen3-Next 混合
+1️⃣4️⃣ 自回归图像生成（Janus 式）
+1️⃣5️⃣ VLA：π0 的 flow 动作专家，从像素到动作
+1️⃣6️⃣ 量化：GPTQ、AWQ、NVFP4、MXFP4
+1️⃣7️⃣ 真实视频：3D VAE + DiT，UCF-101
+1️⃣8️⃣ 投机解码：Medusa、EAGLE、DFlash，每步 3 个 token，无损
+
+每个模块 = handout + 骨架 + 测试 + 能玩的模型
+几百行代码，一张卡几小时
+501 个测试，CPU 一分钟
+
+链接在评论区 👇 收藏慢慢啃 📌
+
+#CS336 #LLM #从零实现 #深度学习 #开源项目 #AI #Transformer #机器学习 #算法工程师 #自学编程
+
+**正文 C：极短，配视频用**
+
+学完 CS336，然后呢？
+
+18 个 AI 系统
+同一个 400 行 Transformer 长出来
+
+几百行代码写核心
+一张卡几小时从零训
+501 个测试打分
+每个模型都能玩
+
+推理引擎｜扩散 LM｜图像/视频生成
+语音｜世界模型｜MoE｜VLA｜量化｜投机解码
+
+全部开源 🔗 评论区
+
+#CS336 #LLM #从零实现 #开源项目 #AI学习
+
+**配图建议**
+
+- 封面：`docs/share/qr_repo_card.png` 或 hero 图 `docs/share/hero_3x6.png`（竖版，适合小红书 3:4）
+- 第 2 张起：各模块 showcase GIF 的截图（bear 修补、扩散 LM 去噪、DFlash 绿色接受 token、VLA 走格子）
+- 最后一张：二维码卡
+- 视频笔记直接用 `docs/share/promo.mp4`
+
+**评论区置顶**
+
+> 仓库：github.com/Taosheng-ty/nano-everything
+> 推荐顺序 1 → 3 → 9（纯文本）→ 2 → 4 → 5（多模态）→ 6 → 7 → 8，剩下按兴趣
+> 读、写、跑测试、玩模型只要 CPU；自己训练需要一张 GPU
