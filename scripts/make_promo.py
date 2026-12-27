@@ -1,11 +1,16 @@
 """Render the 50-second promo video for the README / social from assets already in the repo.
 
-    python scripts/make_promo.py                 # docs/share/promo.mp4 (1920x1080, 30 fps, with music)
-    python scripts/make_promo.py --silent        # also writes docs/share/promo_silent.mp4
-    python scripts/make_promo.py --preview       # 960x540, 15 fps, fast check
+    python scripts/make_promo.py                       # docs/share/promo.mp4 (English, 1920x1080, 30 fps, music)
+    python scripts/make_promo.py --lang zh             # docs/share/promo_zh_16x9.mp4
+    python scripts/make_promo.py --lang all --size all # 2 languages x 4 frames (16x9, 9x16, 1x1, 4x5)
+    python scripts/make_promo.py --silent              # also writes a silent copy
+    python scripts/make_promo.py --preview --stills    # one PNG per scene at half size, for a quick layout check
+    python scripts/make_promo.py --cover --lang all --size 9x16   # cover / thumbnail PNGs
 
 Every clip shown is a real run of a released checkpoint (the module showcase GIFs); the
-numbers on the stat cards are the ones the handouts and README state. Frames are drawn with
+numbers on the stat cards are the ones the handouts and README state. All on-screen text lives
+in STRINGS (English and Chinese); vertical and square frames re-lay out each scene (cards stack,
+chips go to two columns, the end card centres) rather than letterboxing the 16:9 one. Frames are drawn with
 PIL and piped to the ffmpeg binary that ships with imageio-ffmpeg; the music bed is a few
 detuned sines synthesised with numpy so the video is not silent, and is easy to replace.
 """
@@ -13,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,30 +42,116 @@ ACCENTS = [
     (255, 166, 87), (247, 120, 186), (126, 231, 135), (255, 212, 59), (233, 139, 255), (121, 192, 255),
     (255, 128, 171), (158, 206, 106), (255, 180, 120), (176, 196, 222), (111, 199, 186), (255, 99, 132),
 ]
-MODULES = [
-    "LLM serving engine", "Vision-language model", "Diffusion language model", "Image generation (DiT)",
-    "Video generation", "Speech: ASR + TTS", "JEPA world model", "Decision models",
-    "Mixture of experts", "Omni-modal (hear + see)", "Audio LM + neural codec", "CLIP / SigLIP",
-    "Attention variants", "Autoregressive image LM", "Vision-language-action", "Quantization",
-    "Real video, 3-D VAE", "Speculative decoding",
-]
+STRINGS: dict[str, dict] = {
+    "en": dict(
+        cold1="You finished CS336.", cold2="You built a Transformer from scratch.", cold3="What's next?",
+        title_sub="18 modern AI systems, grown from the same 400-line Transformer",
+        title_cap="every clip below is a real run of a released checkpoint, trained in this repo on one GPU",
+        showcases=[
+            dict(headline="Generate images with a flow-matching DiT",
+                 caption="text + a masked photo → the hole is painted in over 50 Euler steps", labels=["04 · image generation"]),
+            dict(headline="Write text with a diffusion model, not left to right",
+                 caption="a masked diffusion language model generates all 64 tokens in 32 parallel steps", labels=["03 · diffusion LM"]),
+            dict(headline="Generate video, from digits to real clips",
+                 caption="a video DiT on Moving-MNIST, then the same model on UCF-101 in a 3-D causal VAE latent", labels=["05 · video", "17 · real video"]),
+            dict(headline="Build the inference engine",
+                 caption="paged KV cache, prefix sharing, batched decode and Triton kernels: identical text, 5.4× faster", labels=["01 · serving engine"]),
+            dict(headline="Train DFlash speculative decoding",
+                 caption="a block-diffusion drafter commits 3.05 tokens per verification step, token-for-token lossless", labels=["18 · DFlash"]),
+            dict(headline="See, read, and act",
+                 caption="a vision-language-action policy, contrastive retrieval, and a captioner, all from the same base", labels=["15 · VLA, π0 head", "12 · CLIP", "02 · VLM"]),
+        ],
+        stats_head="Learn by building the core",
+        stats=[("400", "lines of Transformer", "is where every module starts (CS336 A1)"),
+               ("300–600", "lines per module", "to implement the core yourself; the tests grade them"),
+               ("1–4", "GPU-hours", "to train each model from scratch, on one GPU"),
+               ("501", "tests", "every section graded against a reference solution")],
+        cascade_head="Eighteen modules. One Transformer.",
+        modules=["LLM serving engine", "Vision-language model", "Diffusion language model", "Image generation (DiT)",
+                 "Video generation", "Speech: ASR + TTS", "JEPA world model", "Decision models",
+                 "Mixture of experts", "Omni-modal (hear + see)", "Audio LM + neural codec", "CLIP / SigLIP",
+                 "Attention variants", "Autoregressive image LM", "Vision-language-action", "Quantization",
+                 "Real video, 3-D VAE", "Speculative decoding"],
+        end_line="After CS336, build everything.",
+        end_foot="18 handouts · skeletons · 501 tests · checkpoints · MIT", end_scan="scan to open the repo",
+    ),
+    "zh": dict(
+        cold1="你学完了 CS336。", cold2="你从零写出了一个 Transformer。", cold3="然后呢？",
+        title_sub="18 个现代 AI 系统，都从同一个 400 行的 Transformer 长出来",
+        title_cap="下面每一段都是已发布 checkpoint 的真实运行；模型在本仓库里、一张 GPU 上训练",
+        showcases=[
+            dict(headline="用 flow matching DiT 生成图像",
+                 caption="文本 + 遮住一块的照片 → 50 步 Euler 把洞补上", labels=["04 · 图像生成"]),
+            dict(headline="用扩散模型写文本，不再从左到右",
+                 caption="掩码扩散语言模型 32 步并行生成全部 64 个 token", labels=["03 · 扩散语言模型"]),
+            dict(headline="生成视频：从手写数字到真实片段",
+                 caption="Moving-MNIST 上的视频 DiT，再把同一模型放进 3D 因果 VAE 潜空间跑 UCF-101", labels=["05 · 视频", "17 · 真实视频"]),
+            dict(headline="自己造推理引擎",
+                 caption="paged KV cache、前缀共享、批量解码和 Triton 核：输出逐字一致，快 5.4 倍", labels=["01 · 推理引擎"]),
+            dict(headline="训练 DFlash 投机解码",
+                 caption="块扩散草稿器每次验证提交 3.05 个 token，逐 token 无损", labels=["18 · DFlash"]),
+            dict(headline="看、读、动",
+                 caption="VLA 策略、对比检索和图像描述，都来自同一个基座模型", labels=["15 · VLA，π0 头", "12 · CLIP", "02 · VLM"]),
+        ],
+        stats_head="动手造核心，边造边学",
+        stats=[("400", "行 Transformer", "每个模块的起点（CS336 作业一）"),
+               ("300–600", "行 / 模块", "自己实现核心，测试负责打分"),
+               ("1–4", "GPU 小时", "每个模型在一张 GPU 上从零训练"),
+               ("501", "个测试", "每一节都对照参考实现打分")],
+        cascade_head="18 个模块，一个 Transformer。",
+        modules=["LLM 推理引擎", "视觉语言模型", "扩散语言模型", "图像生成（DiT）",
+                 "视频生成", "语音：ASR + TTS", "JEPA 世界模型", "决策模型",
+                 "混合专家", "全模态（听 + 看）", "音频 LM + 神经编解码", "CLIP / SigLIP",
+                 "注意力变体", "自回归图像 LM", "视觉-语言-动作", "量化",
+                 "真实视频，3D VAE", "投机解码"],
+        end_line="学完 CS336，把一切都造一遍。",
+        end_foot="18 份 handout · 骨架代码 · 501 个测试 · checkpoint · MIT", end_scan="扫码打开仓库",
+    ),
+}
+L: dict = STRINGS["en"]          # the active strings table; set_lang() switches it
+LANG = "en"
 
 FONT_DIR = Path("/usr/share/fonts")
-FONTS = {
-    "display": FONT_DIR / "cantarell/Cantarell-ExtraBold.otf",
-    "bold": FONT_DIR / "cantarell/Cantarell-Bold.otf",
-    "regular": FONT_DIR / "cantarell/Cantarell-Regular.otf",
-    "light": FONT_DIR / "cantarell/Cantarell-Light.otf",
-    "mono": FONT_DIR / "adobe-source-code-pro/SourceCodePro-Medium.otf",
+CJK_FONT = next((p for p in [Path("/mnt/nvme/toyng/fonts/NotoSansSC-VF.ttf"),
+                             Path.home() / ".local/share/fonts/NotoSansSC-VF.ttf",
+                             FONT_DIR / "google-droid-sans-fonts/DroidSansFallbackFull.ttf"] if p.exists()), None)
+# (file, variable-font weight or None) per kind; the zh set is one variable CJK face at five weights
+FONT_SETS: dict[str, dict[str, tuple[Path | None, int | None]]] = {
+    "en": {
+        "display": (FONT_DIR / "cantarell/Cantarell-ExtraBold.otf", None),
+        "bold": (FONT_DIR / "cantarell/Cantarell-Bold.otf", None),
+        "regular": (FONT_DIR / "cantarell/Cantarell-Regular.otf", None),
+        "light": (FONT_DIR / "cantarell/Cantarell-Light.otf", None),
+        "mono": (FONT_DIR / "adobe-source-code-pro/SourceCodePro-Medium.otf", None),
+    },
+    "zh": {k: (CJK_FONT, w) for k, w in [("display", 900), ("bold", 700), ("regular", 400), ("light", 300), ("mono", 500)]},
 }
-_font_cache: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+_font_cache: dict[tuple[str, str, int], ImageFont.FreeTypeFont] = {}
+
+
+def set_lang(lang: str) -> None:
+    global L, LANG
+    if lang not in STRINGS:
+        sys.exit(f"unknown language {lang!r}; choose from {sorted(STRINGS)}")
+    if lang == "zh" and CJK_FONT is None:
+        sys.exit("no CJK font found; put NotoSansSC-VF.ttf in /mnt/nvme/toyng/fonts or ~/.local/share/fonts")
+    L, LANG = STRINGS[lang], lang
 
 
 def font(kind: str, size: int) -> ImageFont.FreeTypeFont:
-    key = (kind, size)
+    key = (LANG, kind, size)
     if key not in _font_cache:
-        p = FONTS[kind]
-        _font_cache[key] = ImageFont.truetype(str(p), size) if p.exists() else ImageFont.load_default()
+        p, weight = FONT_SETS[LANG][kind]
+        if p is None or not p.exists():
+            f = ImageFont.load_default()
+        else:
+            f = ImageFont.truetype(str(p), size)
+            if weight is not None:
+                try:
+                    f.set_variation_by_axes([weight])
+                except OSError:            # a static fallback face has no axes
+                    pass
+        _font_cache[key] = f
     return _font_cache[key]
 
 
@@ -105,18 +197,58 @@ def alpha_paste(base: Image.Image, layer: Image.Image, xy: tuple[int, int], alph
     base.paste(layer, xy, layer)
 
 
-def text_layer(s: str, f: ImageFont.FreeTypeFont, fill: tuple, glow: tuple | None = None, pad: int = 40) -> Image.Image:
-    """Text on a transparent layer, optionally with a soft glow behind it."""
+def wrap_text(s: str, f: ImageFont.FreeTypeFont, max_w: int) -> list[str]:
+    """Greedy wrap to max_w px. Units are Latin/number runs, single spaces and single CJK characters,
+    so Chinese breaks anywhere except inside a word like CS336 and never before closing punctuation."""
     d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    x0, y0, x1, y1 = d0.textbbox((0, 0), s, font=f)
-    w, h = x1 - x0 + 2 * pad, y1 - y0 + 2 * pad
+    if d0.textlength(s, font=f) <= max_w:
+        return [s]
+    units = re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-+×/:'’]*|\s|.", s)
+    lines, cur = [], ""
+    for u in units:
+        cand = cur + u
+        if cur and d0.textlength(cand, font=f) > max_w and u not in "，。；：、）》」！？,.;:)":
+            lines.append(cur.rstrip())
+            cur = u.lstrip()
+        else:
+            cur = cand
+    if cur.strip():
+        lines.append(cur.rstrip())
+    return lines
+
+
+def fit_font(kind: str, size: int, text: str, max_w: int) -> ImageFont.FreeTypeFont:
+    """The font of `kind` at `size`, shrunk until `text` fits in max_w px (for names that must not wrap)."""
+    d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    f = font(kind, size)
+    while size > 12 and d0.textlength(text, font=f) > max_w:
+        size -= 2
+        f = font(kind, size)
+    return f
+
+
+def text_layer(s: str, f: ImageFont.FreeTypeFont, fill: tuple, glow: tuple | None = None, pad: int = 40,
+               max_w: int | None = None) -> Image.Image:
+    """Text on a transparent layer, optionally with a soft glow behind it; wraps and centres at max_w."""
+    lines = wrap_text(s, f, max_w) if max_w else [s]
+    d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    boxes = [d0.textbbox((0, 0), ln, font=f) for ln in lines]
+    lh = int(f.size * 1.25)
+    w = max(b[2] - b[0] for b in boxes) + 2 * pad
+    h = (len(lines) - 1) * lh + max(b[3] - b[1] for b in boxes) + 2 * pad
     layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+    def draw(target: Image.Image, colour: tuple) -> None:
+        d = ImageDraw.Draw(target)
+        for i, (ln, (x0, y0, x1, y1)) in enumerate(zip(lines, boxes)):
+            x = pad + (w - 2 * pad - (x1 - x0)) // 2 - x0
+            d.text((x, pad - y0 + i * lh), ln, font=f, fill=colour)
+
     if glow is not None:
         g = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(g).text((pad - x0, pad - y0), s, font=f, fill=(*glow, 160))
-        g = g.filter(ImageFilter.GaussianBlur(14))
-        layer.alpha_composite(g)
-    ImageDraw.Draw(layer).text((pad - x0, pad - y0), s, font=f, fill=(*fill, 255))
+        draw(g, (*glow, 160))
+        layer.alpha_composite(g.filter(ImageFilter.GaussianBlur(14)))
+    draw(layer, (*fill, 255))
     return layer
 
 
@@ -200,6 +332,29 @@ class Backdrop:
 
 
 # ----------------------------------------------------------------------------- scenes
+SIZES = {"16x9": (1920, 1080), "9x16": (1080, 1920), "1x1": (1080, 1080), "4x5": (1080, 1350)}
+
+
+class Frame:
+    """Output geometry. `mode` picks the layout (land / square / port); `s` is the type scale, which
+    grows with the aspect ratio so text stays legible on a phone-sized vertical frame."""
+
+    def __init__(self, W: int, H: int):
+        self.W, self.H = W, H
+        r = H / W
+        self.mode = "port" if r > 1.1 else "square" if abs(W - H) < 0.3 * W else "land"
+        self.s = W / 1920 * (1.0 + 0.45 * clamp((r - 9 / 16) / (16 / 9 - 9 / 16)))
+        self.text_w = int(W * 0.9)            # wrap width for centred headlines
+
+    @property
+    def land(self) -> bool:
+        return self.mode == "land"
+
+    @property
+    def port(self) -> bool:
+        return self.mode == "port"
+
+
 class Scene:
     def __init__(self, start: float, dur: float, fade_in: float = 0.5, fade_out: float = 0.5):
         self.start, self.dur, self.fi, self.fo = start, dur, fade_in, fade_out
@@ -215,25 +370,26 @@ class Scene:
         b = ramp(self.end - t, 0, self.fo) if self.fo else 1.0
         return min(a, b)
 
-    def render(self, t: float, W: int, H: int, bd: Backdrop) -> Image.Image:
+    def render(self, t: float, fr: Frame, bd: "Backdrop") -> Image.Image:
         raise NotImplementedError
 
 
 class ColdOpen(Scene):
     """'You finished CS336. You built a Transformer from scratch.' -> 'What's next?'"""
 
-    def render(self, t, W, H, bd):
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
         img = bd.render(self.start + t, 0.6)
-        s = W / 1920
-        l1 = text_layer("You finished CS336.", font("light", int(74 * s)), FG)
-        l2 = text_layer("You built a Transformer from scratch.", font("light", int(74 * s)), FG)
+        l1 = text_layer(L["cold1"], font("light", int(74 * s)), FG, max_w=fr.text_w)
+        l2 = text_layer(L["cold2"], font("light", int(74 * s)), FG, max_w=fr.text_w)
         k1, k2 = ramp(t, 0.2, 0.9), ramp(t, 1.3, 0.9)
         fade = 1 - ramp(t, 3.3, 0.5)
-        place(img, l1, W / 2, H * 0.40 + (1 - k1) * 30 * s, alpha=k1 * fade)
-        place(img, l2, W / 2, H * 0.52 + (1 - k2) * 30 * s, alpha=k2 * fade)
+        gap = l1.height / 2 + l2.height / 2 + 10 * s
+        place(img, l1, W / 2, H * 0.46 - gap / 2 + (1 - k1) * 30 * s, alpha=k1 * fade)
+        place(img, l2, W / 2, H * 0.46 + gap / 2 + (1 - k2) * 30 * s, alpha=k2 * fade)
         k3 = ramp(t, 3.6, 0.8)
         if k3 > 0:
-            big = text_layer("What's next?", font("display", int(170 * s)), FG, glow=AMBER)
+            big = text_layer(L["cold3"], font("display", int(170 * s)), FG, glow=AMBER, max_w=fr.text_w)
             place(img, big, W / 2, H / 2, alpha=k3, scale=0.85 + 0.15 * k3)
         return img
 
@@ -245,16 +401,20 @@ class Title(Scene):
         super().__init__(*a, **kw)
         self.hero: Gif | None = None
 
-    def render(self, t, W, H, bd):
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
         if self.hero is None:
-            self.hero = Gif(OUT_DIR / "hero_6x3.gif", (W * 2, H * 2), speed=1.0)
+            name = "hero_3x6.gif" if fr.port else "hero_6x3.gif"
+            self.hero = Gif(OUT_DIR / name, (W * 2, H * 2), speed=1.0)
         img = Image.new("RGB", (W, H), BG)
-        fr = self.hero.at(t)
+        hf = self.hero.at(t)
         zoom = 1.02 + 0.10 * ease_in_out(t / self.dur)
-        tw = int(W * zoom)
-        fr = fr.resize((tw, int(fr.height * tw / fr.width)), Image.BILINEAR)
-        fr = Image.eval(fr, lambda v: int(v * 0.55))
-        img.paste(fr, ((W - fr.width) // 2, int(H * 0.56 - fr.height / 2)))
+        # cover the frame: scale by the tighter side, centre-crop the rest
+        sc = max(W * zoom / hf.width, H * zoom / hf.height) if not fr.land else W * zoom / hf.width
+        hf = hf.resize((int(hf.width * sc), int(hf.height * sc)), Image.BILINEAR)
+        hf = Image.eval(hf, lambda v: int(v * 0.55))
+        cy = H * 0.56 if fr.land else H * 0.5
+        img.paste(hf, ((W - hf.width) // 2, int(cy - hf.height / 2)))
         # dark vignette top and bottom so the type reads
         grad = Image.new("L", (1, H))
         for y in range(H):
@@ -263,98 +423,158 @@ class Title(Scene):
             grad.putpixel((0, y), int(255 * clamp(v)))
         shade = Image.new("RGB", (W, H), BG)
         img = Image.composite(img, shade, grad.resize((W, H)))
-        s = W / 1920
         k = ramp(t, 0.2, 0.9)
-        title = text_layer("nano-everything", font("display", int(150 * s)), FG, glow=(88, 166, 255))
+        title = text_layer("nano-everything", fit_font("display", int(150 * s), "nano-everything", fr.text_w), FG, glow=(88, 166, 255))
         place(img, title, W / 2, H * 0.30 - (1 - k) * 20 * s, alpha=k, scale=0.94 + 0.06 * k)
         k2 = ramp(t, 1.0, 0.8)
-        sub = text_layer("18 modern AI systems, grown from the same 400-line Transformer", font("light", int(50 * s)), FG)
-        place(img, sub, W / 2, H * 0.455, alpha=k2)
+        sub = text_layer(L["title_sub"], font("light", int(50 * s)), FG, max_w=fr.text_w)
+        place(img, sub, W / 2, H * 0.30 + title.height / 2 + sub.height / 2 - 30 * s, alpha=k2)
         k3 = ramp(t, 1.8, 0.8)
-        cap = text_layer("every clip below is a real run of a released checkpoint, trained in this repo on one GPU",
-                         font("regular", int(30 * s)), AMBER)
-        place(img, cap, W / 2, H * 0.90, alpha=k3)
+        cap = text_layer(L["title_cap"], font("regular", int(30 * s)), AMBER, max_w=fr.text_w)
+        place(img, cap, W / 2, H * 0.90, alpha=k3 * self.caption_alpha())
         return img
+
+    def caption_alpha(self) -> float:
+        return 1.0
+
+
+class Cover(Title):
+    """Thumbnail / cover image: the title frame at full brightness with the closing hook line in
+    amber instead of the 'every clip below' caption, plus the footer."""
+
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
+        img = Title.render(self, t, fr, bd)
+        y = H * 0.80 if fr.land else H * 0.76
+        # a second dark band behind the hook line so it reads over the tiles
+        grad = Image.new("L", (1, H))
+        for yy in range(H):
+            grad.putpixel((0, yy), int(255 * clamp(1 - 0.85 * math.exp(-((yy / H - y / H) / 0.13) ** 2))))
+        img = Image.composite(img, Image.new("RGB", (W, H), BG), grad.resize((W, H)))
+        hook = text_layer(L["end_line"], font("display", int((72 if fr.land else 84) * s)), AMBER, glow=(120, 80, 0), max_w=fr.text_w)
+        foot = text_layer(L["end_foot"], font("regular", int(30 * s)), FG, max_w=fr.text_w)
+        place(img, hook, W / 2, y)
+        place(img, foot, W / 2, y + (hook.height - 80) / 2 + 40 * s + (foot.height - 80) / 2)
+        return img
+
+    def caption_alpha(self) -> float:
+        return 0.0
 
 
 class Showcase(Scene):
-    """One or two GIF cards with a module badge and a one-line caption."""
+    """One to three GIF cards with a module badge and a one-line caption: a row in landscape and
+    square frames, a column in portrait."""
 
     def __init__(self, start, dur, items: list[dict], headline: str, caption: str, accent: tuple, **kw):
         super().__init__(start, dur, **kw)
         self.items, self.headline, self.caption, self.accent = items, headline, caption, accent
         self.gifs: list[Gif] | None = None
 
-    def load(self, W, H):
-        n = len(self.items)
-        s = W / 1920
-        area_w = int((1560 if n == 1 else 1640) * s)
-        area_h = int(700 * s)
-        per_w = (area_w - (n - 1) * int(40 * s)) // n
-        self.gifs = [Gif(MOD / it["path"], (per_w - int(60 * s), area_h - int(116 * s)),
-                         speed=it.get("speed", 1.0), start=it.get("start", 0.0)) for it in self.items]
-
-    def render(self, t, W, H, bd):
-        if self.gifs is None:
-            self.load(W, H)
-        img = bd.render(self.start + t, 0.35)
-        s = W / 1920
-        k = ramp(t, 0.0, 0.7)
-        # headline + badge
-        badge_f, head_f, cap_f = font("bold", int(30 * s)), font("display", int(64 * s)), font("regular", int(36 * s))
-        head = text_layer(self.headline, head_f, FG, glow=self.accent)
-        place(img, head, W / 2, H * 0.125 - (1 - k) * 20 * s, alpha=k)
-        cap_k = ramp(t, 0.5, 0.7)
-        cap = text_layer(self.caption, cap_f, DIM)
-        place(img, cap, W / 2, H * 0.915, alpha=cap_k)
-        # cards
-        n = len(self.gifs)
+    def load(self, fr: Frame):
+        W, H, s, n = fr.W, fr.H, fr.s, len(self.items)
         gap = int(40 * s)
-        widths = [g.size[0] + int(60 * s) for g in self.gifs]
-        total = sum(widths) + gap * (n - 1)
-        x = (W - total) // 2
-        cy = H * 0.53
-        for i, (g, it) in enumerate(zip(self.gifs, self.items)):
-            kk = ramp(t, 0.1 + 0.15 * i, 0.7)
-            fr = g.at(max(0.0, t - 0.2))
-            cw, ch = fr.width + int(60 * s), fr.height + int(116 * s)      # room for the label strip
-            card = rounded_card(cw, ch, it.get("accent", self.accent), radius=int(26 * s), glow=int(44 * s))
-            pad = int(44 * s) + 4
-            card.paste(fr, (pad + int(30 * s), pad + int(30 * s)))
-            lab = it.get("label")
-            if lab:
-                lf = font("mono", int(24 * s))
-                d = ImageDraw.Draw(card)
-                tw = d.textlength(lab, font=lf)
-                bx, by = pad + int(30 * s), pad + int(30 * s) + fr.height + int(16 * s)
-                d.rounded_rectangle([bx, by, bx + tw + int(26 * s), by + int(40 * s)], radius=int(10 * s), fill=(*it.get("accent", self.accent), 235))
-                d.text((bx + int(13 * s), by + int(6 * s)), lab, font=lf, fill=(12, 14, 18))
-            scale = 0.94 + 0.06 * kk
-            place(img, card, x + cw / 2, cy + (1 - kk) * 24 * s, alpha=kk, scale=scale)
-            x += cw + gap
+        if fr.land:
+            area_w, area_h = int((1560 if n == 1 else 1640) * s), int(700 * s)
+        elif fr.port:
+            area_w, area_h = int(0.90 * W), int(0.64 * H)
+        else:
+            area_w, area_h = int(0.92 * W), int(0.60 * H)
+        self.grid = fr.port and n == 3                 # one tall card on the left, two stacked on the right
+        if self.grid:
+            lw = int(0.40 * area_w)
+            rw = area_w - lw - gap
+            boxes = [(lw - int(60 * s), area_h - int(116 * s))] + [(rw - int(60 * s), (area_h - gap) // 2 - int(116 * s))] * 2
+        elif fr.port:
+            per_h = (area_h - (n - 1) * gap) // n
+            boxes = [(area_w - int(60 * s), per_h - int(116 * s))] * n
+        else:
+            per_w = (area_w - (n - 1) * gap) // n
+            boxes = [(per_w - int(60 * s), area_h - int(116 * s))] * n
+        self.gifs = [Gif(MOD / it["path"], box, speed=it.get("speed", 1.0), start=it.get("start", 0.0)) for it, box in zip(self.items, boxes)]
+        self.card_w = None
+
+    def card(self, g: Gif, it: dict, t: float, s: float) -> Image.Image:
+        pic = g.at(max(0.0, t - 0.2))
+        cw = self.card_w or pic.width + int(60 * s)
+        ch = pic.height + int(116 * s)                                  # room for the label strip
+        card = rounded_card(cw, ch, it.get("accent", self.accent), radius=int(26 * s), glow=int(44 * s))
+        pad = int(44 * s) + 4
+        px = pad + (cw - pic.width) // 2
+        card.paste(pic, (px, pad + int(30 * s)))
+        lab = it.get("label")
+        if lab:
+            lf = font("mono", int(24 * s))
+            d = ImageDraw.Draw(card)
+            tw = d.textlength(lab, font=lf)
+            bx, by = px, pad + int(30 * s) + pic.height + int(16 * s)
+            d.rounded_rectangle([bx, by, bx + tw + int(26 * s), by + int(40 * s)], radius=int(10 * s), fill=(*it.get("accent", self.accent), 235))
+            d.text((bx + int(13 * s), by + int(6 * s)), lab, font=lf, fill=(12, 14, 18))
+        return card
+
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
+        if self.gifs is None:
+            self.load(fr)
+        img = bd.render(self.start + t, 0.35)
+        k = ramp(t, 0.0, 0.7)
+        head = text_layer(self.headline, font("display", int(64 * s)), FG, glow=self.accent, max_w=fr.text_w)
+        place(img, head, W / 2, (H * 0.125 if fr.land else H * 0.10) - (1 - k) * 20 * s, alpha=k)
+        cap_k = ramp(t, 0.5, 0.7)
+        cap = text_layer(self.caption, font("regular", int(36 * s)), DIM, max_w=fr.text_w)
+        place(img, cap, W / 2, H * 0.915, alpha=cap_k)
+        cards = [self.card(g, it, t, s) for g, it in zip(self.gifs, self.items)]
+        glow_pad = 2 * (int(44 * s) + 4)                                # rounded_card adds this around the card
+        gap = int(40 * s)
+        ks = [ramp(t, 0.1 + 0.15 * i, 0.7) for i in range(len(cards))]
+        cy = H * 0.53 if fr.land else H * 0.52
+        if self.grid:
+            left, right = cards[0], cards[1:]
+            lw, lh = left.width - glow_pad, left.height - glow_pad
+            rw = max(c.width - glow_pad for c in right)
+            rh = sum(c.height - glow_pad for c in right) + gap
+            total_w = lw + gap + rw
+            x0 = W / 2 - total_w / 2
+            place(img, left, x0 + lw / 2, cy + (1 - ks[0]) * 24 * s, alpha=ks[0], scale=0.94 + 0.06 * ks[0])
+            y = cy - rh / 2
+            for c, kk in zip(right, ks[1:]):
+                h = c.height - glow_pad
+                place(img, c, x0 + lw + gap + rw / 2, y + h / 2 + (1 - kk) * 24 * s, alpha=kk, scale=0.94 + 0.06 * kk)
+                y += h + gap
+        elif fr.port:
+            total = sum(c.height - glow_pad for c in cards) + gap * (len(cards) - 1)
+            y = H * 0.53 - total / 2
+            for c, kk in zip(cards, ks):
+                h = c.height - glow_pad
+                place(img, c, W / 2, y + h / 2 + (1 - kk) * 24 * s, alpha=kk, scale=0.94 + 0.06 * kk)
+                y += h + gap
+        else:
+            total = sum(c.width - glow_pad for c in cards) + gap * (len(cards) - 1)
+            x = W / 2 - total / 2
+            for c, kk in zip(cards, ks):
+                w = c.width - glow_pad
+                place(img, c, x + w / 2, cy + (1 - kk) * 24 * s, alpha=kk, scale=0.94 + 0.06 * kk)
+                x += w + gap
         return img
 
 
 class Stats(Scene):
     """Four stat cards, staggered, with the leading number counting up."""
 
-    CARDS = [
-        ("400", "lines of Transformer", "is where every module starts (CS336 A1)", (88, 166, 255)),
-        ("300–600", "lines per module", "to implement the core yourself; the tests grade them", (255, 123, 114)),
-        ("1–4", "GPU-hours", "to train each model from scratch, on one GPU", (63, 185, 80)),
-        ("501", "tests", "every section graded against a reference solution", (255, 184, 77)),
-    ]
+    ACC = [(88, 166, 255), (255, 123, 114), (63, 185, 80), (255, 184, 77)]
 
-    def render(self, t, W, H, bd):
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
         img = bd.render(self.start + t, 0.35)
-        s = W / 1920
         k0 = ramp(t, 0.0, 0.6)
-        head = text_layer("Learn by building the core", font("display", int(72 * s)), FG)
+        head = text_layer(L["stats_head"], font("display", int(72 * s)), FG, max_w=fr.text_w)
         place(img, head, W / 2, H * 0.14, alpha=k0)
-        cw, ch, gap = int(820 * s), int(300 * s), int(40 * s)
-        x0 = (W - 2 * cw - gap) // 2
+        cols = 1 if fr.port else 2
+        gap = int(40 * s)
+        cw = int(820 * s) if fr.land else (int(0.92 * W) - (cols - 1) * gap) // cols
+        ch = int(300 * s) if fr.land else int(250 * s) if fr.port else int(340 * s)
+        x0 = (W - cols * cw - (cols - 1) * gap) // 2
         y0 = int(H * 0.26)
-        for i, (num, unit, line, acc) in enumerate(self.CARDS):
+        for i, ((num, unit, line), acc) in enumerate(zip(L["stats"], self.ACC)):
             k = ramp(t, 0.5 + 0.55 * i, 0.8)
             if k <= 0:
                 continue
@@ -370,9 +590,10 @@ class Stats(Scene):
             nf, uf, lf = font("display", int(112 * s)), font("bold", int(42 * s)), font("regular", int(31 * s))
             d.text((pad + int(40 * s), pad + int(14 * s)), shown, font=nf, fill=acc)
             d.text((pad + int(42 * s), pad + int(150 * s)), unit, font=uf, fill=FG)
-            d.text((pad + int(42 * s), pad + int(212 * s)), line, font=lf, fill=DIM)
-            cx = x0 + (i % 2) * (cw + gap) + cw / 2
-            cy = y0 + (i // 2) * (ch + gap) + ch / 2
+            for j, ln in enumerate(wrap_text(line, lf, cw - int(84 * s))):
+                d.text((pad + int(42 * s), pad + int(212 * s) + j * int(lf.size * 1.25)), ln, font=lf, fill=DIM)
+            cx = x0 + (i % cols) * (cw + gap) + cw / 2
+            cy = y0 + (i // cols) * (ch + gap) + ch / 2
             place(img, card, cx, cy + (1 - k) * 30 * s, alpha=k, scale=0.96 + 0.04 * k)
         return img
 
@@ -380,18 +601,19 @@ class Stats(Scene):
 class Cascade(Scene):
     """The eighteen module chips pop in, then the closing line."""
 
-    def render(self, t, W, H, bd):
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
         img = bd.render(self.start + t, 0.35)
-        s = W / 1920
         k0 = ramp(t, 0.0, 0.6)
-        head = text_layer("Eighteen modules. One Transformer.", font("display", int(72 * s)), FG)
+        head = text_layer(L["cascade_head"], font("display", int(72 * s)), FG, max_w=fr.text_w)
         place(img, head, W / 2, H * 0.13, alpha=k0)
-        cols, rows = 3, 6
-        cw, ch, gx, gy = int(560 * s), int(84 * s), int(28 * s), int(18 * s)
+        cols = 2 if fr.port else 3
+        gx, gy, ch = int(28 * s), int(18 * s), int(84 * s)
+        cw = int(560 * s) if fr.land else (int(0.92 * W) - (cols - 1) * gx) // cols
         x0 = (W - cols * cw - (cols - 1) * gx) // 2
         y0 = int(H * 0.22)
-        f_num, f_name = font("mono", int(26 * s)), font("bold", int(31 * s))
-        for i, name in enumerate(MODULES):
+        f_num = font("mono", int(26 * s))
+        for i, name in enumerate(L["modules"]):
             k = ramp(t, 0.4 + 0.11 * i, 0.5)
             if k <= 0:
                 continue
@@ -402,53 +624,88 @@ class Cascade(Scene):
             d.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=int(16 * s), fill=(*CARD, 255), outline=(*mix(BORDER, acc, 0.55), 255), width=2)
             d.rounded_rectangle([int(14 * s), int(18 * s), int(14 * s) + int(50 * s), int(18 * s) + int(48 * s)], radius=int(10 * s), fill=(*acc, 255))
             d.text((int(14 * s) + int(25 * s), int(18 * s) + int(24 * s)), f"{i + 1:02d}", font=f_num, fill=(12, 14, 18), anchor="mm")
-            d.text((int(80 * s), int(24 * s)), name, font=f_name, fill=FG)
+            size = int(31 * s)
+            f_name = font("bold", size)
+            while d.textlength(name, font=f_name) > cw - int(94 * s) and size > 12:   # shrink to fit the chip
+                size -= 1
+                f_name = font("bold", size)
+            d.text((int(80 * s), int(42 * s)), name, font=f_name, fill=FG, anchor="lm")
             cx = x0 + c * (cw + gx) + cw / 2
             cy = y0 + r * (ch + gy) + ch / 2
-            place(img, chip, cx + (1 - k) * 40 * s * (1 if c == 2 else -1 if c == 0 else 0), cy, alpha=k, scale=0.9 + 0.1 * k)
+            side = 1 if c == cols - 1 else -1 if c == 0 else 0
+            place(img, chip, cx + (1 - k) * 40 * s * side, cy, alpha=k, scale=0.9 + 0.1 * k)
         return img
 
 
 class EndCard(Scene):
-    """Closing line, name + URL on the left, a scannable QR code on the right (held long enough to scan)."""
+    """Closing line, name + URL, a scannable QR code (held long enough to scan): side by side in
+    landscape, stacked in square and portrait frames."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.qr: Image.Image | None = None
 
-    def render(self, t, W, H, bd):
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
         img = bd.render(self.start + t, 0.6)
-        s = W / 1920
         k = ramp(t, 0.0, 0.8)
-        line = text_layer("After CS336, build everything.", font("display", int(104 * s)), FG, glow=AMBER)
-        place(img, line, W / 2, H * 0.21 - (1 - k) * 20 * s, alpha=k, scale=0.95 + 0.05 * k)
         k2 = ramp(t, 0.7, 0.8)
-        lx = W * 0.36
-        name = text_layer("nano-everything", font("display", int(78 * s)), (88, 166, 255))
-        place(img, name, lx, H * 0.47, alpha=k2)
-        url = text_layer("github.com/Taosheng-ty/nano-everything", font("mono", int(36 * s)), FG)
-        place(img, url, lx, H * 0.575, alpha=k2)
         k3 = ramp(t, 1.4, 0.8)
-        foot = text_layer("18 handouts · skeletons · 501 tests · checkpoints · MIT", font("regular", int(30 * s)), DIM)
-        place(img, foot, lx, H * 0.67, alpha=k3)
-        # QR tile
+        kq = ramp(t, 1.0, 0.8)
+        line = text_layer(L["end_line"], font("display", int(104 * s)), FG, glow=AMBER, max_w=fr.text_w)
+        name = text_layer("nano-everything", fit_font("display", int(78 * s), "nano-everything", fr.text_w), (88, 166, 255))
+        url = text_layer("github.com/Taosheng-ty/nano-everything", fit_font("mono", int(36 * s), "github.com/Taosheng-ty/nano-everything", fr.text_w), FG)
+        foot = text_layer(L["end_foot"], font("regular", int(30 * s)), DIM, max_w=fr.text_w)
+        lab = text_layer(L["end_scan"], font("regular", int(28 * s)), DIM)
         if self.qr is None:
             qp = OUT_DIR / "qr_repo.png"
             self.qr = Image.open(qp).convert("RGB") if qp.exists() else None
-        if self.qr is not None:
-            kq = ramp(t, 1.0, 0.8)
+        pad = 40                                                          # text_layer's transparent margin
+        if fr.land:
+            lx = W * 0.36
+            place(img, line, W / 2, H * 0.21 - (1 - k) * 20 * s, alpha=k, scale=0.95 + 0.05 * k)
+            place(img, name, lx, H * 0.47, alpha=k2)
+            place(img, url, lx, H * 0.575, alpha=k2)
+            place(img, foot, lx, H * 0.67, alpha=k3)
             side = int(470 * s)
+            qx, qy = W * 0.745, H * 0.555
+        else:
+            # one centred column: line, name, URL, QR tile, scan label, footer, vertically centred
+            side = int(max(470 * s, 0.34 * W))
+            rows = [(line, k, 56 * s), (name, k2, 14 * s), (url, k2, 56 * s)]
+            heights = [l.height - 2 * pad for l, _, _ in rows]
+            tile_h = side + int(60 * s)
+            total = sum(heights) + sum(g for _, _, g in rows) + tile_h + 44 * s + (lab.height - 2 * pad) + 60 * s + (foot.height - 2 * pad)
+            y = max(H * 0.05, H / 2 - total / 2)
+            for (layer, kk, gap), h in zip(rows, heights):
+                place(img, layer, W / 2, y + h / 2 - (1 - kk) * 20 * s, alpha=kk)
+                y += h + gap
+            qx, qy = W / 2, y + tile_h / 2
+            place(img, foot, W / 2, qy + tile_h / 2 + 44 * s + (lab.height - 2 * pad) + 60 * s + (foot.height - 2 * pad) / 2, alpha=k3)
+        if self.qr is not None:
             tile = Image.new("RGBA", (side + int(60 * s), side + int(60 * s)), (0, 0, 0, 0))
             ImageDraw.Draw(tile).rounded_rectangle([0, 0, tile.width - 1, tile.height - 1], radius=int(26 * s), fill=(255, 255, 255, 255))
             q = self.qr.resize((side, side), Image.NEAREST)
             tile.paste(q, (int(30 * s), int(30 * s)))
-            qx, qy = W * 0.745, H * 0.555
             glow = rounded_card(tile.width, tile.height, (88, 166, 255), radius=int(26 * s), glow=int(44 * s))
             place(img, glow, qx, qy, alpha=kq * 0.9, scale=0.96 + 0.04 * kq)
             place(img, tile, qx, qy, alpha=kq, scale=0.96 + 0.04 * kq)
-            lab = text_layer("scan to open the repo", font("regular", int(28 * s)), DIM)
             place(img, lab, qx, qy + tile.height / 2 + int(44 * s), alpha=kq)
         return img
+
+
+# clips per showcase scene, in order; headline / caption / labels come from the strings table
+CLIPS = [
+    dict(items=[dict(path="04_imggen/samples/bear_denoise.gif", speed=2.2)], accent=ACCENTS[3]),
+    dict(items=[dict(path="03_dlm/samples/denoise.gif", speed=5.0, start=0.12)], accent=ACCENTS[2]),
+    dict(items=[dict(path="05_video/samples/play_37_labelled.gif", speed=1.2, accent=ACCENTS[4]),
+                dict(path="17_rvideo/samples/showcase_0.gif", speed=3.0, accent=ACCENTS[16])], accent=ACCENTS[4]),
+    dict(items=[dict(path="01_engine/samples/race.gif", speed=1.0)], accent=ACCENTS[0]),
+    dict(items=[dict(path="18_specdec/results/showcase_gallery.gif", speed=7.0, start=0.05)], accent=ACCENTS[17]),
+    dict(items=[dict(path="15_vla/results/pi0_L7a_go_to_the_green_square.gif", speed=1.0, accent=ACCENTS[14]),
+                dict(path="12_clip/samples/showcase_gallery.gif", speed=4.0, accent=ACCENTS[11]),
+                dict(path="02_vlm/samples/captions.gif", speed=1.6, accent=ACCENTS[1])], accent=ACCENTS[14]),
+]
 
 
 def build_timeline() -> list[Scene]:
@@ -463,25 +720,9 @@ def build_timeline() -> list[Scene]:
 
     add(ColdOpen(0.0, 5.3, fade_in=0.0, fade_out=0.6))
     add(Title(t, 5.2))
-    clips = [
-        dict(items=[dict(path="04_imggen/samples/bear_denoise.gif", speed=2.2, label="04 · image generation")],
-             headline="Generate images with a flow-matching DiT", caption="text + a masked photo → the hole is painted in over 50 Euler steps", accent=ACCENTS[3]),
-        dict(items=[dict(path="03_dlm/samples/denoise.gif", speed=5.0, start=0.12, label="03 · diffusion LM")],
-             headline="Write text with a diffusion model, not left to right", caption="a masked diffusion language model generates all 64 tokens in 32 parallel steps", accent=ACCENTS[2]),
-        dict(items=[dict(path="05_video/samples/play_37_labelled.gif", speed=1.2, label="05 · video", accent=ACCENTS[4]),
-                    dict(path="17_rvideo/samples/showcase_0.gif", speed=3.0, label="17 · real video", accent=ACCENTS[16])],
-             headline="Generate video, from digits to real clips", caption="a video DiT on Moving-MNIST, then the same model on UCF-101 in a 3-D causal VAE latent", accent=ACCENTS[4]),
-        dict(items=[dict(path="01_engine/samples/race.gif", speed=1.0, label="01 · serving engine")],
-             headline="Build the inference engine", caption="paged KV cache, prefix sharing, batched decode and Triton kernels: identical text, 5.4× faster", accent=ACCENTS[0]),
-        dict(items=[dict(path="18_specdec/results/showcase_gallery.gif", speed=7.0, start=0.05, label="18 · DFlash")],
-             headline="Train DFlash speculative decoding", caption="a block-diffusion drafter commits 3.05 tokens per verification step, token-for-token lossless", accent=ACCENTS[17]),
-        dict(items=[dict(path="15_vla/results/pi0_L7a_go_to_the_green_square.gif", speed=1.0, label="15 · VLA, π0 head", accent=ACCENTS[14]),
-                    dict(path="12_clip/samples/showcase_gallery.gif", speed=4.0, label="12 · CLIP", accent=ACCENTS[11]),
-                    dict(path="02_vlm/samples/captions.gif", speed=1.6, label="02 · VLM", accent=ACCENTS[1])],
-             headline="See, read, and act", caption="a vision-language-action policy, contrastive retrieval, and a captioner, all from the same base", accent=ACCENTS[14]),
-    ]
-    for c in clips:
-        add(Showcase(t, 4.6, **c))
+    for c, txt in zip(CLIPS, L["showcases"]):
+        items = [dict(it, label=lab) for it, lab in zip(c["items"], txt["labels"])]
+        add(Showcase(t, 4.6, items=items, headline=txt["headline"], caption=txt["caption"], accent=c["accent"]))
     add(Stats(t, 7.2))
     add(Cascade(t, 5.6))
     add(EndCard(t, 8.0, fade_out=1.0))
@@ -560,13 +801,15 @@ def ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def render(out: Path, W: int, H: int, fps: int, with_audio: bool, quiet: bool = False) -> None:
+def render(out: Path, fr: Frame, fps: int, with_audio: bool, quiet: bool = False) -> None:
+    W, H = fr.W, fr.H
     scenes = build_timeline()
     duration = scenes[-1].end
     bd = Backdrop(W, H)
     frames = int(duration * fps)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    wav = OUT_DIR / "_promo_music.wav"
+    wav = OUT_DIR / f"_promo_music_{W}x{H}.wav"
+    part = out.with_name(out.stem + ".part.mp4")           # renamed on success, so a crash leaves no half file
     cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-"]
     if with_audio:
         import wave
@@ -577,7 +820,7 @@ def render(out: Path, W: int, H: int, fps: int, with_audio: bool, quiet: bool = 
             wf.setframerate(44100)
             wf.writeframes((st * 32767).astype(np.int16).tobytes())
         cmd += ["-i", str(wav), "-c:a", "aac", "-b:a", "160k", "-shortest"]
-    cmd += ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)]
+    cmd += ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     assert proc.stdin is not None
     for i in range(frames):
@@ -588,8 +831,8 @@ def render(out: Path, W: int, H: int, fps: int, with_audio: bool, quiet: bool = 
             w = sc.weight(t)
             if w <= 0:
                 continue
-            fr = sc.render(t - sc.start, W, H, bd)
-            acc += np.asarray(fr, dtype=np.float32) * w
+            f = sc.render(t - sc.start, fr, bd)
+            acc += np.asarray(f, dtype=np.float32) * w
             wsum += w
         if wsum > 0:
             acc /= wsum
@@ -604,29 +847,55 @@ def render(out: Path, W: int, H: int, fps: int, with_audio: bool, quiet: bool = 
         wav.unlink()
     if proc.returncode != 0:
         sys.exit(f"ffmpeg failed with {proc.returncode}")
+    part.replace(out)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB, {duration:.1f} s, {W}x{H} @ {fps} fps)")
 
 
+def out_name(lang: str, size: str, silent: bool = False, preview: bool = False) -> Path:
+    """promo.mp4 is the English 16:9 render the README links; every other variant is named."""
+    stem = "promo" if (lang, size) == ("en", "16x9") else f"promo_{lang}_{size}"
+    if silent:
+        stem += "_silent"
+    if preview:
+        stem += "_preview"
+    return OUT_DIR / f"{stem}.mp4"
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--preview", action="store_true", help="960x540 at 15 fps")
-    ap.add_argument("--silent", action="store_true", help="also write promo_silent.mp4")
-    ap.add_argument("--stills", action="store_true", help="write one PNG per scene midpoint to docs/share/promo_stills/")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lang", default="en", choices=[*STRINGS, "all"], help="on-screen language (default en)")
+    ap.add_argument("--size", default="16x9", choices=[*SIZES, "all"], help="frame: 16x9 1920x1080, 9x16 1080x1920, 1x1 1080x1080, 4x5 1080x1350")
+    ap.add_argument("--preview", action="store_true", help="half resolution at 15 fps")
+    ap.add_argument("--silent", action="store_true", help="also write a silent copy")
+    ap.add_argument("--stills", action="store_true", help="write one PNG per scene midpoint to docs/share/promo_stills/<lang>_<size>/")
+    ap.add_argument("--cover", action="store_true", help="write the cover image docs/share/promo_cover_<lang>_<size>.png instead of a video")
     args = ap.parse_args()
-    W, H, fps = (960, 540, 15) if args.preview else (1920, 1080, 30)
-    if args.stills:
-        d = OUT_DIR / "promo_stills"
-        d.mkdir(parents=True, exist_ok=True)
-        bd = Backdrop(W, H)
-        for i, sc in enumerate(build_timeline()):
-            fr = sc.render(sc.dur * 0.75, W, H, bd)
-            fr.save(d / f"scene_{i:02d}_{type(sc).__name__}.png")
-        print(f"stills in {d}")
-        return
-    suffix = "_preview" if args.preview else ""
-    render(OUT_DIR / f"promo{suffix}.mp4", W, H, fps, with_audio=True)
-    if args.silent:
-        render(OUT_DIR / f"promo_silent{suffix}.mp4", W, H, fps, with_audio=False, quiet=True)
+    langs = list(STRINGS) if args.lang == "all" else [args.lang]
+    sizes = list(SIZES) if args.size == "all" else [args.size]
+    for lang in langs:
+        set_lang(lang)
+        for size in sizes:
+            W, H = SIZES[size]
+            fps = 15 if args.preview else 30
+            if args.preview:
+                W, H = W // 2, H // 2
+            fr = Frame(W, H)
+            if args.cover:
+                dst = OUT_DIR / f"promo_cover_{lang}_{size}.png"
+                Cover(0.0, 5.2).render(4.0, fr, Backdrop(W, H)).save(dst, optimize=True)
+                print(f"wrote {dst}")
+                continue
+            if args.stills:
+                d = OUT_DIR / "promo_stills" / f"{lang}_{size}"
+                d.mkdir(parents=True, exist_ok=True)
+                bd = Backdrop(W, H)
+                for i, sc in enumerate(build_timeline()):
+                    sc.render(sc.dur * 0.75, fr, bd).save(d / f"scene_{i:02d}_{type(sc).__name__}.png")
+                print(f"stills in {d}")
+                continue
+            render(out_name(lang, size, preview=args.preview), fr, fps, with_audio=True)
+            if args.silent:
+                render(out_name(lang, size, silent=True, preview=args.preview), fr, fps, with_audio=False, quiet=True)
 
 
 if __name__ == "__main__":
