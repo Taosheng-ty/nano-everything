@@ -1,4 +1,4 @@
-"""Render the 50-second promo video for the README / social from assets already in the repo.
+"""Render the one-minute promo video for the README / social from assets already in the repo.
 
     python scripts/make_promo.py                       # docs/share/promo.mp4 (English, 1920x1080, 30 fps, music)
     python scripts/make_promo.py --lang zh             # docs/share/promo_zh_16x9.mp4
@@ -45,7 +45,12 @@ ACCENTS = [
 STRINGS: dict[str, dict] = {
     "en": dict(
         cold1="You finished CS336.", cold2="You built a Transformer from scratch.", cold3="What's next?",
-        title_sub="18 modern AI systems, grown from the same 400-line Transformer",
+        title_sub="A post-CS336 course: 18 modern AI systems, grown from the same 400-line Transformer",
+        what_head="Eighteen CS336-style assignments",
+        what_cap="each one: a handout, a skeleton you fill in, tests that grade it, and a trained model to play with; read, write, test and play on a CPU",
+        what_labels=["Handout", "Skeleton", "Tests", "Checkpoint"],
+        what_subs=["background, equations, graded problems, a researcher's Notice", "docstrings are the spec; fill the TODO blocks",
+                   "pytest -k grades each section against the reference", "trained here on one GPU; download and play"],
         title_cap="every clip below is a real run of a released checkpoint, trained in this repo on one GPU",
         showcases=[
             dict(headline="Generate images with a flow-matching DiT",
@@ -77,7 +82,12 @@ STRINGS: dict[str, dict] = {
     ),
     "zh": dict(
         cold1="你学完了 CS336。", cold2="你从零写出了一个 Transformer。", cold3="然后呢？",
-        title_sub="18 个现代 AI 系统，都从同一个 400 行的 Transformer 长出来",
+        title_sub="一门后 CS336 课程：18 个现代 AI 系统，都从同一个 400 行的 Transformer 长出来",
+        what_head="18 份 CS336 风格的作业",
+        what_cap="每份：一份讲义、一份你来填的骨架代码、给它打分的测试、一个训练好的模型；读、写、测、玩只要 CPU",
+        what_labels=["讲义", "骨架代码", "测试打分", "训练好的模型"],
+        what_subs=["背景推导、公式、带分值的题、写给研究者的 Notice", "docstring 即规格，填 TODO 就行",
+                   "pytest -k 逐节对照参考实现打分", "本仓库一张 GPU 训出来，下载即玩"],
         title_cap="下面每一段都是已发布 checkpoint 的真实运行；模型在本仓库里、一张 GPU 上训练",
         showcases=[
             dict(headline="用 flow matching DiT 生成图像",
@@ -461,6 +471,132 @@ class Cover(Title):
         return 0.0
 
 
+def labelled_card(pic: Image.Image, label: str | None, accent: tuple, s: float, card_w: int | None = None,
+                  sub: str | None = None) -> Image.Image:
+    """A rounded card holding a picture, a label pill under it and an optional small sub-caption."""
+    cw = card_w or pic.width + int(60 * s)
+    sub_lines = wrap_text(sub, font("regular", int(20 * s)), cw - int(60 * s)) if sub else []
+    ch = pic.height + int(116 * s) + len(sub_lines) * int(26 * s)
+    card = rounded_card(cw, ch, accent, radius=int(26 * s), glow=int(44 * s))
+    pad = int(44 * s) + 4
+    px = pad + (cw - pic.width) // 2
+    card.paste(pic, (px, pad + int(30 * s)))
+    d = ImageDraw.Draw(card)
+    by = pad + int(30 * s) + pic.height + int(16 * s)
+    if label:
+        lf = font("mono", int(24 * s))
+        tw = d.textlength(label, font=lf)
+        d.rounded_rectangle([px, by, px + tw + int(26 * s), by + int(40 * s)], radius=int(10 * s), fill=(*accent, 235))
+        d.text((px + int(13 * s), by + int(6 * s)), label, font=lf, fill=(12, 14, 18))
+    for i, ln in enumerate(sub_lines):
+        d.text((px, by + int(52 * s) + i * int(26 * s)), ln, font=font("regular", int(20 * s)), fill=DIM)
+    return card
+
+
+def text_panel(lines: list[tuple[str, tuple]], w: int, h: int, s: float, size: int = 21) -> Image.Image:
+    """A dark code/terminal panel: (text, colour) lines in the mono face, wrapped to the width."""
+    img = Image.new("RGB", (w, h), (14, 16, 21))
+    d = ImageDraw.Draw(img)
+    f = font("mono", int(size * s))
+    lh = int(size * s * 1.45)
+    y = int(14 * s)
+    for text, col in lines:
+        for ln in (wrap_text(text, f, w - int(28 * s)) if text else [""]):
+            if y + lh > h - int(10 * s):
+                return img
+            d.text((int(14 * s), y), ln, font=f, fill=col)
+            y += lh
+    return img
+
+
+class WhatItIs(Scene):
+    """What a module is: four real artifacts side by side (a handout page, a skeleton stub with
+    its TODO block, the pytest run, a play command) so the demos that follow have a frame."""
+
+    ACC = [(88, 166, 255), (255, 184, 77), (63, 185, 80), (188, 140, 255)]
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.pics: list[Image.Image] | None = None
+        self.card_w = 0
+
+    def artifacts(self, box: tuple[int, int], s: float) -> list[Image.Image]:
+        w, h = box
+        # 1. the handout: page 1 of Module 18 (title + contents), rendered from the PDF
+        import fitz                                               # pymupdf
+        page = fitz.open(MOD / "18_specdec" / "handout.pdf")[0]
+        pm = page.get_pixmap(dpi=140)
+        pg = Image.frombytes("RGB", (pm.width, pm.height), pm.samples)
+        pg = pg.crop((int(pg.width * 0.08), int(pg.height * 0.10), int(pg.width * 0.92), int(pg.height * 0.95)))
+        # same shape as the code panels: crop the page region to the box's aspect ratio, top-anchored
+        th = min(pg.height, int(pg.width * h / w))
+        handout = pg.crop((0, 0, pg.width, th)).resize((w, h), Image.LANCZOS)
+        # 2. the skeleton: a stub's signature, the first docstring line and its TODO block
+        src = (ROOT / "nano_everything" / "specdec" / "skeleton.py").read_text().split("\n")
+        i = next(k for k, ln in enumerate(src) if ln.startswith("def residual_distribution"))
+        j = next(k for k in range(i, len(src)) if "raise NotImplementedError" in src[k])
+        code = [(src[i], (121, 192, 255)), (src[i + 1], DIM), ("    ...", DIM)]
+        code += [(ln, AMBER if "TODO" in ln or ln.strip().startswith("#   ") else DIM) for ln in src[j - 6:j] if "Grader" not in ln]
+        code += [(src[j], (255, 123, 114))]
+        skeleton = text_panel(code, w, h, s, size=19)
+        # 3. the tests: the grader command and the real run of Module 18 on a CPU
+        tests = text_panel([
+            ("$ SPECDEC_IMPL=skeleton python -m pytest modules/18_specdec -k residual", FG),
+            ("FAILED test_residual_distribution - NotImplementedError", (255, 123, 114)),
+            ("", DIM),
+            ("$ python -m pytest modules/18_specdec -q", FG),
+            (".......................ss                 [100%]", GREEN),
+            ("23 passed, 2 skipped in 8.17s", GREEN),
+            ("", DIM),
+            ("$ python -m pytest modules -q", FG),
+            ("501 passed", GREEN),
+        ], w, h, s)
+        # 4. the checkpoint: download, then play (the base model's seed-0 story from the hero)
+        play = text_panel([
+            ("$ bash scripts/download_checkpoints.sh", FG),
+            ("→ data/<track>/ckpt/, ~4 GB", DIM),
+            ("", DIM),
+            ("$ python -m nano_everything.engine.play chat --prompt \"Once upon a time\"", FG),
+            ("Once upon a time, there was a little robot who loved to help people. One day, he saw a "
+             "helpless little bird that fell from its nest. The bird could not fly because its wing was "
+             "hurt. The robot wanted to help the bird ...", (126, 231, 135)),
+            ("102 tok/s, seed 0", DIM),
+        ], w, h, s)
+        return [handout, skeleton, tests, play]
+
+    def render(self, t, fr, bd):
+        W, H, s = fr.W, fr.H, fr.s
+        gap = int(32 * s)
+        cols = 4 if fr.land else 2
+        if self.pics is None:
+            self.card_w = (int(0.94 * W) - (cols - 1) * gap) // cols
+            if fr.land:
+                box_h = int(0.60 * H) - int(116 * s) - 2 * int(26 * s)
+            else:
+                box_h = (int(0.62 * H) - gap) // 2 - int(116 * s) - 2 * int(26 * s)
+            self.pics = self.artifacts((self.card_w - int(60 * s), box_h), s)
+        img = bd.render(self.start + t, 0.35)
+        k = ramp(t, 0.0, 0.7)
+        head = text_layer(L["what_head"], font("display", int(64 * s)), FG, glow=AMBER, max_w=fr.text_w)
+        place(img, head, W / 2, (H * 0.125 if fr.land else H * 0.10) - (1 - k) * 20 * s, alpha=k)
+        cap = text_layer(L["what_cap"], font("regular", int(36 * s)), DIM, max_w=fr.text_w)
+        place(img, cap, W / 2, H * 0.915, alpha=ramp(t, 0.6, 0.7))
+        cards = [labelled_card(p, lab, acc, s, card_w=self.card_w, sub=sub)
+                 for p, lab, sub, acc in zip(self.pics, L["what_labels"], L["what_subs"], self.ACC)]
+        glow_pad = 2 * (int(44 * s) + 4)
+        rows = (len(cards) + cols - 1) // cols
+        ch = max(c.height - glow_pad for c in cards)
+        y0 = (H * 0.53 if fr.land else H * 0.52) - (rows * ch + (rows - 1) * gap) / 2
+        x0 = W / 2 - (cols * self.card_w + (cols - 1) * gap) / 2
+        for i, c in enumerate(cards):
+            kk = ramp(t, 0.2 + 0.3 * i, 0.7)
+            r, col = divmod(i, cols)
+            cx = x0 + col * (self.card_w + gap) + self.card_w / 2
+            cy = y0 + r * (ch + gap) + (c.height - glow_pad) / 2
+            place(img, c, cx, cy + (1 - kk) * 24 * s, alpha=kk, scale=0.94 + 0.06 * kk)
+        return img
+
+
 class Showcase(Scene):
     """One to three GIF cards with a module badge and a one-line caption: a row in landscape and
     square frames, a column in portrait."""
@@ -494,22 +630,7 @@ class Showcase(Scene):
         self.card_w = None
 
     def card(self, g: Gif, it: dict, t: float, s: float) -> Image.Image:
-        pic = g.at(max(0.0, t - 0.2))
-        cw = self.card_w or pic.width + int(60 * s)
-        ch = pic.height + int(116 * s)                                  # room for the label strip
-        card = rounded_card(cw, ch, it.get("accent", self.accent), radius=int(26 * s), glow=int(44 * s))
-        pad = int(44 * s) + 4
-        px = pad + (cw - pic.width) // 2
-        card.paste(pic, (px, pad + int(30 * s)))
-        lab = it.get("label")
-        if lab:
-            lf = font("mono", int(24 * s))
-            d = ImageDraw.Draw(card)
-            tw = d.textlength(lab, font=lf)
-            bx, by = px, pad + int(30 * s) + pic.height + int(16 * s)
-            d.rounded_rectangle([bx, by, bx + tw + int(26 * s), by + int(40 * s)], radius=int(10 * s), fill=(*it.get("accent", self.accent), 235))
-            d.text((bx + int(13 * s), by + int(6 * s)), lab, font=lf, fill=(12, 14, 18))
-        return card
+        return labelled_card(g.at(max(0.0, t - 0.2)), it.get("label"), it.get("accent", self.accent), s, card_w=self.card_w)
 
     def render(self, t, fr, bd):
         W, H, s = fr.W, fr.H, fr.s
@@ -720,9 +841,10 @@ def build_timeline() -> list[Scene]:
 
     add(ColdOpen(0.0, 5.3, fade_in=0.0, fade_out=0.6))
     add(Title(t, 5.2))
+    add(WhatItIs(t, 6.8))
     for c, txt in zip(CLIPS, L["showcases"]):
         items = [dict(it, label=lab) for it, lab in zip(c["items"], txt["labels"])]
-        add(Showcase(t, 4.6, items=items, headline=txt["headline"], caption=txt["caption"], accent=c["accent"]))
+        add(Showcase(t, 4.3, items=items, headline=txt["headline"], caption=txt["caption"], accent=c["accent"]))
     add(Stats(t, 7.2))
     add(Cascade(t, 5.6))
     add(EndCard(t, 8.0, fade_out=1.0))
