@@ -11,9 +11,6 @@ wandb/
 *.pt
 *.npy
 *.zip
-# promo variants are rendered locally (scripts/make_promo.py --lang all --size all); only promo.mp4 is tracked
-docs/share/promo_*.mp4
 docs/share/promo_stills/
 docs/share/*.part.mp4
 docs/share/_promo_music_*.wav
-docs/share/promo_cover_*.png
