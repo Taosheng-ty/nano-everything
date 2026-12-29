@@ -9,7 +9,7 @@
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![gpu](https://img.shields.io/badge/trains%20on-1%20GPU%2C%20hours-orange)](#what-you-can-train)
 
-<img src="docs/hero.gif" alt="the base model and the seventeen modules, each tile playing a real run of its released checkpoint" width="920">
+<img src="docs/hero.gif" alt="the base model and seventeen of the eighteen modules, each tile a real run of its released checkpoint" width="920">
 
 *Every clip is a real run of a released checkpoint: models trained in this repo, on one GPU, in hours. Amber = what went in, green = what came out.* Posters, the one-minute promo video (English and Chinese) and a QR code are in [docs/share](docs/share).
 
@@ -19,11 +19,17 @@
 
 Most "build X from scratch" repos give you one system. Most courses give you theory and a
 quiz. **nano-everything** is the thing in between: you start from a plain decoder-only
-Transformer (the one from Stanford's CS336 Assignment 1, included as `modules.py`) and, module
-by module, turn it into a serving engine, a vision-language model, a diffusion language model,
-an image and a video generator, a speech recognizer and synthesizer, a JEPA world model,
-three kinds of decision model, a mixture-of-experts LM, an omni-modal model that hears and
-sees, and a speech-to-speech audio LM built on a neural codec you train yourself.
+Transformer (the one from Stanford's CS336 Assignment 1, kept unchanged in
+`nano_everything/core/modules.py`) and, module by module, grow it into eighteen systems:
+
+- **Text**: an LLM serving engine, a diffusion language model, a mixture of experts, six
+  attention variants, quantization to int8 / FP8 / int4, speculative decoding.
+- **Vision and generation**: a vision-language model, a flow-matching image generator, a video
+  generator, CLIP / SigLIP, an autoregressive image model, real video in a 3-D VAE latent.
+- **Speech and audio**: ASR and TTS, an omni-modal model that hears and sees, a
+  speech-to-speech audio LM on a neural codec you train yourself.
+- **Decisions and world models**: a JEPA world model, three kinds of decision model, a
+  vision-language-action policy.
 
 Each module is a **handout** in the CS336 style (short theory, a problem box with points, a
 "Notice" paragraph that tells a researcher what to look at), a **skeleton** whose docstrings
@@ -54,7 +60,7 @@ python -m nano_everything.speech.train say --text "the quick brown fox"  # TTS �
 ```
 
 To *implement* a module instead of just running it: open `modules/NN_<track>/README.md`, edit
-`nano_everything/<track>_skeleton.py`, and run the tests against your code:
+`nano_everything/<track>/skeleton.py`, and run the tests against your code:
 
 ```bash
 DLM_IMPL=skeleton python -m pytest modules/03_dlm/test_dlm.py -k forward_process
@@ -80,15 +86,15 @@ for Module 17 only; BlockWorld is synthetic). `NANO_DATA` (default `./data`) is 
 | 7 | [JEPA world model](modules/07_jepa/README.md) | I-JEPA latent prediction, EMA target encoder, collapse diagnostics, action-conditioned latent dynamics, CEM planning | watch the planner imagine and then execute a path through walls | exact grid dynamics |
 | 8 | [Decision models](modules/08_decision/README.md) | behaviour cloning, Decision Transformer with return conditioning, flow-matching policy, planning in the JEPA model, one table for all | pick any start and goal, compare the four policies frame by frame | BFS shortest path |
 | 9 | [Mixture of Experts](modules/09_moe/README.md) | top-k routing, grouped dispatch, Switch aux loss, z-loss, DeepSeek's aux-loss-free bias balancing, dense→MoE upcycling, expert parallel all-to-all | generate from the MoE and print which experts each token went to | dense baseline at equal FLOPs |
-| 10 | [Omni-modal LM: hear and see](modules/10_omni/README.md) | Whisper-style audio encoder at 25 tokens/s, audio and image tokens behind boundary tokens in one stream, TMRoPE (one clock for audio and video), two-stage recipe that keeps the text model intact | one checkpoint transcribes speech (WER 8.7%), captions photos, and answers "does this spoken caption match this picture?" (80% on real crowd-sourced recordings) | text path bit-exact with the base LM; Module 2 and 6 encoders reused exactly |
-| 11 | [Speech in, speech out: neural codec + audio LM](modules/11_audio/README.md) | SoundStream/EnCodec causal conv codec at 50 Hz, residual VQ with EMA codebooks and dead-code reset, quantizer dropout, multi-scale mel loss, Mimi's semantic codebook distilled from the ASR encoder, MusicGen delay pattern, one Transformer over text + 8 code streams (VALL-E prefix TTS, Moshi inner monologue) | round-trip your own speech at 4 / 2 / 1 / 0.5 kbps and hear what each codebook adds; continue a 2-second speech prompt in speech while the model writes down what it is saying | codec judged by Module 6's recogniser (WER before vs. after); every audio claim comes with a WER |
-| 12 | [Contrastive vision-language pretraining: CLIP and SigLIP](modules/12_clip/README.md) | dual encoder on a shared unit sphere (Module 2's ViT with a SigLIP attention-pool head, the base LM pooled at EOT), learnable temperature, CLIP symmetric InfoNCE and the SigLIP sigmoid loss, the batch-size experiment, COCO retrieval and zero-shot classification with prompt templates against kNN and linear-probe baselines | type any caption and get the top-5 held-out COCO images; drop in a photo and get its nearest captions; name a few classes and get zero-shot probabilities (CIFAR-10 **0.28** from names alone vs 0.10 chance) | ranks against the caption's own image on 5k held-out images; random-init and label-using baselines in every table |
-| 13 | [Attention variants](modules/13_attn/README.md) | GQA with MHA→GQA mean-pool conversion, MLA with decoupled RoPE and the absorbed inference path, sliding-window attention with a rolling cache, Gated DeltaNet (sequential, chunked WY form, decode step), Qwen3-Next's 3:1 hybrid, inference-cache accounting | `attn_train compare`: six variants continue one prompt through their own caches; MLA at **1/7 of MHA's cache** at equal loss, Gated DeltaNet at **0.023 nats lower loss with a fixed 0.55 MiB state** | GQA bit-exact vs. the base MHA; absorbed MLA = naive MLA; chunked delta rule = sequential recurrence |
-| 14 | [Autoregressive image generation: VQ tokenizer + Janus-style unified model](modules/14_arimg/README.md) | l2-normalised low-dim VQ codebook with EMA and dead-code reset (ViT-VQGAN/LlamaGen), conv tokenizer at f=4, image codes as LM tokens with 2-D rotary positions, classifier-free guidance on logits, KV-cached raster decode, Janus-Pro decoupling (frozen ViT for understanding, VQ codes for generation, one shared LM, two heads) | write a 64×64 image token by token from a caption and watch it fill in; caption a photo with the same model; VQ round-trip any image | codebook arithmetic by hand, text path bit-exact with the base LM, KV cache vs full forward; every generation score next to a real-photo ceiling and a shuffled-prompt chance row |
-| 15 | [Vision-Language-Action](modules/15_vla/README.md) | OpenVLA-style action tokens appended to the VLM vocabulary with loss on actions only, action chunking, OpenVLA-OFT parallel decoding, a π0-style flow-matching action expert attending into the VLM's per-layer keys/values, π0.5's two-stage recipe (tokens first, flow post-training) | type any instruction ("go to the green square", "step onto the orange block", "row 6 column 2") on a two-square scene and watch both heads decode chunks and walk, graded against BFS in the exact simulator | BFS oracle, Module 8's state policy handed the target, a vision-only twin, random |
-| 16 | [Quantization](modules/16_quant/README.md) | FP8 W8A8 through `torch._scaled_mm`, weight-only int4 with GPTQ (Hessian-compensated rounding) and AWQ (salient-channel scaling), int8 W8A8 with SmoothQuant, bit-faithful MXFP4 and NVFP4 (e2m1 with e8m0 / e4m3 block scales), int8 / fp8 KV cache, QAT with a straight-through estimator and QLoRA on NF4, a Triton W4A16 kernel | `quant_train play`: the fp16 model and its 2.7× smaller int4 copy answer the same prompt side by side with every differing token highlighted; FP8 W8A8 costs **0.005 nats** with no calibration, NVFP4 + GPTQ beats int4-g128 at 4.5 bits, MXFP4 with plain rounding does not | fixed-batch val loss vs. fp16, greedy agreement, `x @ dequant(W)ᵀ` for the kernel |
+| 10 | [Omni-modal LM: hear and see](modules/10_omni/README.md) | Whisper-style audio encoder at 25 tokens/s, audio and image tokens in one stream behind boundary tokens, TMRoPE, a two-stage recipe that keeps the text model intact | one checkpoint transcribes speech (WER 8.7%), captions photos, and judges whether a spoken caption matches a picture (80% on real recordings) | text path bit-exact with the base LM; Module 2 and 6 encoders reused exactly |
+| 11 | [Speech in, speech out: neural codec + audio LM](modules/11_audio/README.md) | SoundStream/EnCodec causal codec at 50 Hz, residual VQ with EMA codebooks and dead-code reset, Mimi's semantic codebook distilled from the ASR encoder, MusicGen delay pattern, one Transformer over text + 8 code streams | round-trip your own speech at 4 down to 0.5 kbps and hear what each codebook adds; continue a 2-second speech prompt in speech | codec judged by Module 6's recogniser (WER before vs. after) |
+| 12 | [CLIP and SigLIP](modules/12_clip/README.md) | dual encoder on a shared unit sphere (Module 2's ViT, the base LM pooled at EOT), learnable temperature, CLIP InfoNCE and SigLIP sigmoid losses, the batch-size experiment, COCO retrieval, zero-shot classification | type a caption and get the top-5 held-out COCO images; name a few classes and get zero-shot probabilities (CIFAR-10 **0.28** vs 0.10 chance) | rank of the caption's own image among 5k held-out; random-init and label-using baselines in every table |
+| 13 | [Attention variants](modules/13_attn/README.md) | GQA with MHA→GQA conversion, MLA with decoupled RoPE and the absorbed inference path, sliding window with a rolling cache, Gated DeltaNet (chunked WY form), Qwen3-Next's 3:1 hybrid, cache accounting | `attn_train compare`: six variants continue one prompt; MLA at **1/7 of MHA's cache** at equal loss, Gated DeltaNet **0.023 nats lower loss** with a fixed 0.55 MiB state | GQA bit-exact vs. MHA; absorbed MLA = naive MLA; chunked delta rule = sequential recurrence |
+| 14 | [Autoregressive image generation](modules/14_arimg/README.md) | l2-normalised VQ codebook with EMA and dead-code reset, conv tokenizer at f=4, image codes as LM tokens with 2-D rotary positions, CFG on logits, KV-cached raster decode, Janus-Pro decoupling | write a 64×64 image token by token from a caption; caption a photo with the same model; VQ round-trip any image | codebook arithmetic by hand, text path bit-exact with the base LM; every score next to a real-photo ceiling and a shuffled-prompt chance row |
+| 15 | [Vision-Language-Action](modules/15_vla/README.md) | OpenVLA-style action tokens with loss on actions only, action chunking, OpenVLA-OFT parallel decoding, a π0-style flow-matching action expert attending into the VLM, π0.5's two-stage recipe | type an instruction on a two-square scene and watch both heads decode chunks and walk, graded against BFS | BFS in the exact simulator; Module 8's state policy, a vision-only twin and random as baselines |
+| 16 | [Quantization](modules/16_quant/README.md) | FP8 W8A8 via `torch._scaled_mm`, int4 with GPTQ and AWQ, int8 SmoothQuant, bit-faithful MXFP4 and NVFP4, int8 / fp8 KV cache, QAT with a straight-through estimator, QLoRA on NF4, a Triton W4A16 kernel | `quant_train play`: fp16 and its 2.7× smaller int4 copy side by side, every differing token highlighted; FP8 W8A8 costs **0.005 nats** with no calibration | fixed-batch val loss vs. fp16, greedy agreement, `x @ dequant(W)ᵀ` for the kernel |
 | 17 | [Real video in a 3-D causal VAE latent](modules/17_rvideo/README.md) | 3-D causal VAE (causal convs, 4x/4x, first frame alone), latent DiT reusing Module 5, action-classifier judge, Fréchet distance and baselines | give a held-out UCF-101 first frame + "a person surfing" and get 4 s of motion the judge labels correctly 51% of the time (real clips 52%) | judge + Fréchet distance vs real, repeat-first-frame and same-class baselines |
-| 18 | [Speculative decoding](modules/18_specdec/README.md) | the Leviathan/Chen rejection rule with cache rollback, an independent draft LM, Medusa heads, EAGLE's feature drafter with input fusion, DFlash's block-diffusion drafter with KV injection of the target's hidden states, block-size and feature ablations | `specdec_train play`: the frozen base LM decodes with each drafter and marks accepted drafts green; DFlash commits **3.05 tokens per verification step** and runs **1.8× faster** than the plain loop on CPU with identical tokens | token-for-token equality with the plain greedy loop; chi-square on the sampled-mode distribution; every $\tau$ next to its wall-clock |
+| 18 | [Speculative decoding](modules/18_specdec/README.md) | the Leviathan/Chen rejection rule with cache rollback, a draft LM, Medusa heads, EAGLE's feature drafter, DFlash's block-diffusion drafter with KV injection, block-size and feature ablations | `specdec_train play`: each drafter marks accepted drafts green; DFlash commits **3.05 tokens per verification step**, **1.8× faster** on CPU with identical tokens | token-for-token equality with the plain greedy loop; chi-square on the sampled mode |
 
 Recommended order: 1 → 3 → 9 (pure text, builds directly on the base model), then 2 → 4 → 5
 (multimodal, each reusing the previous one's ideas), then 6, then 7 → 8. Modules 10 and 11
@@ -108,7 +114,7 @@ Every clip below is a real run of the released checkpoint; nothing is staged. Ea
 
 <img src="modules/01_engine/samples/showcase_gallery.gif" width="100%">
 
-Six prompts chosen from 16 by one check that all 16 passed: the engine's greedy tokens equal the naive decode loop's exactly. The engine serves all six in one continuous batch in 0.38 s while the naive loop takes them one after another in 2.56 s (6.8× on one H200). A single request alone gains only about 1.3×, because on a 4-layer model both loops are launch-bound and the win is batching. Tokens appear at their measured times, replayed at half speed. Per-prompt numbers are in [engine_samples/showcase.md](modules/01_engine/samples/showcase.md).
+Six prompts, picked by one check that all 16 candidates passed: the engine's greedy tokens equal the naive loop's exactly. One continuous batch serves all six in 0.38 s against 2.56 s one after another (6.8× on an H200; a single request alone gains only 1.3×, because the win is batching). Per-prompt numbers are in [showcase.md](modules/01_engine/samples/showcase.md).
 
 </td><td valign="top">
 
@@ -116,7 +122,7 @@ Six prompts chosen from 16 by one check that all 16 passed: the engine's greedy 
 
 <img src="modules/02_vlm/samples/showcase_gallery.gif" width="100%">
 
-Six COCO val2017 photos the model never saw, chosen by metric rather than by eye: 200 random images were captioned greedily, scored against their human references with BLEU, and the six best well-formed captions kept. That is the model's good side; 64 of the 200 reach BLEU-1 0.7, and the unselected draw with its misses is in [vlm_samples.md](modules/02_vlm/samples.md).
+Six COCO val2017 photos the model never saw, picked by BLEU against the human captions from 200 random images. This is the model's good side: 64 of the 200 reach BLEU-1 0.7, and the unselected draw with its misses is in [samples.md](modules/02_vlm/samples.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -125,7 +131,7 @@ Six COCO val2017 photos the model never saw, chosen by metric rather than by eye
 
 <img src="modules/03_dlm/samples/showcase_gallery.gif" width="100%">
 
-Four continuations and four fill-in-the-middle sentences, each denoised in parallel from all-[MASK] (grey) to text (green) in 32 steps. For a hole the model tries 1 to 6 masks and keeps the length with the lowest exact NLL bound. Every example passed three objective checks (all words occur in TinyStories, the model's own NLL bound is low, no doubled word or stray capital); about half of 90 candidates did. Pass rates and the worst outputs are in [dlm_samples/showcase.md](modules/03_dlm/samples/showcase.md).
+Four continuations and four fill-in-the-middle sentences, denoised in parallel from all-[MASK] (grey) to text (green) in 32 steps; for a hole the model tries 1 to 6 masks and keeps the lowest exact NLL bound. About half of 90 candidates passed the three objective checks (TinyStories vocabulary, low NLL bound, no doubled word or stray capital); pass rates and the worst outputs are in [showcase.md](modules/03_dlm/samples/showcase.md).
 
 </td><td valign="top">
 
@@ -133,13 +139,13 @@ Four continuations and four fill-in-the-middle sentences, each denoised in paral
 
 <img src="modules/04_imggen/samples/showcase_gallery.gif" width="100%">
 
-Eight COCO val images chosen by score, not by eye: 64 photos × 2 seeds were inpainted and colorized and every sample was scored against the true pixels. Each tile shows what the model sees (amber), x_t over the 50 Euler steps (green) and the real photo. Over all 256 samples inpainting beats mean fill 77% of the time and colorization beats the gray copy only 24% of the time; the worst cases are in [imggen_samples/showcase.md](modules/04_imggen/samples/showcase.md).
+Eight COCO val images picked by score from 64 photos × 2 seeds: what the model sees (amber), x_t over the 50 Euler steps (green), and the real photo. Over all 256 samples inpainting beats mean fill 77% of the time and colorization beats the grey copy only 24% of the time; the worst cases are in [showcase.md](modules/04_imggen/samples/showcase.md).
 
 **5 · text + first frame → video: model on the left, exact simulator on the right**
 
 <img src="modules/05_video/samples/showcase_gallery.gif" width="100%">
 
-Eight clips picked by an objective test, not by eye: the script runs 66 captions through the checkpoint and keeps the clips closest to the simulator. All 48 single-digit clips moved in the direction the caption asked; the kept ones are within 49–55 dB of the exact future. Two-digit clips are harder (19–23 dB).
+Eight clips picked from 66 captions by distance to the exact simulator. All 48 single-digit clips moved in the direction the caption asked, the kept ones within 49–55 dB of the true future; two-digit clips are harder (19–23 dB).
 
 </td></tr>
 <tr><td valign="top">
@@ -148,7 +154,7 @@ Eight clips picked by an objective test, not by eye: the script runs 66 captions
 
 <img src="modules/06_speech/samples/showcase_gallery.gif" width="100%">
 
-Eight held-out LJSpeech examples scored by word error rate against the known text: four recordings transcribed by the CTC recogniser (top), and four sentences that survive text → TTS mel → Griffin-Lim → ASR intact (bottom). Every example shown has WER 0 by selection: the recogniser gets 30 of 64 held-out clips exactly right (5.7% WER over all 504), the round trip only 4 of 50 (20.9% WER). Every candidate and the worst cases are in [speech_samples/showcase.md](modules/06_speech/samples/showcase.md).
+Four held-out LJSpeech recordings transcribed by the CTC recogniser (top) and four sentences that survive text → TTS mel → Griffin-Lim → ASR intact (bottom), all WER 0 by selection. Over everything, the recogniser gets 30 of 64 clips exactly right (5.7% WER on all 504) and the round trip only 4 of 50 (20.9%); every candidate is in [showcase.md](modules/06_speech/samples/showcase.md).
 
 </td><td valign="top">
 
@@ -156,7 +162,7 @@ Eight held-out LJSpeech examples scored by word error rate against the known tex
 
 <img src="modules/07_jepa/results/showcase_gallery.gif" width="100%">
 
-Six random start–goal pairs at BFS distance 1 to 6. The planner searches action sequences in the learned latent space and the plan is executed open-loop in the exact simulator; the imagined state (left) matches the true one (right) at every step and each goal is reached in the optimal number of steps. Over 60 random trials the plan reaches the goal 83% of the time (100% up to distance 4, 30% at distance 6); the failures are in [jepa_results/showcase.md](modules/07_jepa/results/showcase.md).
+Six random start–goal pairs at BFS distance 1 to 6: the planner searches action sequences in the learned latent space, the plan runs open-loop in the exact simulator, and the imagined state (left) matches the true one (right) at every step. Over 60 trials the plan reaches the goal 83% of the time (100% up to distance 4, 30% at distance 6); the failures are in [showcase.md](modules/07_jepa/results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -165,7 +171,7 @@ Six random start–goal pairs at BFS distance 1 to 6. The planner searches actio
 
 <img src="modules/08_decision/results/showcase_gallery.gif" width="100%">
 
-Behaviour cloning, Decision Transformer, flow policy and the CEM planner step in sync on six held-out start–goal pairs, farther apart down the page. Picked by fixed rules from 48 random pairs: over all 48, BC reaches the goal every time, the DT 46 times, the flow policy 42, the planner 24 and never beyond 10 steps. The two failure tiles are kept on purpose; the full table is in [decision_results/showcase.md](modules/08_decision/results/showcase.md).
+Behaviour cloning, Decision Transformer, flow policy and the CEM planner step in sync on six held-out start–goal pairs, farther apart down the page. Over 48 random pairs BC reaches the goal every time, the DT 46 times, the flow policy 42, the planner 24; the two failure tiles are kept on purpose and the full table is in [showcase.md](modules/08_decision/results/showcase.md).
 
 </td><td valign="top">
 
@@ -173,7 +179,7 @@ Behaviour cloning, Decision Transformer, flow policy and the CEM planner step in
 
 <img src="modules/09_moe/results/showcase_gallery.gif" width="100%">
 
-Six TinyStories prompts continued by the upcycled 8-expert top-2 MoE, with the two experts each token was routed to at every layer and each expert's running share of the load. Picked by an objective filter: 23 of 36 sampled continuations passed a repeated-3-gram and vocabulary check (the matched dense model passed 25 of 36). Routing stays near the uniform 25% per layer, but a 40-token story often leaves an expert idle, because the aux loss balances a batch, not a sequence. Scores and the worst rejects are in [moe_results/showcase.md](modules/09_moe/results/showcase.md).
+Six TinyStories prompts continued by the upcycled 8-expert top-2 MoE, showing which two experts each token went to at every layer and each expert's running share of the load. 23 of 36 sampled continuations passed a repetition and vocabulary check (the matched dense model 25 of 36); routing stays near uniform over a batch, yet a 40-token story often leaves an expert idle. Scores and the worst rejects are in [showcase.md](modules/09_moe/results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -182,7 +188,7 @@ Six TinyStories prompts continued by the upcycled 8-expert top-2 MoE, with the t
 
 <img src="modules/10_omni/samples/showcase_gallery.gif" width="100%">
 
-Eight held-out Flickr8k pairs, half of them deliberately mismatched. One checkpoint transcribes the speech, captions the photo and says whether the two go together, with the truth alongside. Filtered objectively from 120 candidates (right and confident verdict, transcript WER at most 0.15, caption words mostly in the references); over all 120 the verdict was right 83% of the time and 63 transcripts were exact. Neither modality alone can answer (50%). Worst cases are in [omni_samples/showcase.md](modules/10_omni/samples/showcase.md).
+Eight held-out Flickr8k pairs, half of them deliberately mismatched: one checkpoint transcribes the speech, captions the photo and says whether the two go together, with the truth alongside. Over 120 candidates the verdict was right 83% of the time and 63 transcripts were exact; neither modality alone can answer (50%). Worst cases are in [showcase.md](modules/10_omni/samples/showcase.md).
 
 </td><td valign="top">
 
@@ -190,7 +196,7 @@ Eight held-out Flickr8k pairs, half of them deliberately mismatched. One checkpo
 
 <img src="modules/11_audio/samples/showcase_gallery.gif" width="100%">
 
-Judged by Module 6's recogniser on held-out clips: four codec round trips whose transcript survives 4 kbps unchanged (28 of 48 do), each shown again at 0.5 kbps, and the four speech continuations with the most real words out of 80. The model's own monologue, what the recogniser hears, and what the reader actually said next are shown together. The continuations are real words in LJSpeech's register, not sentences (mean valid-word rate 0.62). Text-to-speech from codec tokens is this module's documented negative; the handout reports exactly how far a 4-layer model gets on 24 hours of audio. Details in [audio_samples/showcase.md](modules/11_audio/samples/showcase.md).
+Judged by Module 6's recogniser on held-out clips: four codec round trips whose transcript survives 4 kbps unchanged (28 of 48 do), each shown again at 0.5 kbps, and the four speech continuations with the most real words out of 80. The continuations are real words in LJSpeech's register, not sentences (valid-word rate 0.62); text-to-speech from codec tokens is this module's documented negative. Details in [showcase.md](modules/11_audio/samples/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -199,7 +205,7 @@ Judged by Module 6's recogniser on held-out clips: four codec round trips whose 
 
 <img src="modules/12_clip/samples/showcase_gallery.gif" width="100%">
 
-Module 12 asks the dual encoder, given only a sentence, to find the one matching photo among 5,000 held-out COCO images. The amber query is a held-out caption, the green row is the top-3 by cosine similarity, and the outlined image is the caption's own. The eight shown are an objective sample of the 28 of 400 queries that ranked it first; the full retrieval tables are in [clip_samples.md](modules/12_clip/samples.md).
+Given only a sentence, the dual encoder finds its photo among 5,000 held-out COCO images: the amber query, the top-3 by cosine similarity, and the caption's own image outlined. The eight shown sample the 28 of 400 queries that ranked it first; the full retrieval tables are in [samples.md](modules/12_clip/samples.md).
 
 </td><td valign="top">
 
@@ -207,7 +213,7 @@ Module 12 asks the dual encoder, given only a sentence, to find the one matching
 
 <img src="modules/13_attn/results/showcase_gallery.gif" width="100%">
 
-Full attention, grouped-query, DeepSeek's latent attention, a 64-token sliding window, Gated DeltaNet, and Qwen3-Next's 3:1 hybrid, all trained with the same recipe on TinyStories. Each tile shows the variant's validation loss and the bytes it must cache per token as a fraction of MHA's; the recurrent layers keep a fixed state and still read best here. Pass rates of a vocabulary and repetition check (23–29 of 36 per variant) are in [attn_results/showcase.md](modules/13_attn/results/showcase.md).
+Full attention, grouped-query, DeepSeek's latent attention, a 64-token sliding window, Gated DeltaNet and Qwen3-Next's 3:1 hybrid, all trained with one recipe on TinyStories. Each tile shows the variant's validation loss and the bytes it must cache per token as a fraction of MHA's; the recurrent layers keep a fixed state and still read best here. Pass rates of a vocabulary and repetition check (23–29 of 36 per variant) are in [showcase.md](modules/13_attn/results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -216,7 +222,7 @@ Full attention, grouped-query, DeepSeek's latent attention, a 64-token sliding w
 
 <img src="modules/14_arimg/samples/showcase_gallery.gif" width="100%">
 
-Eight held-out COCO captions chosen by score, not by eye: 168 prompts were drawn, each sample was captioned by Module 2's VLM and kept only if the judge's caption contains the prompt's main noun (20 of 120 val captions pass, against a 35% ceiling for real 64-px photos and 2% chance). Colour and layout come from the caption; objects are blobs more often than not, and the generation-only checkpoint does better than the shared one at this scale, which is the module's lesson about Janus-style sharing. Details in [arimg_samples/showcase.md](modules/14_arimg/samples/showcase.md).
+Eight held-out COCO captions, kept only when Module 2's VLM captions the sample with the prompt's main noun (20 of 120 pass, against a 35% ceiling for real 64-px photos and 2% chance). Colour and layout follow the caption, objects are blobs more often than not, and the generation-only checkpoint beats the shared one at this scale, which is the module's lesson about Janus-style sharing. Details in [showcase.md](modules/14_arimg/samples/showcase.md).
 
 </td><td valign="top">
 
@@ -224,7 +230,7 @@ Eight held-out COCO captions chosen by score, not by eye: 168 prompts were drawn
 
 <img src="modules/15_vla/results/showcase_gallery.gif" width="100%">
 
-Left, OpenVLA-style action tokens with OFT parallel decoding; right, a π0-style flow-matching action expert. Each cell is a held-out scene with two coloured squares, so only the instruction decides which one is the goal; both models walk the BFS-optimal path to the instructed square, and the vision-only baseline is at chance. The bottom-right cell is the flow head's one failure out of 128 scenes, kept on purpose. Scores in [vla_results/showcase.md](modules/15_vla/results/showcase.md).
+Left, OpenVLA-style action tokens with OFT parallel decoding; right, a π0-style flow-matching action expert, each on a held-out scene with two coloured squares where only the instruction decides the goal. Both walk the BFS-optimal path while the vision-only baseline is at chance; the bottom-right cell is the flow head's one failure out of 128 scenes, kept on purpose. Scores in [showcase.md](modules/15_vla/results/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -233,7 +239,7 @@ Left, OpenVLA-style action tokens with OFT parallel decoding; right, a π0-style
 
 <img src="modules/16_quant/results/showcase_gallery.gif" width="100%">
 
-Six TinyStories prompts continued greedily by the fp16 base model and by its int8, int4-g128 GPTQ and FP8 W8A8 copies, with every token that differs from fp16 marked in red. int8 halves the model and changes the loss by 0.0002 nats yet still rewrites one story in five; FP8 weights and activations, the serving default on Hopper, cost 0.005 nats with no calibration and rewrite three in five; int4 cuts the model to 17 MB and rewrites seven in eight, almost always into an equally well-formed story. The tags give the numbers that matter for serving: bytes, Δ loss, and batch-1 decode speed under CUDA graphs. Details in [quant_results/showcase.md](modules/16_quant/results/showcase.md).
+Six TinyStories prompts continued greedily by the fp16 base model and by its int8, int4-g128 GPTQ and FP8 W8A8 copies, with every token that differs from fp16 marked in red. int8 changes the loss by 0.0002 nats yet rewrites one story in five, FP8 W8A8 costs 0.005 nats and rewrites three in five, int4 cuts the model to 17 MB and rewrites seven in eight, almost always into an equally well-formed story. Details in [showcase.md](modules/16_quant/results/showcase.md).
 
 </td><td valign="top">
 
@@ -241,7 +247,7 @@ Six TinyStories prompts continued greedily by the fp16 base model and by its int
 
 <img src="modules/17_rvideo/samples/showcase_gallery.gif" width="100%">
 
-Module 17 takes Module 5's video DiT off Moving-MNIST and onto real UCF-101 clips, compressing 33 frames of 64×64 video into a 9×16×16×8 latent with a 3-D causal VAE trained from scratch. From one held-out first frame and a caption it samples 4 s of motion that an in-repo action classifier labels correctly 51% of the time, the same as real clips; the last row is text only. The handout grades it against repeat-first-frame and same-class baselines rather than claiming an FVD number; 42% of 160 candidates passed every check, see [rvideo_samples/showcase.md](modules/17_rvideo/samples/showcase.md).
+Module 5's video DiT moved onto real UCF-101 clips, working in the 9×16×16×8 latent of a 3-D causal VAE trained from scratch. From one held-out first frame and a caption it samples 4 s of motion that an in-repo action classifier labels correctly 51% of the time, the same as real clips; 42% of 160 candidates passed every check, see [showcase.md](modules/17_rvideo/samples/showcase.md).
 
 </td></tr>
 <tr><td valign="top">
@@ -250,7 +256,7 @@ Module 17 takes Module 5's video DiT off Moving-MNIST and onto real UCF-101 clip
 
 <img src="modules/18_specdec/results/showcase_gallery.gif" width="100%">
 
-Two TinyStories openings decoded by the released base LM with its DFlash drafter: every frame is one verification step, the dim block is the drafter's 15-token proposal, green is what the target accepted, red what it rejected and blue the token the target supplied itself. The output is identical to the plain greedy loop on all 16 prompts (3.05 tokens per step on average, 1.8× faster on CPU and 1.55× on an H200 in eager PyTorch); the two shown are the median and the best prompt, not a hand pick. Draft LM, Medusa and EAGLE numbers for the same target are in [specdec_results/showcase.md](modules/18_specdec/results/showcase.md) and [specdec_results.md](modules/18_specdec/results.md).
+Two TinyStories openings decoded by the released base LM with its DFlash drafter: each frame is one verification step, the dim block is the 15-token proposal, green what the target accepted, red what it rejected, blue the token it supplied itself. The output is identical to the plain greedy loop on all 16 prompts at 3.05 tokens per step (1.8× faster on CPU, 1.55× on an H200 in eager PyTorch); the two shown are the median and the best prompt. Draft LM, Medusa and EAGLE numbers are in [showcase.md](modules/18_specdec/results/showcase.md) and [results.md](modules/18_specdec/results.md).
 
 </td><td valign="top">
 
@@ -329,8 +335,10 @@ The base Transformer in `nano_everything/core/modules.py` is adapted from
 Copyright 2025 Stanford University); the handout format is modelled on theirs. The
 modules themselves draw on vLLM, SGLang, Qwen-VL, LLaDA/MDLM, DiT and SiT, CogVideoX,
 Tacotron, I-JEPA/V-JEPA, Decision Transformer, Diffusion Policy, Switch Transformer,
-DeepSeekMoE, Whisper and Qwen2.5-Omni, SoundStream/EnCodec/Mimi, MusicGen and Moshi; each
-handout's appendix lists the papers for its track.
+DeepSeekMoE, Whisper and Qwen2.5-Omni, SoundStream/EnCodec/Mimi, MusicGen and Moshi, CLIP and
+SigLIP, DeepSeek-V2's MLA, Gated DeltaNet and Qwen3-Next, GPTQ, AWQ and SmoothQuant, OpenVLA
+and π0, ViT-VQGAN, LlamaGen and Janus-Pro, Medusa, EAGLE and DFlash; each handout's appendix
+lists the papers for its track.
 
 ## License
 
